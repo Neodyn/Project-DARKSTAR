@@ -38,6 +38,10 @@ public sealed class WhisperClient : IDisposable
 
     private WhisperFactory? _factory;
     private WhisperProcessor? _processor;
+
+    /// <summary>The prompt <see cref="_processor"/> was built with; a different one means a new processor.</summary>
+    private string _processorPrompt = "";
+
     private bool _disposed;
 
     public WhisperClient(string modelPath, string language)
@@ -63,7 +67,12 @@ public sealed class WhisperClient : IDisposable
     /// without it would alias 10 kHz onto 6 kHz, right where consonants are told apart, which is
     /// exactly the mistake this project already made once.
     /// </param>
-    public async Task<string> TranscribeAsync(byte[] pcm16Mono48k, CancellationToken token = default)
+    /// <param name="prompt">
+    /// Whisper's initial prompt: text it takes as spoken just before the recording, which steers
+    /// how it spells names. Built by <see cref="SpeechHints.WhisperPrompt"/> from the callsigns
+    /// and airfields in play - names only, never a request phrase. Empty for none.
+    /// </param>
+    public async Task<string> TranscribeAsync(byte[] pcm16Mono48k, string? prompt = null, CancellationToken token = default)
     {
         if (pcm16Mono48k.Length == 0) return "";
 
@@ -71,7 +80,7 @@ public sealed class WhisperClient : IDisposable
 
         try
         {
-            var processor = GetProcessor();
+            var processor = GetProcessor(prompt ?? "");
 
             // The filter carries its delay line between calls, which is right for a continuous
             // stream and wrong here: each transmission is its own recording, and the tail of the
@@ -102,18 +111,34 @@ public sealed class WhisperClient : IDisposable
     /// startup check with a sentence somebody can act on, instead of by a native loader throwing
     /// out of a constructor.
     /// </summary>
-    private WhisperProcessor GetProcessor()
+    /// <remarks>
+    /// The prompt is part of the processor, so a new one means a new processor. That is cheap next
+    /// to loading the model, which the factory keeps, and it only happens when the names change -
+    /// somebody joining SRS - not on every transmission.
+    /// </remarks>
+    private WhisperProcessor GetProcessor(string prompt)
     {
-        if (_processor != null) return _processor;
+        if (_processor != null && string.Equals(prompt, _processorPrompt, StringComparison.Ordinal))
+            return _processor;
 
-        Logger.Log($"[Speech] Loading the Whisper model, which takes a moment: {_modelPath}");
+        if (_factory == null)
+        {
+            Logger.Log($"[Speech] Loading the Whisper model, which takes a moment: {_modelPath}");
+            _factory = WhisperFactory.FromPath(_modelPath);
+            Logger.Log($"[Speech] Whisper ready, transcribing in \"{_language}\".");
+        }
 
-        _factory = WhisperFactory.FromPath(_modelPath);
-        _processor = _factory.CreateBuilder()
-            .WithLanguage(_language)
-            .Build();
+        _processor?.Dispose();
 
-        Logger.Log($"[Speech] Whisper ready, transcribing in \"{_language}\".");
+        var builder = _factory.CreateBuilder().WithLanguage(_language);
+        if (prompt.Length > 0) builder = builder.WithPrompt(prompt);
+
+        _processor = builder.Build();
+        _processorPrompt = prompt;
+
+        Logger.Debug(prompt.Length > 0
+            ? $"[Speech] Whisper prompt: \"{prompt}\""
+            : "[Speech] Whisper runs without a prompt.");
         return _processor;
     }
 

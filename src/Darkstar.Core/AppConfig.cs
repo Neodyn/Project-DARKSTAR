@@ -623,6 +623,52 @@ public sealed class AppConfig
     /// </summary>
     public string UnintelligibleReply { get; set; } = "Say again, your last was unreadable.";
 
+    // ----- Understanding requests: hints, asking back, read-back ------------------------------
+
+    /// <summary>
+    /// Tells the transcriber, with every transmission, which names it is likely to hear right now:
+    /// the bot's own callsigns, the pilots on SRS and - with airfield replies on - the mission's
+    /// airfields. Names only, never a request phrase (see SpeechHints). Works with Gemini and
+    /// Whisper alike; vocabulary.json is passed along either way.
+    /// </summary>
+    public bool SpeechMissionHints { get; set; } = true;
+
+    /// <summary>
+    /// Ask back instead of guessing. With Gemini, a transmission that reads like a request but
+    /// was not clearly audible - or one that does not contain a request Gemini thinks was meant -
+    /// is answered with <see cref="ConfirmUnclearReply"/>, and carried out only once the pilot
+    /// answers with one of <see cref="ConfirmAffirmTriggers"/> within 30 seconds.
+    /// No effect with Whisper, which does not say how sure it is.
+    /// </summary>
+    public bool ConfirmUnclearRequests { get; set; } = true;
+
+    /// <summary>The question. {call} = the request in words, e.g. "bogey dope".</summary>
+    public string ConfirmUnclearReply { get; set; } = "Say again, did you request {call}?";
+
+    /// <summary>Words that answer the question with yes. The pilot still says the wake word first: "Overlord, affirm".</summary>
+    public List<string> ConfirmAffirmTriggers { get; set; } = new() { "affirm", "affirmative", "correct", "that's correct", "yes" };
+
+    /// <summary>Words that answer it with no.</summary>
+    public List<string> ConfirmNegativeTriggers { get; set; } = new() { "negative", "disregard", "no" };
+
+    /// <summary>The reply to a "negative".</summary>
+    public string ConfirmDisregardReply { get; set; } = "Copy, disregard.";
+
+    /// <summary>
+    /// Starts an answer from mission data with what was understood: "Bogey dope. Bogey, BRAA ...".
+    /// A pilot who hears the wrong request named knows at once that they were misheard. Answers
+    /// that already start with it ("Alpha check, bullseye ...") are left as they are.
+    /// </summary>
+    public bool ReadBackRequests { get; set; } = true;
+
+    /// <summary>
+    /// Corrects the transcript before anything reads it: radio words the transcriber spells its own
+    /// way ("bogie", "bulls eye", "A T I S"), and words within a letter or two of a callsign in play
+    /// ("Mobeus" for "Mobius", "dark star" for "Darkstar"). Request words are never changed into
+    /// anything. corrections.json, the operator's own list, applies either way.
+    /// </summary>
+    public bool CorrectTranscripts { get; set; } = true;
+
     /// <summary>
     /// What the bot says when a request arrives on a radio that doesn't handle it, while another
     /// configured radio does - the pilot asking the AWACS for the runway in use, say.
@@ -1181,7 +1227,15 @@ public sealed class AppConfig
     /// Kept separate from ValidateValues because the vocabulary isn't part of config.json; the bot
     /// and the config editor both call this once they have loaded both files.
     /// </summary>
-    public static List<string> FindVocabularyTriggerConflicts(AppConfig config, IEnumerable<string>? vocabulary)
+    public static List<string> FindVocabularyTriggerConflicts(AppConfig config, IEnumerable<string>? vocabulary) =>
+        TriggerMatcher.FindVocabularyConflicts(vocabulary, RequestTriggers(config));
+
+    /// <summary>
+    /// Every phrase that makes the bot carry out a request. The list a hint for the transcriber
+    /// must never contain (see SpeechHints) - and the list an answer to "did you request ...?"
+    /// must not be mistaken for.
+    /// </summary>
+    public static List<string?> RequestTriggers(AppConfig config)
     {
         var allTriggers = new List<string?>();
 
@@ -1206,8 +1260,9 @@ public sealed class AppConfig
         Add(config.DcsAirfieldRunwayTriggers);
         Add(config.DcsAirfieldAtisTriggers);
         Add(config.RadioCheckTriggers);
+        Add(config.DcsIntelFriendlyPositionTriggers);
 
-        return TriggerMatcher.FindVocabularyConflicts(vocabulary, allTriggers);
+        return allTriggers;
     }
 
     /// <summary>Logs the conflicts found by <see cref="FindVocabularyTriggerConflicts"/>, if any.</summary>
@@ -1385,6 +1440,23 @@ public sealed class AppConfig
 
             if (string.IsNullOrWhiteSpace(config.GeminiModel))
                 Warn("GeminiModel is empty.");
+
+            // Asking back is only half a feature without a way to say yes.
+            if (config.ConfirmUnclearRequests)
+            {
+                if (config.ConfirmAffirmTriggers == null || config.ConfirmAffirmTriggers.All(string.IsNullOrWhiteSpace))
+                    Warn("ConfirmUnclearRequests is on, but ConfirmAffirmTriggers is empty - the bot would ask back " +
+                         "and never be able to hear the answer.");
+
+                // An answer word that is also a request would be read as that request instead.
+                var requestTriggers = RequestTriggers(config);
+                var answerWords = (config.ConfirmAffirmTriggers ?? new List<string>())
+                    .Concat(config.ConfirmNegativeTriggers ?? new List<string>());
+                var clashes = TriggerMatcher.FindVocabularyConflicts(answerWords, requestTriggers);
+                if (clashes.Count > 0)
+                    Warn("ConfirmAffirmTriggers/ConfirmNegativeTriggers contain request phrases: " +
+                         string.Join(", ", clashes.Select(c => $"\"{c}\"")) + " - an answer would be taken as that request.");
+            }
         }
 
         if (config.GeminiMaxRetries < 0)

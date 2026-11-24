@@ -139,6 +139,9 @@ public sealed class ConfigStore
     public List<PhraseEntry> Phrases { get; private set; } = new();
     public List<string> Vocabulary { get; private set; } = new();
 
+    /// <summary>corrections.json: words the transcriber writes, and what was meant. Saved with the rest.</summary>
+    public List<CorrectionEntry> Corrections { get; private set; } = new();
+
     public bool IsLoaded { get; private set; }
     public string? StatusMessage { get; private set; }
     public bool StatusIsError { get; private set; }
@@ -150,9 +153,11 @@ public sealed class ConfigStore
     private string ConfigPath => Path.Combine(ConfigFolder, "config.json");
     private string PhrasesPath => Path.Combine(ConfigFolder, "phrases.json");
     private string VocabularyPath => Path.Combine(ConfigFolder, "vocabulary.json");
+    private string CorrectionsPath => Path.Combine(ConfigFolder, CorrectionBook.FileName);
+    private string SpeechReviewPath => Path.Combine(ConfigFolder, SpeechReview.FileName);
 
     /// <summary>
-    /// Loads all three files from ConfigFolder. Uses the bot's own LoadOrCreateDefault, so
+    /// Loads all four files from ConfigFolder. Uses the bot's own LoadOrCreateDefault, so
     /// missing files get created with sane defaults (matching exactly what happens when the bot
     /// itself starts for the first time) and any warnings get written to logs/ under ConfigFolder.
     /// </summary>
@@ -186,6 +191,7 @@ public sealed class ConfigStore
             Config = loadedConfig;
             Phrases = PhraseBook.LoadOrCreateDefault(PhrasesPath);
             Vocabulary = VocabularyBook.LoadOrCreateDefault(VocabularyPath);
+            Corrections = CorrectionBook.LoadOrCreateDefault(CorrectionsPath);
 
             IsLoaded = true;
             SetStatus($"Loaded from {ConfigFolder}", isError: false);
@@ -241,12 +247,48 @@ public sealed class ConfigStore
         NotifyStateChanged();
     }
 
-    /// <summary>Saves all three files at once (the footer "Save changes" button).</summary>
+    public void SaveCorrections()
+    {
+        try
+        {
+            CorrectionBook.Save(CorrectionsPath, Corrections);
+            SetStatus($"{CorrectionBook.FileName} saved.", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Failed to save {CorrectionBook.FileName}: {ex.Message}", isError: true);
+        }
+        NotifyStateChanged();
+    }
+
+    /// <summary>
+    /// What the bot heard and did not understand (speech-review.json, written by the bot). Read
+    /// fresh each time: the bot adds to it while the editor is open.
+    /// </summary>
+    public List<ReviewEntry> SpeechReviewEntries() => SpeechReview.Load(SpeechReviewPath);
+
+    /// <summary>Empties the list. The bot starts a new one with the next miss.</summary>
+    public void ClearSpeechReview()
+    {
+        try
+        {
+            if (File.Exists(SpeechReviewPath)) File.Delete(SpeechReviewPath);
+            SetStatus($"{SpeechReview.FileName} cleared.", isError: false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"Could not clear {SpeechReview.FileName}: {ex.Message}", isError: true);
+        }
+        NotifyStateChanged();
+    }
+
+    /// <summary>Saves all four files at once (the footer "Save changes" button).</summary>
     public void SaveAll()
     {
         SaveConfig();
         SavePhrases();
         SaveVocabulary();
+        SaveCorrections();
         SetStatus("All changes saved.", isError: false);
         NotifyStateChanged();
     }

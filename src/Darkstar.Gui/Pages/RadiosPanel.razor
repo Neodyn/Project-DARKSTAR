@@ -1,17 +1,33 @@
 @namespace Darkstar.Gui.Pages
 @inject ConfigStore Store
 
-<div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:16px">
+@* CH4 in two parts. On top, the radios as a list: one line each - frequency, callsign, wake word,
+   voice and what it answers - opened to edit. A server with a tower per airfield has twenty of
+   them, and twenty open forms is not a page anybody can find anything on. Below, everything else
+   on this page as sections that open on demand, each saying in its head whether it is on.
+   The long explanations sit behind "More" so the fields are what the eye meets first. *@
+
+@{
+    var generated = TowerPlan.GeneratedRadios(Store.Config.Radios, Store.Config).Generated.ToHashSet();
+    var handBuilt = Store.Config.Radios.Where(r => !generated.Contains(r)).ToList();
+    var towers = Store.Config.Radios.Where(r => generated.Contains(r)).ToList();
+}
+
+<div class="page-head">
     <h1 style="margin:0">RADIOS — PER-CHANNEL IDENTITY</h1>
-    <span style="font-size:11px;color:var(--faint)">@Store.Config.Radios.Count active</span>
+    <span class="quiet" style="font-size:11.5px">
+        @Store.Config.Radios.Count radio(s)@(towers.Count > 0 ? $", {towers.Count} of them generated towers" : "")
+    </span>
+    <span class="spacer"></span>
+    <button class="btn primary" @onclick="AddRadio"><BtnIcon Name="add" /><span>Add radio</span></button>
 </div>
 
 @if (Store.Config.Radios.Count == 0)
 {
     <p style="color:var(--muted);font-size:12px">
         No entries in "Radios" yet - the bot falls back to the legacy single-radio fields
-        (@FrequencyText.ToMhz(Store.Config.FrequencyHz) MHz, @Store.Config.Modulation). Add a radio below to switch to
-        the multi-radio mode.
+        (@FrequencyText.ToMhz(Store.Config.FrequencyHz) MHz, @Store.Config.Modulation), at the bottom of this page.
+        Add a radio to switch to the multi-radio mode.
     </p>
 }
 
@@ -20,134 +36,21 @@
     <div class="hint" style="color:var(--accent);margin-bottom:10px">@_frequencyError</div>
 }
 
-@for (var i = 0; i < Store.Config.Radios.Count; i++)
-{
-    var radio = Store.Config.Radios[i];
-    <div class="card">
-        <div class="card-head">
-            <input type="text" inputmode="decimal" class="freq" title="Frequency in MHz, e.g. 251.000"
-                   value="@FrequencyText.ToMhz(radio.FrequencyHz)" @onchange="e => SetFrequency(radio, e.Value)"
-                   style="background:transparent;border:none;width:90px;padding:0" />
-            <span style="font-size:11px;color:var(--faint);margin-right:8px">MHz</span>
-            <select @bind="radio.Modulation" style="background:var(--bg-input);border:1px solid var(--line);border-radius:3px;color:var(--teal);font-size:11px;padding:3px 6px">
-                <option value="AM">AM</option>
-                <option value="FM">FM</option>
-            </select>
-            <span class="spacer"></span>
-            <button class="icon-btn" title="Remove radio" @onclick="() => RemoveRadio(radio)">✕</button>
-        </div>
-        <div class="row2">
-            <div class="field" style="margin-bottom:0">
-                <label>WAKE WORD (empty = global default)</label>
-                <input type="text" @bind="radio.Keyword" placeholder="@Store.Config.VoskKeyword" />
-            </div>
-            <div class="field" style="margin-bottom:0">
-                <label>CALLSIGN (empty = global default)</label>
-                <input type="text" @bind="radio.Callsign" placeholder="@Store.Config.BotCallsign" />
-            </div>
-        </div>
+<div class="radio-list">
+    @foreach (var radio in handBuilt)
+    {
+        @RadioEntry(radio, generatedTower: false)
+    }
 
-        <div class="field" style="margin-top:12px;margin-bottom:0">
-            <label>ALSO ACCEPT AS THE WAKE WORD (comma separated)</label>
-            @* value + onchange rather than @bind: the stored value is a list, the field is one
-               comma-separated line, so the conversion has to happen on the way in and out. *@
-            <input type="text" value="@VariantsFor(radio)" placeholder="@VariantsPlaceholder(radio)"
-                   @onchange="e => SetVariants(radio, e.Value?.ToString() ?? string.Empty)" />
-            <div class="hint">
-                How the recognizer really hears it. A German speaker's "Overlord" often arrives as
-                <code>over lord</code> — which fails the whole-word match on the space, so the bot stays
-                silent. Every entry here also raises the false-trigger rate, so fill it from measurements:
-                turn on <code>SaveRecordings</code> (CH5), fly a session, then run
-                <code>Darkstar.exe --test-hotword recordings --suggest-variants</code>, which reads out what
-                the model heard on the transmissions it missed and proposes the list.
-                @if (string.IsNullOrWhiteSpace(radio.Keyword))
-                {
-                    <text>Empty here means this radio uses the global variants from CH5.</text>
-                }
-                else
-                {
-                    <text><strong>This radio has its own wake word, so it does not inherit the global
-                    variants</strong> — otherwise it would answer to another radio's spellings.</text>
-                }
-            </div>
-        </div>
-
-        <div class="field" style="margin-top:12px;margin-bottom:0">
-            <label>VOICE (empty = global default)</label>
-            <input type="text" @bind="radio.Voice" list="tts-voices" placeholder="@GlobalVoicePlaceholder" />
-
-            @* The field is already a combo box - clicking it drops the detected voices down - but an
-               <input list> looks exactly like a plain text box, so somebody who has never used one
-               types the name from memory and gets it subtly wrong. This makes the same list visible
-               for THIS radio, which is also what "a different voice per frequency" actually means
-               in practice: pick, pick, pick down the list of radios. *@
-            @if (Store.TtsVoiceList.Count > 0)
-            {
-                var index = i;
-                <div class="hint" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                    <button class="btn small"
-                            @onclick="() => ToggleVoicePicker(index)">
-                        <BtnIcon Name="list" />
-                        <span>@(_voicePickerFor == index ? "Hide voices" : "Pick a voice")</span>
-                    </button>
-                    <span>or click the field above.</span>
-                </div>
-
-                @if (_voicePickerFor == index)
-                {
-                    var current = radio.Voice;
-                    <div class="voice-chips">
-                        @foreach (var voice in Store.TtsVoiceList)
-                        {
-                            var name = voice.Name;
-                            <button type="button"
-                                    class="@(string.Equals(name, current, StringComparison.OrdinalIgnoreCase) ? "voice-chip is-current" : "voice-chip")"
-                                    @onclick="() => PickVoiceFor(radio, name)">
-                                @voice.Describe()
-                            </button>
-                        }
-                        @* Getting back to the global default has to be possible, or an accidental
-                           pick can only be undone by clearing the field by hand. *@
-                        <button type="button"
-                                class="@(string.IsNullOrWhiteSpace(current) ? "voice-chip is-current" : "voice-chip")"
-                                @onclick="() => PickVoiceFor(radio, string.Empty)">
-                            global default
-                        </button>
-                    </div>
-                }
-            }
-        </div>
-
-        <div class="row2" style="margin-top:12px">
-            <div class="field" style="margin-bottom:0">
-                <label>TACTICAL REQUESTS @(TacticalGloballyOn ? "" : "(globally off)")</label>
-                @RoleButtons(radio.AnswerTacticalRequests, v => radio.AnswerTacticalRequests = v, TacticalGloballyOn)
-                <div class="hint">Bogey dope, picture, threat check, threat circle.</div>
-            </div>
-            <div class="field" style="margin-bottom:0">
-                <label>AIRFIELD REQUESTS @(AirfieldGloballyOn ? "" : "(globally off)")</label>
-                @RoleButtons(radio.AnswerAirfieldRequests, v => radio.AnswerAirfieldRequests = v, AirfieldGloballyOn)
-                <div class="hint">Runway in use and ATIS.</div>
-            </div>
-        </div>
-
-        <div class="field" style="margin-top:12px;margin-bottom:0">
-            <label>FRIENDLY POSITIONS @(FriendlyGloballyOn ? "" : "(globally off)")</label>
-            @RoleButtons(radio.AnswerFriendlyPositionRequests, v => radio.AnswerFriendlyPositionRequests = v, FriendlyGloballyOn)
-            <div class="hint">
-                "Where is Springfield 2-1?" — only human players on the caller's own side. Its own role
-                rather than part of the tactical one: that is about the enemy, this is about your own
-                people, and a server may well want it on one squadron frequency and nowhere else.
-                Switched on globally on CH8.
-            </div>
-        </div>
-
-        <div class="hint" style="margin-top:8px">
-            This radio answers: <strong>@radio.DescribeRole(TacticalGloballyOn, AirfieldGloballyOn, FriendlyGloballyOn)</strong>.
-            Phrases and free answers always work on every radio.
-        </div>
-    </div>
-}
+    @if (towers.Count > 0)
+    {
+        <div class="radio-group">GENERATED TOWERS <span class="quiet">— @towers.Count, see "One tower per airfield" below</span></div>
+        @foreach (var radio in towers)
+        {
+            @RadioEntry(radio, generatedTower: true)
+        }
+    }
+</div>
 
 @* One shared list for every voice field on this page - the browser offers it as autocomplete.
    Deliberately an autocomplete and not a dropdown: with Azure or Google configured, the valid
@@ -163,289 +66,328 @@
     </datalist>
 }
 
-<div class="card" style="margin:4px 0 12px">
-    <div class="card-head" style="margin-bottom:6px">
-        <span style="font-size:12.5px;color:var(--text)">Voices on this machine</span>
-        <span class="spacer"></span>
-        <button class="btn small" disabled="@Store.TtsVoicesLoading"
-                @onclick="() => Store.LoadTtsVoicesAsync(force: true)">
-            <BtnIcon Name="refresh" Busy="@Store.TtsVoicesLoading" />
-            <span>@(Store.TtsVoicesLoading ? "Asking..." : "List available voices")</span>
-        </button>
-    </div>
+<div class="section-label">MORE ON THIS PAGE</div>
 
-    @if (Store.TtsVoiceStatus != null)
-    {
-        <div style="font-size:11.5px;color:@(Store.TtsVoiceStatusIsError ? "var(--accent)" : "var(--ok)")">
-            @Store.TtsVoiceStatus
-        </div>
-    }
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Voices on this machine</span>
+        @if (Store.TtsVoiceList.Count > 0)
+        {
+            <span class="badge">@Store.TtsVoiceList.Count found</span>
+        }
+        else
+        {
+            <span class="badge muted">not listed yet</span>
+        }
+    </summary>
 
-    @* Informational here on purpose, unlike the per-radio chips above: this card sits below every
-       radio, so a click would have no radio to write to. Assigning happens per radio, where the
-       question "which one?" already has an answer. *@
-    @if (Store.TtsVoiceList.Count > 0)
-    {
-        <div class="voice-chips">
-            @foreach (var voice in Store.TtsVoiceList)
+    <div class="section-body">
+        <div class="actions" style="margin-top:0">
+            <button class="btn small" disabled="@Store.TtsVoicesLoading"
+                    @onclick="() => Store.LoadTtsVoicesAsync(force: true)">
+                <BtnIcon Name="refresh" Busy="@Store.TtsVoicesLoading" />
+                <span>@(Store.TtsVoicesLoading ? "Asking..." : "List available voices")</span>
+            </button>
+            @if (Store.TtsVoiceStatus != null)
             {
-                <span style="font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:3px 7px">
-                    @voice.Describe()
-                </span>
+                <span style="font-size:11.5px;color:@(Store.TtsVoiceStatusIsError ? "var(--accent)" : "var(--ok)")">@Store.TtsVoiceStatus</span>
             }
         </div>
 
-        <div class="hint" style="margin-top:8px">
-            To assign one, use <strong>Pick a voice</strong> on the radio that should use it — or click
-            its VOICE field, which drops the same list down.
-        </div>
-    }
+        @* Informational here on purpose: a click would have no radio to write to. Assigning
+           happens per radio, where the question "which one?" already has an answer. *@
+        @if (Store.TtsVoiceList.Count > 0)
+        {
+            <div class="voice-chips" style="margin-top:0">
+                @foreach (var voice in Store.TtsVoiceList)
+                {
+                    <span style="font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:3px 7px">
+                        @voice.Describe()
+                    </span>
+                }
+            </div>
+            <div class="hint" style="margin-top:8px">To assign one, open the radio and use <strong>Pick a voice</strong>.</div>
+        }
 
-    <div class="hint" style="margin-top:8px">
-        Read straight out of <code>DCS-SR-ExternalAudio.exe</code>, which is the only list that counts:
-        it speaks through SAPI5, so Windows' own "natural" voices are usually invisible to it even
-        though the system settings show them. A name that isn't here fails silently — no audio, no
-        error. Azure or Google voice names won't appear either; type those in by hand and set the
-        credentials in <code>ExternalAudioExtraArgs</code> on CH5.
+        <details class="more">
+            <summary>Why a voice can be missing here</summary>
+            <div class="hint">
+                Read straight out of <code>DCS-SR-ExternalAudio.exe</code>, which is the only list that counts:
+                it speaks through SAPI5, so Windows' own "natural" voices are usually invisible to it even
+                though the system settings show them. A name that isn't here fails silently — no audio, no
+                error. Azure or Google voice names won't appear either; type those in by hand and set the
+                credentials in <code>ExternalAudioExtraArgs</code> on CH5.
+            </div>
+        </details>
+
+        <VoiceSourcesCard />
     </div>
-</div>
+</details>
 
-<VoiceSourcesCard />
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Calls on the wrong frequency</span>
+        <span class="badge @(string.IsNullOrWhiteSpace(Store.Config.WrongChannelReply) ? "muted" : "")">
+            @(string.IsNullOrWhiteSpace(Store.Config.WrongChannelReply) ? "off" : "pointed to the right one")
+        </span>
+    </summary>
 
-<p style="color:var(--muted);font-size:11.5px;margin:4px 0 12px">
-    Splitting the roles is how you get a tower: give one frequency the airfield requests and turn
-    its tactical requests off, and the other way round on the AWACS frequency. Each gets its own
-    wake word and callsign above. A pilot who calls the wrong one is told where to go instead of
-    being refused.
-</p>
+    <div class="section-body">
+        <p style="color:var(--muted);font-size:11.5px;margin:0 0 12px">
+            Splitting the roles is how you get a tower: give one frequency the airfield requests and turn
+            its tactical requests off, and the other way round on the AWACS frequency. A pilot who calls
+            the wrong one is told where to go instead of being refused.
+        </p>
 
-<div class="field" style="max-width:620px">
-    <label>REPLY THAT POINTS AT THE RIGHT FREQUENCY</label>
-    <input type="text" @bind="Store.Config.WrongChannelReply" />
-    <div class="hint">
-        <code>{callsign}</code> the radio that does serve the request, <code>{frequency}</code> its
-        frequency. Used only when <strong>exactly one</strong> other radio serves it — with two towers
-        configured there is no single right answer, so the transmission falls through to
-        <code>phrases.json</code> instead of a guess. Emptying this field switches the handoff off.
-    </div>
-</div>
-
-<div class="actions">
-    <button class="btn" @onclick="AddRadio"><BtnIcon Name="add" /><span>Add radio</span></button>
-</div>
-
-<div class="card" style="margin-top:10px">
-    <div class="card-head" style="margin-bottom:6px">
-        <span style="font-size:12.5px;color:var(--text)">One tower per airfield</span>
-        <span class="spacer"></span>
-        <button class="btn small text danger" disabled="@(_planning || GeneratedCount == 0)"
-                @onclick="RemoveGeneratedTowers">
-            <span>@(GeneratedCount == 0 ? "No generated towers" : $"Remove {GeneratedCount} generated tower(s)")</span>
-        </button>
-        <button class="btn small primary" disabled="@(_planning || !Store.Config.DcsGrpcEnabled)"
-                @onclick="GenerateTowers">
-            <BtnIcon Name="generate" Busy="@_planning" />
-            <span>@(_planning ? "Asking the mission..." : "Generate from the running mission")</span>
-        </button>
-    </div>
-
-    <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
-        Reads the airfields from the mission that is loaded right now and adds one radio per airfield —
-        callsign <code>&lt;airfield&gt; @Store.Config.TowerPlanCallsignSuffix</code>, airfield requests on,
-        tactical off. Existing radios are kept and their frequencies skipped, so generating is
-        <strong>additive</strong>: changing map means removing the old towers first, which is what the
-        other button is for. It recognises them by callsign suffix, airfield-only role and no own wake
-        word — so a hand-built radio matching all of that counts as generated too. Nothing is saved
-        until you press Save changes.
-    </div>
-
-    <div class="row4">
-        <div class="field" style="margin-bottom:0">
-            <label>FIRST FREQUENCY (MHZ)</label>
-            <input type="number" step="0.025" @bind="Store.Config.TowerPlanBaseMHz" />
-        </div>
-        <div class="field" style="margin-bottom:0">
-            <label>STEP (MHZ)</label>
-            <input type="number" step="0.025" @bind="Store.Config.TowerPlanStepMHz" />
-        </div>
-        <div class="field" style="margin-bottom:0">
-            <label>CALLSIGN SUFFIX</label>
-            <input type="text" @bind="Store.Config.TowerPlanCallsignSuffix" placeholder="(airfield name only)" />
-        </div>
-        <div class="field" style="margin-bottom:0">
-            <label>MODULATION</label>
-            <select @bind="Store.Config.TowerPlanModulation" style="background:var(--bg-input);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:7px 10px;width:100%">
-                <option value="AM">AM</option>
-                <option value="FM">FM</option>
-            </select>
+        <div class="field" style="max-width:620px;margin-bottom:0">
+            <label>REPLY THAT POINTS AT THE RIGHT FREQUENCY</label>
+            <input type="text" @bind="Store.Config.WrongChannelReply" />
+            <div class="hint">
+                <code>{callsign}</code> the radio that does serve the request, <code>{frequency}</code> its
+                frequency. Used only when <strong>exactly one</strong> other radio serves it — with two towers
+                configured there is no single right answer, so the transmission falls through to
+                <code>phrases.json</code> instead of a guess. Emptying this field switches the handoff off.
+            </div>
         </div>
     </div>
+</details>
 
-    <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:10px 0 0">
-        <div style="font-size:11.5px;color:var(--accent)">
-            <strong>These frequencies are invented.</strong> DCS-gRPC does not report an airfield's real
-            radio frequency — the <code>Airbase</code> data carries a name, a coalition and a position and
-            nothing else. So pick a range your mission doesn't use for something else, and leave the
-            announcement in the card below switched on: an F10 marker is the only place your pilots can
-            learn these numbers.
+<details class="card section" open="@(_planNotes.Count > 0)">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">One tower per airfield</span>
+        <span class="badge @(towers.Count == 0 ? "muted" : "")">@(towers.Count == 0 ? "none generated" : $"{towers.Count} generated")</span>
+    </summary>
+
+    <div class="section-body">
+        <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px">
+            Reads the airfields from the mission that is loaded right now and adds one radio per airfield —
+            callsign <code>&lt;airfield&gt; @Store.Config.TowerPlanCallsignSuffix</code>, airfield requests on,
+            tactical off. <strong>Additive</strong>: existing radios are kept and their frequencies skipped, so
+            for a different map remove the old towers first. Nothing is saved until you press Save changes.
         </div>
-    </div>
 
-    <div class="hint" style="margin-top:8px">
-        The wake word stays the global one on purpose. An airfield name as a wake word — "Kobuleti",
-        "Senaki-Kolkhi" — through a small English speech model is the failure the position-based airfield
-        lookup exists to avoid, and as a wake word a miss means the bot never answers at all. The
-        <em>frequency</em> identifies the airfield; the bot replies as "@(string.IsNullOrWhiteSpace(Store.Config.TowerPlanCallsignSuffix) ? "Batumi" : "Batumi " + Store.Config.TowerPlanCallsignSuffix)".
-    </div>
-
-    @if (_planNotes.Count > 0)
-    {
-        <div style="margin-top:10px">
-            @foreach (var note in _planNotes)
-            {
-                <div style="font-size:11.5px;color:@(_planFailed ? "var(--accent)" : "var(--ok)")">@note</div>
-            }
+        <div class="row4">
+            <div class="field" style="margin-bottom:0">
+                <label>FIRST FREQUENCY (MHZ)</label>
+                <input type="number" step="0.025" @bind="Store.Config.TowerPlanBaseMHz" />
+            </div>
+            <div class="field" style="margin-bottom:0">
+                <label>STEP (MHZ)</label>
+                <input type="number" step="0.025" @bind="Store.Config.TowerPlanStepMHz" />
+            </div>
+            <div class="field" style="margin-bottom:0">
+                <label>CALLSIGN SUFFIX</label>
+                <input type="text" @bind="Store.Config.TowerPlanCallsignSuffix" placeholder="(airfield name only)" />
+            </div>
+            <div class="field" style="margin-bottom:0">
+                <label>MODULATION</label>
+                <select @bind="Store.Config.TowerPlanModulation" style="background:var(--bg-input);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:7px 10px;width:100%">
+                    <option value="AM">AM</option>
+                    <option value="FM">FM</option>
+                </select>
+            </div>
         </div>
-    }
-</div>
 
-<div class="card" style="margin-top:10px">
-    <div class="card-head" style="margin-bottom:6px">
-        <span style="font-size:12.5px;color:var(--text)">Announce the frequencies in game</span>
-        <span class="spacer"></span>
-        <div class="toggle-row" style="margin:0;padding:0;border:0;background:none;gap:8px">
+        <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:10px 0 0">
+            <div style="font-size:11.5px;color:var(--accent)">
+                <strong>These frequencies are invented.</strong> DCS-gRPC does not report an airfield's real
+                radio frequency. Pick a range your mission doesn't use, and leave "Announce the frequencies in
+                game" on: an F10 marker is the only place your pilots can learn these numbers.
+            </div>
+        </div>
+
+        <div class="actions foot">
+            <button class="btn primary" disabled="@(_planning || !Store.Config.DcsGrpcEnabled)" @onclick="GenerateTowers">
+                <BtnIcon Name="generate" Busy="@_planning" />
+                <span>@(_planning ? "Asking the mission..." : "Generate from the running mission")</span>
+            </button>
+            <span class="spacer"></span>
+            <button class="btn text danger" disabled="@(_planning || GeneratedCount == 0)" @onclick="RemoveGeneratedTowers">
+                <span>@(GeneratedCount == 0 ? "No generated towers" : $"Remove {GeneratedCount} generated tower(s)")</span>
+            </button>
+        </div>
+
+        @if (_planNotes.Count > 0)
+        {
+            <div style="margin-top:10px">
+                @foreach (var note in _planNotes)
+                {
+                    <div style="font-size:11.5px;color:@(_planFailed ? "var(--accent)" : "var(--ok)")">@note</div>
+                }
+            </div>
+        }
+
+        <details class="more">
+            <summary>How generated towers are recognised, and why they keep the global wake word</summary>
+            <div class="hint">
+                A generated tower is recognised by its callsign suffix, its airfield-only role and having no own
+                wake word — so a hand-built radio matching all of that counts as generated too, and is removed
+                with them. The wake word stays the global one on purpose: an airfield name as a wake word —
+                "Kobuleti", "Senaki-Kolkhi" — through a small English speech model is the failure the
+                position-based airfield lookup exists to avoid, and as a wake word a miss means the bot never
+                answers at all. The <em>frequency</em> identifies the airfield; the bot replies as
+                "@(string.IsNullOrWhiteSpace(Store.Config.TowerPlanCallsignSuffix) ? "Batumi" : "Batumi " + Store.Config.TowerPlanCallsignSuffix)".
+            </div>
+        </details>
+    </div>
+</details>
+
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Announce the frequencies in game</span>
+        <span class="badge @(Store.Config.AnnounceFrequenciesEnabled ? "" : "muted")">@(Store.Config.AnnounceFrequenciesEnabled ? "on" : "off")</span>
+        @if (Store.Config.AnnounceFrequenciesEnabled && !Store.Config.DcsGrpcEnabled)
+        {
+            <span class="badge amber">needs DCS-gRPC</span>
+        }
+    </summary>
+
+    <div class="section-body">
+        <div class="toggle-row">
+            <div>
+                <div>Announce at startup</div>
+                <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                    The bot writes its frequencies into the running mission, because invented frequencies appear
+                    in no briefing and on no kneeboard. On by default.
+                </div>
+            </div>
             <button class="toggle @(Store.Config.AnnounceFrequenciesEnabled ? "on" : "")"
                     @onclick="() => Store.Config.AnnounceFrequenciesEnabled = !Store.Config.AnnounceFrequenciesEnabled">
                 <span class="knob"></span>
             </button>
         </div>
-    </div>
 
-    <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
-        The counterpart to the generated towers: at startup the bot writes its frequencies into the
-        running mission, because invented frequencies appear in no briefing and on no kneeboard.
-        On by default — this is the only place your pilots can learn them.
-    </div>
+        @if (!Store.Config.DcsGrpcEnabled)
+        {
+            <div class="card" style="border-color:var(--bad-line);font-size:12px;color:var(--accent);margin:0 0 10px">
+                DCS-gRPC is switched off (CH8 → Server &amp; test). Writing into a mission needs it, so
+                nothing will be announced — the frequencies then have to reach your pilots some other way.
+            </div>
+        }
 
-    @if (!Store.Config.DcsGrpcEnabled)
-    {
-        <div class="card" style="border-color:var(--bad-line);font-size:12px;color:var(--accent);margin:0 0 10px">
-            DCS-gRPC is switched off (CH8 → Server &amp; test). Writing into a mission needs it, so
-            nothing will be announced — the frequencies then have to reach your pilots some other way.
+        <div style="opacity:@(Store.Config.AnnounceFrequenciesEnabled ? "1" : "0.5")">
+            <div class="toggle-row" style="margin:0 0 4px 0">
+                <div>
+                    <div>One F10 map marker per airfield</div>
+                    <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                        Stays for the whole mission and names the tower that serves that field plus the radios
+                        that are not tied to one. Read-only, own coalition only; a restarted bot replaces its markers.
+                    </div>
+                </div>
+                <button class="toggle @(Store.Config.AnnounceFrequenciesMarkers ? "on" : "")"
+                        disabled="@(!Store.Config.AnnounceFrequenciesEnabled)"
+                        @onclick="() => Store.Config.AnnounceFrequenciesMarkers = !Store.Config.AnnounceFrequenciesMarkers">
+                    <span class="knob"></span>
+                </button>
+            </div>
+
+            <div class="toggle-row" style="margin:0 0 4px 0">
+                <div>
+                    <div>One on-screen message at startup</div>
+                    <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                        For whoever is already flying when the bot comes up: the radios not tied to an airfield in
+                        full, the towers summarised.
+                    </div>
+                </div>
+                <button class="toggle @(Store.Config.AnnounceFrequenciesMessage ? "on" : "")"
+                        disabled="@(!Store.Config.AnnounceFrequenciesEnabled)"
+                        @onclick="() => Store.Config.AnnounceFrequenciesMessage = !Store.Config.AnnounceFrequenciesMessage">
+                    <span class="knob"></span>
+                </button>
+            </div>
+
+            <div class="field" style="max-width:320px;margin:10px 0 0">
+                <label>MESSAGE STAYS ON SCREEN (SECONDS)</label>
+                <input type="number" min="1" step="5" @bind="Store.Config.AnnounceFrequenciesMessageSeconds"
+                       disabled="@(!Store.Config.AnnounceFrequenciesEnabled || !Store.Config.AnnounceFrequenciesMessage)" />
+            </div>
         </div>
-    }
 
-    <div style="opacity:@(Store.Config.AnnounceFrequenciesEnabled ? "1" : "0.5")">
-        <div class="toggle-row" style="margin:0 0 4px 0">
+        <div class="hint" style="margin-top:10px">
+            Runs once, after the SRS connection is up, and off the startup path, so a mission that is still
+            loading never delays the first transmission. Logged as <code>[Announce]</code>.
+        </div>
+    </div>
+</details>
+
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Greet a pilot who tunes in</span>
+        <span class="badge @(Store.Config.TuneInGreetingEnabled ? "" : "muted")">@(Store.Config.TuneInGreetingEnabled ? "on" : "off")</span>
+    </summary>
+
+    <div class="section-body">
+        <div class="toggle-row">
             <div>
-                <div>One F10 map marker per airfield</div>
+                <div>Greet on tune-in</div>
                 <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                    The durable half: stays for the whole mission, names the tower that serves that field
-                    plus the radios that are not tied to one, and can be read whenever somebody needs it.
-                    Read-only, own coalition only, and a fixed id range — a restarted bot replaces its
-                    markers instead of stacking a second set.
+                    When somebody dials one of these radios in, the bot says which channel they reached and where
+                    the tactical radio is.
                 </div>
             </div>
-            <button class="toggle @(Store.Config.AnnounceFrequenciesMarkers ? "on" : "")"
-                    disabled="@(!Store.Config.AnnounceFrequenciesEnabled)"
-                    @onclick="() => Store.Config.AnnounceFrequenciesMarkers = !Store.Config.AnnounceFrequenciesMarkers">
-                <span class="knob"></span>
-            </button>
-        </div>
-
-        <div class="toggle-row" style="margin:0 0 4px 0">
-            <div>
-                <div>One on-screen message at startup</div>
-                <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                    The transient half, for whoever is already flying when the bot comes up. Lists the
-                    radios that are not tied to an airfield in full and summarises the towers, because a
-                    dozen of them would scroll off the screen.
-                </div>
-            </div>
-            <button class="toggle @(Store.Config.AnnounceFrequenciesMessage ? "on" : "")"
-                    disabled="@(!Store.Config.AnnounceFrequenciesEnabled)"
-                    @onclick="() => Store.Config.AnnounceFrequenciesMessage = !Store.Config.AnnounceFrequenciesMessage">
-                <span class="knob"></span>
-            </button>
-        </div>
-
-        <div class="field" style="max-width:320px;margin:10px 0 0">
-            <label>MESSAGE STAYS ON SCREEN (SECONDS)</label>
-            <input type="number" min="1" step="5" @bind="Store.Config.AnnounceFrequenciesMessageSeconds"
-                   disabled="@(!Store.Config.AnnounceFrequenciesEnabled || !Store.Config.AnnounceFrequenciesMessage)" />
-        </div>
-    </div>
-
-    <div class="hint" style="margin-top:10px">
-        Runs once, after the SRS connection is up — announcing frequencies the bot then fails to monitor
-        would be worse than silence — and off the startup path, so a mission that is still loading never
-        delays the first transmission. Whatever happens is logged as <code>[Announce]</code>; a failure
-        changes nothing else.
-    </div>
-</div>
-
-<div class="card" style="margin-top:10px">
-    <div class="card-head" style="margin-bottom:6px">
-        <span style="font-size:12.5px;color:var(--text)">Greet a pilot who tunes in</span>
-        <span class="spacer"></span>
-        <div class="toggle-row" style="margin:0;padding:0;border:0;background:none;gap:8px">
             <button class="toggle @(Store.Config.TuneInGreetingEnabled ? "on" : "")"
                     @onclick="() => Store.Config.TuneInGreetingEnabled = !Store.Config.TuneInGreetingEnabled">
                 <span class="knob"></span>
             </button>
         </div>
-    </div>
 
-    <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
-        SRS reports which frequencies every client has tuned. When somebody dials one of these radios in,
-        the bot says which channel they reached and where the tactical radio is — the one thing an F10
-        marker at their departure field cannot tell them once they are airborne.
-    </div>
+        <div style="opacity:@(Store.Config.TuneInGreetingEnabled ? "1" : "0.5")">
+            <div class="field">
+                <label>WHAT TO SAY</label>
+                <input type="text" @bind="Store.Config.TuneInGreetingText" />
+                <div class="hint">
+                    <code>{pilot}</code> the caller, <code>{callsign}</code> the channel they reached,
+                    <code>{tactical}</code> the radios that answer tactical requests. An empty line switches the
+                    greeting off as surely as the switch does.
+                </div>
+            </div>
 
-    <div class="field">
-        <label>WHAT TO SAY</label>
-        <input type="text" @bind="Store.Config.TuneInGreetingText" />
-        <div class="hint">
-            <code>{pilot}</code> the caller, <code>{callsign}</code> the channel they reached,
-            <code>{tactical}</code> the radios that answer tactical requests. An empty placeholder leaves
-            no gap or dangling comma behind, and an empty line switches the greeting off as surely as the
-            toggle does.
+            <div class="field" style="margin-bottom:0;max-width:420px">
+                <label>MINIMUM SECONDS BETWEEN GREETINGS ON ONE FREQUENCY</label>
+                <input type="number" min="5" step="5" @bind="Store.Config.TuneInGreetingGapSeconds" />
+            </div>
+        </div>
+
+        <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:10px 0 0">
+            <div style="font-size:11.5px;color:var(--accent)">
+                <strong>SRS has no unicast.</strong> The greeting goes to <em>everybody</em> on the frequency,
+                which is why it is off by default. Each client is greeted once per frequency per session, and
+                the gap above means a flight of four tuning in together hears one greeting. Switch it on while
+                the generated tower frequencies are new to your pilots.
+            </div>
         </div>
     </div>
+</details>
 
-    <div class="field" style="margin-bottom:0">
-        <label>MINIMUM SECONDS BETWEEN GREETINGS ON ONE FREQUENCY</label>
-        <input type="number" min="5" step="5" @bind="Store.Config.TuneInGreetingGapSeconds" />
-    </div>
+<details class="card section" open="@(Store.Config.Radios.Count == 0)">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Legacy single-radio fields</span>
+        <span class="badge @(Store.Config.Radios.Count == 0 ? "" : "muted")">@(Store.Config.Radios.Count == 0 ? "in use" : "not used - radios above")</span>
+    </summary>
 
-    <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:10px 0 0">
-        <div style="font-size:11.5px;color:var(--accent)">
-            <strong>SRS has no unicast.</strong> This greeting goes to <em>everybody</em> on the frequency,
-            not just to the pilot who tuned in — which is why it is off by default. Each client is greeted
-            once per frequency for the whole session and never again, and the gap above means a flight of
-            four checking in together hears one greeting instead of four. Switch it on while the generated
-            tower frequencies are new to your pilots, and off again once they know them.
+    <div class="section-body">
+        <div class="hint" style="margin-bottom:10px">Only used when the list of radios is empty.</div>
+        <div class="row2">
+            <div class="field" style="margin-bottom:0">
+                <label>FREQUENCY (MHZ)</label>
+                <input type="text" inputmode="decimal" @bind="LegacyFrequencyMhz" placeholder="251.000" />
+            </div>
+            <div class="field" style="margin-bottom:0">
+                <label>MODULATION</label>
+                <select @bind="Store.Config.Modulation" style="background:var(--bg-input);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:7px 10px;width:100%">
+                    <option value="AM">AM</option>
+                    <option value="FM">FM</option>
+                </select>
+            </div>
         </div>
     </div>
-</div>
-
-<div class="card" style="margin-top:10px">
-    <div style="font-size:12.5px;color:var(--text);font-weight:600;margin-bottom:10px">Legacy single-radio fields</div>
-    <div class="hint" style="margin-bottom:10px">Only used when the list above is empty.</div>
-    <div class="row2">
-        <div class="field" style="margin-bottom:0">
-            <label>FREQUENCY (MHZ)</label>
-            <input type="text" inputmode="decimal" @bind="LegacyFrequencyMhz" placeholder="251.000" />
-        </div>
-        <div class="field" style="margin-bottom:0">
-            <label>MODULATION</label>
-            <select @bind="Store.Config.Modulation" style="background:var(--bg-input);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:7px 10px;width:100%">
-                <option value="AM">AM</option>
-                <option value="FM">FM</option>
-            </select>
-        </div>
-    </div>
-</div>
+</details>
 
 @code {
     /// <summary>
@@ -458,15 +400,191 @@
     private bool FriendlyGloballyOn => TacticalGloballyOn && Store.Config.DcsIntelFriendlyPositionEnabled;
 
     /// <summary>
-    /// Which radio currently has its voice list open, by index, or null for none. One at a time on
-    /// purpose: with a generated tower per airfield there can be twenty radios on this page, and
-    /// twenty expanded voice lists is not a page anybody can use.
+    /// One radio as a line of the list - what it is at a glance - that opens into its form.
+    /// A generated tower gets a note saying so, because removing the towers removes it too.
     /// </summary>
-    private int? _voicePickerFor;
+    private RenderFragment RadioEntry(RadioConfig radio, bool generatedTower) =>
+        @<details class="radio" @key="radio" open="@(ReferenceEquals(radio, _openRadio) || Store.Config.Radios.Count == 1)">
+            <summary>
+                <span class="chev" aria-hidden="true">›</span>
+                <span class="freq-sm">@FrequencyText.ToMhz(radio.FrequencyHz)</span>
+                <span class="mod">@radio.Modulation</span>
+                @if (string.IsNullOrWhiteSpace(radio.Callsign))
+                {
+                    <span class="who quiet">@Store.Config.BotCallsign <span class="faint-note">(default)</span></span>
+                }
+                else
+                {
+                    <span class="who">@radio.Callsign</span>
+                }
+                @if (!string.IsNullOrWhiteSpace(radio.Keyword))
+                {
+                    <span class="tag" title="Its own wake word">wake word: @radio.Keyword</span>
+                }
+                @if (!string.IsNullOrWhiteSpace(radio.Voice))
+                {
+                    <span class="tag" title="Its own voice">voice: @radio.Voice</span>
+                }
+                <span class="spacer"></span>
+                @RolePill("Tactical", radio.AnswerTacticalRequests, TacticalGloballyOn)
+                @RolePill("Airfield", radio.AnswerAirfieldRequests, AirfieldGloballyOn)
+                @RolePill("Positions", radio.AnswerFriendlyPositionRequests, FriendlyGloballyOn)
+                <button class="icon-btn" title="Remove radio" @onclick="() => RemoveRadio(radio)" @onclick:preventDefault="true">✕</button>
+            </summary>
 
-    private void ToggleVoicePicker(int index)
+            <div class="radio-body">
+                @if (generatedTower)
+                {
+                    <div class="hint" style="margin:0 0 10px">
+                        A generated tower: "Remove generated towers" below takes it out again. Change it by hand and it
+                        may stop counting as one.
+                    </div>
+                }
+
+                <div class="radio-ident">
+                    <div class="field">
+                        <label>FREQUENCY (MHZ)</label>
+                        <input type="text" inputmode="decimal" title="Frequency in MHz, e.g. 251.000"
+                               value="@FrequencyText.ToMhz(radio.FrequencyHz)" @onchange="e => SetFrequency(radio, e.Value)" />
+                    </div>
+                    <div class="field">
+                        <label>MODULATION</label>
+                        <select @bind="radio.Modulation">
+                            <option value="AM">AM</option>
+                            <option value="FM">FM</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label>CALLSIGN (empty = global default)</label>
+                        <input type="text" @bind="radio.Callsign" placeholder="@Store.Config.BotCallsign" />
+                    </div>
+                    <div class="field">
+                        <label>WAKE WORD (empty = global default)</label>
+                        <input type="text" @bind="radio.Keyword" placeholder="@Store.Config.VoskKeyword" />
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label>ALSO ACCEPT AS THE WAKE WORD (comma separated)</label>
+                    @* value + onchange rather than @bind: the stored value is a list, the field is one
+                       comma-separated line, so the conversion has to happen on the way in and out. *@
+                    <input type="text" value="@VariantsFor(radio)" placeholder="@VariantsPlaceholder(radio)"
+                           @onchange="e => SetVariants(radio, e.Value?.ToString() ?? string.Empty)" />
+                    <div class="hint">
+                        How the recognizer really hears the wake word, e.g. <code>over lord</code>.
+                        @if (string.IsNullOrWhiteSpace(radio.Keyword))
+                        {
+                            <text>Empty: this radio uses the global variants from CH5.</text>
+                        }
+                        else
+                        {
+                            <text><strong>Own wake word, so no global variants</strong> — it would answer to another radio's spellings.</text>
+                        }
+                    </div>
+                    <details class="more">
+                        <summary>How to measure what to put here</summary>
+                        <div class="hint">
+                            A German speaker's "Overlord" often arrives as <code>over lord</code> — which fails the
+                            whole-word match on the space, so the bot stays silent. Every entry here also raises the
+                            false-trigger rate, so fill it from measurements: turn on <code>SaveRecordings</code> (CH5),
+                            fly a session, then run <code>Darkstar.exe --test-hotword recordings --suggest-variants</code>,
+                            which reads out what the model heard on the transmissions it missed and proposes the list.
+                        </div>
+                    </details>
+                </div>
+
+                <div class="field">
+                    <label>VOICE (empty = global default)</label>
+                    @* The field is already a combo box, but an <input list> looks exactly like a plain text
+                       box, so somebody who has never used one types the name from memory and gets it subtly
+                       wrong. "Pick a voice" shows the same list for THIS radio. *@
+                    <div class="path-row">
+                        <input type="text" @bind="radio.Voice" list="tts-voices" placeholder="@GlobalVoicePlaceholder" />
+                        @if (Store.TtsVoiceList.Count > 0)
+                        {
+                            <button class="browse" @onclick="() => ToggleVoicePicker(radio)">
+                                @(ReferenceEquals(_voicePickerFor, radio) ? "Hide voices" : "Pick a voice")
+                            </button>
+                        }
+                    </div>
+
+                    @if (ReferenceEquals(_voicePickerFor, radio))
+                    {
+                        var current = radio.Voice;
+                        <div class="voice-chips">
+                            @foreach (var voice in Store.TtsVoiceList)
+                            {
+                                var name = voice.Name;
+                                <button type="button"
+                                        class="@(string.Equals(name, current, StringComparison.OrdinalIgnoreCase) ? "voice-chip is-current" : "voice-chip")"
+                                        @onclick="() => PickVoiceFor(radio, name)">
+                                    @voice.Describe()
+                                </button>
+                            }
+                            @* Getting back to the global default has to be possible, or an accidental
+                               pick can only be undone by clearing the field by hand. *@
+                            <button type="button"
+                                    class="@(string.IsNullOrWhiteSpace(current) ? "voice-chip is-current" : "voice-chip")"
+                                    @onclick="() => PickVoiceFor(radio, string.Empty)">
+                                global default
+                            </button>
+                        </div>
+                    }
+                </div>
+
+                <div class="group-label">WHAT THIS RADIO ANSWERS</div>
+                <div class="row3">
+                    <div class="field" style="margin-bottom:0">
+                        <label>TACTICAL REQUESTS @(TacticalGloballyOn ? "" : "(globally off)")</label>
+                        @RoleButtons(radio.AnswerTacticalRequests, v => radio.AnswerTacticalRequests = v, TacticalGloballyOn)
+                        <div class="hint">Bogey dope, picture, threat check, threat circle.</div>
+                    </div>
+                    <div class="field" style="margin-bottom:0">
+                        <label>AIRFIELD REQUESTS @(AirfieldGloballyOn ? "" : "(globally off)")</label>
+                        @RoleButtons(radio.AnswerAirfieldRequests, v => radio.AnswerAirfieldRequests = v, AirfieldGloballyOn)
+                        <div class="hint">Runway in use, ATIS, divert.</div>
+                    </div>
+                    <div class="field" style="margin-bottom:0">
+                        <label>FRIENDLY POSITIONS @(FriendlyGloballyOn ? "" : "(globally off)")</label>
+                        @RoleButtons(radio.AnswerFriendlyPositionRequests, v => radio.AnswerFriendlyPositionRequests = v, FriendlyGloballyOn)
+                        <div class="hint">"Where is Springfield 2-1?" — own side only. Switched on globally on CH8.</div>
+                    </div>
+                </div>
+
+                <div class="hint" style="margin-top:10px">
+                    This radio answers: <strong>@radio.DescribeRole(TacticalGloballyOn, AirfieldGloballyOn, FriendlyGloballyOn)</strong>.
+                    Phrases and free answers always work on every radio. "Default" follows the global switch.
+                </div>
+            </div>
+        </details>;
+
+    /// <summary>
+    /// What a radio answers, in its line of the list: lit when it answers, dim when it does not, and
+    /// marked when it only follows the global default - so a list of twenty radios shows at a glance
+    /// which one is the tower and which the AWACS.
+    /// </summary>
+    private RenderFragment RolePill(string name, bool? value, bool globallyOn)
     {
-        _voicePickerFor = _voicePickerFor == index ? null : index;
+        var answers = RadioConfig.Answers(value, globallyOn);
+        var css = answers ? (value == null ? "role-pill on default" : "role-pill on") : "role-pill off";
+        var title = $"{name}: " + (answers ? "answered" : "not answered") +
+                    (value == null ? " (default)" : "") + (globallyOn ? "" : " - switched off globally");
+        return @<span class="@css" title="@title">@name</span>;
+    }
+
+    /// <summary>The radio that was just added, shown open so its fields are the next thing to fill in.</summary>
+    private RadioConfig? _openRadio;
+
+    /// <summary>
+    /// Which radio currently has its voice list open, or null for none. One at a time on purpose:
+    /// with a generated tower per airfield there can be twenty radios on this page, and twenty
+    /// expanded voice lists is not a page anybody can use.
+    /// </summary>
+    private RadioConfig? _voicePickerFor;
+
+    private void ToggleVoicePicker(RadioConfig radio)
+    {
+        _voicePickerFor = ReferenceEquals(_voicePickerFor, radio) ? null : radio;
     }
 
     /// <summary>
@@ -679,7 +797,9 @@
 
     private void AddRadio()
     {
-        Store.Config.Radios.Add(new RadioConfig { FrequencyHz = 251_000_000, Modulation = "AM" });
+        var radio = new RadioConfig { FrequencyHz = 251_000_000, Modulation = "AM" };
+        Store.Config.Radios.Add(radio);
+        _openRadio = radio;
     }
 
     private void RemoveRadio(RadioConfig radio)

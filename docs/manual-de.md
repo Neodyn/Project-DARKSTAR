@@ -158,7 +158,7 @@ Die neue `Setup.exe` einfach über die alte laufen lassen — vorher deinstallie
 
 Was ein Update erhält und selbst erledigt:
 
-- **`config.json`, `phrases.json` und `vocabulary.json` werden nie überschrieben.** Neue Einstellungen aus dem Update ergänzt der Bot beim nächsten Start selbst in deiner vorhandenen `config.json` — mit ihren Standardwerten und nach einer Sicherung in `Backup\`.
+- **`config.json`, `phrases.json`, `vocabulary.json` und `corrections.json` werden nie überschrieben.** Neue Einstellungen aus dem Update ergänzt der Bot beim nächsten Start selbst in deiner vorhandenen `config.json` — mit ihren Standardwerten und nach einer Sicherung in `Backup\`.
 - **Der Windows-Dienst wird vor dem ersten Dateikopieren gestoppt und danach wieder gestartet.** Ohne das würde das Update an einer gesperrten `Darkstar.exe` scheitern, denn ein laufender Dienst hält seine eigene Programmdatei offen. Lässt sich der Dienst nicht wieder starten, sagt der Installer das, statt dich raten zu lassen.
 - **Eine auf einen alten Pfad zeigende Dienstregistrierung wird repariert** — die vorhandene Registrierung wird entfernt und neu angelegt.
 - **Der Konfigurationseditor wird über den Windows-Neustart-Manager behandelt**: Ist er offen, bietet das Setup an, ihn zu schließen, statt an einer gesperrten Datei zu scheitern.
@@ -488,6 +488,14 @@ Der Bot funkt nie dazwischen: Läuft die Zeit ab, während der Pilot noch sendet
 | `Radios[].AnswerFriendlyPositionRequests` | `null` | Dreiwertig wie die anderen zwei Rollen: `null` folgt dem globalen Schalter. |
 | `DcsIntelNoContactsReply` | `"Picture clean."` | Wenn nichts auf die Filter passt. |
 | `UnintelligibleReply` | `"Say again, your last was unreadable."` | Wird gesagt, wenn nichts Verständliches transkribiert wurde — statt eine Anfrage zu erraten. |
+| `SpeechMissionHints` | `true` | Der Spracherkennung sagen, welche Namen sie wahrscheinlich hört: die Rufzeichen des Bots, die Piloten auf SRS, die Flugplätze der Mission. Nur Namen, nie eine Anfrage. Gemini und Whisper. Siehe Kapitel 7, „Wenn der Bot nicht sicher ist“. |
+| `ConfirmUnclearRequests` | `true` | Nur Gemini: nachfragen („did you request bogey dope?“), statt eine nicht klar gehörte Anfrage zu beantworten – oder eine, die gemeint, aber nicht gesagt wurde. Ausgeführt nach „affirm“ innerhalb von 30 s. |
+| `ConfirmUnclearReply` | `"Say again, did you request {call}?"` | Die Rückfrage. `{call}` = die Anfrage in Worten. |
+| `ConfirmAffirmTriggers` | `["affirm", "affirmative", "correct", "that's correct", "yes"]` | Wörter, die mit Ja antworten – nach dem Hotword: *„Overlord, affirm“*. |
+| `ConfirmNegativeTriggers` | `["negative", "disregard", "no"]` | Wörter, die mit Nein antworten. |
+| `ConfirmDisregardReply` | `"Copy, disregard."` | Die Antwort auf ein Nein. |
+| `ReadBackRequests` | `true` | Antworten aus Missionsdaten beginnen mit der Anfrage: *„Bogey dope. Bogey, BRAA …“*. |
+| `CorrectTranscripts` | `true` | Das Transkript korrigieren, bevor irgendetwas es liest: Funkwörter in der Schreibweise der Spracherkennung („bogie“, „A T I S“) und Wörter, die ein, zwei Buchstaben neben einem Rufzeichen auf SRS liegen („Mobeus“ → „Mobius“). Anfragewörter werden nie verändert. `corrections.json` (5.4) gilt so oder so. |
 | `WrongChannelReply` | `"Contact {callsign} on {frequency}."` | Weiterleitung, wenn eine Anfrage auf einem Radio landet, das sie nicht bedient. Leer = keine Weiterleitung. |
 | `DcsIntelUnavailableReply` | `"Negative, no tactical data available at this time."` | Wenn die Missionsdaten gar nicht lesbar sind. |
 | `DcsAirfieldEnabled` | `false` | „runway in use"/ATIS beantworten. Für den Bahn-Teil `evalEnabled = true` am DCS-gRPC-Server nötig — siehe [8.4](#84-bahn-in-benutzung-und-atis). |
@@ -599,11 +607,29 @@ Eine schlichte Liste von Begriffen, die Gemini als Hinweis mitbekommt. Sie ände
 >
 > `"Bogey Dope"` war einer der Standardeinträge — genau so wurde das gefunden: Der Bot antwortete mit einem Bogey Dope, sobald er eine Aussendung nicht verstand. Der Eintrag ist entfernt, und der Bot warnt jetzt beim Start — und der Konfigurationseditor markiert die betroffenen Chips rot — wenn ein Vokabeleintrag zugleich eine Auslösephrase ist. Hier gehören Eigennamen hin: Rufzeichen, Flugzeugtypen, Kartennamen.
 
+Piloten und Karte musst du hier nicht mehr eintragen: Mit `SpeechMissionHints` hängt der Bot bei jeder Aussendung die Rufzeichen aller Teilnehmer auf SRS, seine eigenen Rufzeichen und – mit eingeschalteten Flugplatz-Antworten – die Flugplätze der Mission an diese Liste an. Namen aus der Mission, die eine Anfragephrase enthalten (ein Pilot namens „Spike 2-1“), bleiben aus dem oben genannten Grund draußen. Bei Whisper landen dieselben Namen in seinem Einstiegstext (Initial Prompt).
+
+
+### 5.4 `corrections.json`
+
+Deine eigenen Korrekturen: Wörter, die die Spracherkennung schreibt, und was gemeint war. Angewendet auf jedes Transkript, bevor irgendetwas es liest — ganze Wörter, Groß- und Kleinschreibung egal — nach den eingebauten Schreibweisen und vor der Rufzeichen-Korrektur:
+
+```json
+[
+  { "Heard": "boogie dub", "Meant": "bogey dope" },
+  { "Heard": "dark star", "Meant": "Darkstar" }
+]
+```
+
+Bei einer neuen Installation leer; am einfachsten füllst du sie im Konfigurationseditor auf CH7. Dort steht die Liste der **Fehlschläge** des Bots — Aussendungen, die er gehört und nicht beantworten konnte, das Häufigste zuerst, aus `speech-review.json` — direkt über dem Formular: *Correct it* übernimmt eine davon, du kürzt sie auf die falschen Wörter und trägst ein, was gemeint war.
+
+> **Das ist die einzige Stelle, an der Wörter zu einer Anfrage werden dürfen** — „boogie dub“ → „bogey dope“ lässt den Bot darauf mit einem Bogey Dope antworten. Das ist Absicht: Es ist eine Entscheidung über den Funkverkehr deines Servers, die ein Mensch getroffen hat. Der Editor markiert solche Zeilen, und der Bot listet sie beim Start unter `[Correct]`. Halte „Heard“ so genau wie möglich; ein „Heard“ mit weniger als drei Buchstaben wird nie angewendet.
+
 ---
 
 ## 6. Der Konfigurationseditor (GUI)
 
-`Darkstar.ConfigEditor.exe` bearbeitet alle drei Dateien grafisch — und benutzt dafür exakt denselben Code wie der Bot, sodass nichts auseinanderlaufen kann. Den Konfigurationsordner findet er automatisch, indem er seinen eigenen Ordner, die darüberliegenden Ordner und deren `bin\`-Unterordner durchsucht.
+`Darkstar.ConfigEditor.exe` bearbeitet alle vier Dateien grafisch — und benutzt dafür exakt denselben Code wie der Bot, sodass nichts auseinanderlaufen kann. Den Konfigurationsordner findet er automatisch, indem er seinen eigenen Ordner, die darüberliegenden Ordner und deren `bin\`-Unterordner durchsucht.
 
 Zum Ansehen muss der Bot nicht gestoppt werden; geänderte Einstellungen greifen aber erst nach einem Neustart des Bots.
 
@@ -616,10 +642,10 @@ Die Kanäle sind danach gruppiert, was man gerade einrichtet, nicht nach ihrer N
 | Kanal | Inhalt |
 |---|---|
 | **CH1 Connection** | Konfigurationsordner, SRS-Host/-Port, Clientname, EAM-Passwort, der Pfad zu `DCS-SR-ExternalAudio.exe` samt Knopf **Detect SRS installation**, Koalition, Koalitionsbeschränkung. |
-| **CH4 Radios** | Die Radioliste: Frequenz, Modulation, Hotword, akzeptierte Hotword-Schreibweisen, Rufzeichen und Stimme je Radio, die drei Rollenschalter (Taktik / Flugplatz / Positionen von Freunden), ein Knopf **List available voices**, hinzufügen/entfernen. Darunter der Verweistext auf die richtige Frequenz, der Tower-Generator mit der Karte **Announce the frequencies in game** und die Begrüßung beim Aufschalten. |
+| **CH4 Radios** | Die Radios als Liste, eine Zeile je Radio — Frequenz, Rufzeichen, eigenes Hotword und Stimme und was es beantwortet (Tactical / Airfield / Positions, hell, wenn beantwortet) —, die sich zum Formular aufklappt: Frequenz, Modulation, Rufzeichen, Hotword, akzeptierte Hotword-Schreibweisen, Stimme mit **Pick a voice**, die drei Rollenschalter. **Add radio** steht oben; generierte Tower werden getrennt gelistet. Darunter, als Abschnitte zum Aufklappen, die im Kopf zeigen, ob sie an sind: die Stimmen auf diesem Rechner, Anrufe auf der falschen Frequenz, ein Tower pro Flugplatz, Frequenzen im Spiel ansagen, die Begrüßung beim Aufschalten, die alten Einzelradio-Felder. |
 | **CH5 Speech** | Gemini-Key/-Modell/-Wiederholungen, die globale TTS-Stimme samt **List available voices**, Pre-Roll, Vosk-Modellordner, globales Hotword und seine akzeptierten Schreibweisen, Stille-Frames, die Zwischenansage, das Rate-Limit pro Pilot, die Karte zur Hotword-Genauigkeit samt Aufnahmen-Aufräumgrenzen und die Werte des Platzhalter-Detektors. |
 | **CH6 Phrases** | Die Trigger-/Antworttabelle plus `RestrictToKnownPhrases`, die Fallback-Antwort und die Radio-Check-Karte. |
-| **CH7 Vocabulary** | Die Hinweiswortliste als Chips, wobei alles, was auch eine Triggerphrase ist, rot markiert wird. |
+| **CH7 Vocabulary** | Die Hinweiswortliste als Chips, wobei alles, was auch eine Triggerphrase ist, rot markiert wird; darunter deine Korrekturen (`corrections.json`) und die Liste dessen, was der Bot gehört und nicht verstanden hat — daraus wird mit einem Klick eine Korrektur. |
 | **CH9 Discord** | Hauptschalter und Webhook-URL. |
 | **CH10 Logging** | Log-Schalter, ermittelter Log-Ordner, Aufräumgrenzen für Logs und eine Live-Ansicht der neuesten Logzeilen. |
 | **CH8 DCS-gRPC** | Drei Einträge in der Seitenleiste: **Server & test** (Verbindung und Testknopf), **Replies** (taktische Antworten inklusive Alpha Check mit eigenem Testknopf, die Karte für Positionen von Freunden, der Threat Circle und die Flugplatz-Karte) und **Mission explorer**. |
@@ -655,6 +681,8 @@ Der Bot entscheidet in dieser Reihenfolge:
 1. **Taktische Anfrage** (bogey dope / picture / threat check) → Antwort aus der laufenden Mission über DCS-gRPC. Hat Vorrang, weil das die einzige Quelle ist, die tatsächlich *stimmt*.
 2. **Bekannte Phrase** aus `phrases.json` → die feste Antwort.
 3. **Sonst** → je nach `RestrictToKnownPhrases`: entweder die Fallback-Antwort oder eine frei formulierte Gemini-Antwort.
+
+Davor gilt mit Gemini: Eine nicht klar gehörte Anfrage wird nicht beantwortet, sondern nachgefragt – siehe „Wenn der Bot nicht sicher ist“ weiter unten.
 
 ### Alle Standard-Calls auf einen Blick
 
@@ -924,6 +952,26 @@ Drei Details sind dabei wichtig:
 - Die Ablehnung wird **einmal gesagt und danach geschwiegen**. Sie zu wiederholen würde genau die Frequenz belegen, die sie schützt. Beides steht im Log: ein Pilot, der sagt, er sei ignoriert worden, lässt sich damit prüfen statt glauben oder bezweifeln.
 
 Und zuletzt: war in der Aussendung nichts Verständliches, kommt die Bitte um Wiederholung statt einer geratenen Antwort.
+
+### Wenn der Bot nicht sicher ist
+
+Eine verhörte Anfrage, die selbstbewusst beantwortet wird, ist schlimmer als keine Antwort: Der Pilot handelt nach einem Lagebild, das niemand angefordert hat. Deshalb tut der Bot mehrere Dinge, alle standardmäßig an unter CH5 Speech → „Understanding requests“.
+
+**Er hört Namen besser** (`SpeechMissionHints`). Mit jeder Aussendung erfährt die Spracherkennung, welche Namen sie gerade wahrscheinlich hört: die eigenen Rufzeichen des Bots, die Piloten auf SRS und – mit eingeschalteten Flugplatz-Antworten – die Flugplätze der Mission. Das wirkt mit Gemini und mit Whisper. Übergeben werden nur Namen, nie eine Anfragephrase – die würde jedes Nuscheln in genau diese Anfrage verwandeln (siehe 5.3).
+
+**Er fragt nach, statt zu raten** (nur Gemini, `ConfirmUnclearRequests`). Gemini sagt jetzt auch, ob jedes Wort klar zu hören war und welche Anfrage vermutlich gemeint war. War eine Anfrage nicht klar zu hören, oder steckt in den Worten keine, obwohl offensichtlich eine gemeint war, wird nichts ausgeführt. Der Bot fragt:
+
+*„Enfield 1-1, this is Overlord… Say again, did you request bogey dope?“*
+
+Antwortest du innerhalb von 30 Sekunden mit dem Hotword und einem Ja – *„Overlord, affirm“* –, wird die Anfrage ausgeführt. Auf *„Overlord, negative“* kommt *„Copy, disregard.“* Alles andere, etwa eine neue Anfrage, verwirft die Rückfrage und wird normal behandelt; *„Overlord, say again“* wiederholt die Rückfrage und lässt sie offen. Die Wörter stehen in `ConfirmAffirmTriggers` und `ConfirmNegativeTriggers`. Nachgefragt wird nur bei Anfragen, die aus Missionsdaten beantwortet werden – nie bei einem Radio Check oder einer festen Phrase.
+
+**Er sagt, was er verstanden hat** (`ReadBackRequests`). Antworten aus Missionsdaten beginnen mit der Anfrage: *„Bogey dope. Bogey, BRAA two seven zero, thirty…“*. Hörst du die falsche Anfrage genannt, weißt du sofort, dass du verhört wurdest. Antworten, die schon damit beginnen (*„Alpha check, …“*), bleiben, wie sie sind.
+
+**Er korrigiert, was er gehört hat** (`CorrectTranscripts`). Bevor irgendetwas das Transkript liest, werden Funkwörter in der eigenen Schreibweise der Spracherkennung gerade gerückt (*„bogie dope“*, *„A T I S“*, *„bulls eye“*), und ein Wort, das ein, zwei Buchstaben neben dem Rufzeichen eines Teilnehmers auf SRS liegt, wird zu diesem Rufzeichen — *„where is Mobeus 1-1“* findet Mobius 1-1, und *„Mobius eleven“* oder *„Mobius twenty one“* werden als 1-1 und 2-1 verstanden. Anfragewörter werden nie in etwas anderes verwandelt; das korrigiert also nur Schreibweisen und Namen. Deine eigenen Korrekturen (5.4) gehen weiter.
+
+**Er lernt aus Fehlern.** Jede Aussendung, die er gehört und nicht beantworten konnte, landet in `speech-review.json`, das Häufigste zuerst. Der Konfigurationseditor zeigt diese Liste auf CH7, und ein Klick macht aus einem wiederkehrenden Fehlschlag eine Korrektur. Wenn der Bot dich dauernd falsch versteht, sag deinem Server-Admin, was du gesagt hast.
+
+Jede Rückfrage, Antwort und Entscheidung steht im Log unter `[Confirm]`, jede Korrektur unter `[Correct]`; was Gemini unsicher war, steht in der `[STT]`-Zeile unter dem Transkript.
 
 ### Mehrere Radios
 
@@ -1377,6 +1425,8 @@ Alles liegt neben der EXE des Bots:
 | `config.json` | Sämtliche Einstellungen. |
 | `phrases.json` | Feste Frage-/Antwortpaare. |
 | `vocabulary.json` | Erkennungshinweise. |
+| `corrections.json` | Deine eigenen Korrekturen: Wörter, die die Spracherkennung schreibt, und was gemeint war. Siehe 5.4. |
+| `speech-review.json` | Was der Bot gehört und nicht verstanden hat, das Häufigste zuerst — vom Bot geschrieben, solange das Logging an ist, vom Konfigurationseditor gelesen (CH7). Darf gelöscht werden. |
 | `logs\` | Logdateien mit Zeitstempel, eine pro Start, benannt `darkstar_<Datum>_<Zeit>.log`. Ausführliche Paketdetails nur mit `DebugLogging`; bei einem Fehler kommen die letzten 200 ausführlichen Zeilen automatisch mit. |
 | `recordings\` | Nur mit aktivem `SaveRecordings`. Eine WAV pro Aussendung, etwa 100 KB pro Sekunde Sprache. |
 | `Backup\` | Automatische Sicherungskopien vor jeder automatischen Änderung, und die Backups von CH3 (`Darkstar-Backup-<Datum>_<Uhrzeit>.zip`). |
@@ -1391,7 +1441,7 @@ Alles liegt neben der EXE des Bots:
 
 Angetastet wird sonst nichts — nur `*.wav` in `recordings\` und `*.log` in `logs\`. `Backup\` und `grpc-dumps\` bleiben absichtlich unberührt: Die gibt es ja gerade für den Fall, dass man sie später noch braucht.
 
-**Ein Backup des ganzen Setups** entsteht im Konfigurationseditor auf **CH3 Profiles & Backup**: eine ZIP-Datei mit `config.json`, `phrases.json`, `vocabulary.json` und, wenn eingeschaltet, den Profilen — so, wie sie auf der Platte stehen, also vorher speichern. Sie landet in `Backup\` oder mit **Back up to a file…** woanders, etwa auf einem USB-Stick. Mit **Leave out keys and passwords** werden Gemini-Schlüssel, DCS-gRPC-Schlüssel, Discord-Webhook und AWACS-Passwort in der Kopie geleert; ohne diese Option die Datei wie ein Passwort behandeln.
+**Ein Backup des ganzen Setups** entsteht im Konfigurationseditor auf **CH3 Profiles & Backup**: eine ZIP-Datei mit `config.json`, `phrases.json`, `vocabulary.json`, `corrections.json` und, wenn eingeschaltet, den Profilen — so, wie sie auf der Platte stehen, also vorher speichern. Sie landet in `Backup\` oder mit **Back up to a file…** woanders, etwa auf einem USB-Stick. Mit **Leave out keys and passwords** werden Gemini-Schlüssel, DCS-gRPC-Schlüssel, Discord-Webhook und AWACS-Passwort in der Kopie geleert; ohne diese Option die Datei wie ein Passwort behandeln.
 
 **Beim Wiederherstellen** wird jede Datei im Backup so geprüft, wie der Bot sie liest, bevor irgendetwas geändert wird, und der aktuelle Stand vorher als `…-before-restore.zip` gesichert — wer diese Datei wiederherstellt, macht den Restore rückgängig. Profile, die nicht im Backup sind, bleiben. Ein Backup ohne Schlüssel behält die Schlüssel, die auf dem Ziel-PC eingetragen sind. Danach den Bot neu starten.
 
@@ -1462,6 +1512,8 @@ Jede Zeile trägt das Kennzeichen des Teils, aus dem sie stammt. Eine Startzeile
 | `[Intel]` | Taktische Antworten: der Zustand beim Start, pro Anfrage Art, Auslöser und Datenquelle | Sagt auch, wenn `DcsIntelEnabled` an ist, während DCS-gRPC aus ist — das beantwortet diese Frage, bevor sie gestellt wird. |
 | `[Menu]` | Das F10-Menü: wie viele Menüs geschrieben, entfernt oder wegen der Obergrenze übersprungen wurden, und jeder Klick mit Call, Flight und der Frequenz, auf der geantwortet wurde | Schweigt, solange sich nichts ändert — eine Zeile hier heißt also, dass ein Menü neu gebaut oder benutzt wurde. |
 | `[Chat]` | Anfragen aus dem Chat: Ordner und Rufzeichen beim Start, jede Anfrage mit Call und der Frequenz, auf der geantwortet wurde, und verworfene Anfragen, weil zu alt oder keine Anfrage | Eine Anfrage, die hier nie auftaucht, hat den Bot nie erreicht — prüfen, ob der Hook installiert ist und `ChatBridgeFolder` der Ordner ist, in den er schreibt. |
+| `[Correct]` | Ein Transkript wurde vor der Verwendung korrigiert, mit jeder Änderung und ihrem Grund (Schreibweise, `corrections.json`, Rufzeichen); beim Start jede Korrektur, die Wörter zu einer Anfrage macht | Zusammen mit `[STT]` steht hier, was gehört und was verwendet wurde. |
+| `[Confirm]` | Der Bot hat bei einer unsicheren Anfrage nachgefragt, und was der Pilot geantwortet hat: bestätigt, verworfen oder stattdessen eine neue Anfrage | Eine unbeantwortete Rückfrage läuft nach 30 Sekunden einfach ab; ausgeführt wird nichts. |
 | `[Speech]` | Welche Engine transkribiert, bei Whisper zusätzlich die Modellprüfung samt Hinweisen | Eine Zeile beim Start. Hier nachsehen, wenn der Bot hört, aber nichts beantwortet. |
 | `[Privacy]` | Eine Zeile bei jedem Start, die nennt, was mit den aktuellen Einstellungen ins Internet geht, plus eine Zeile je Posten | Keine Posten heißt, dass nichts hinausgeht. Hier nachsehen, bevor du deiner Staffel sagst, der Server laufe offline. |
 | `[Airfield]` | Bahn in Benutzung und ATIS: Zustand beim Start, jede Anfrage, und gRPC-Fehler darunter | |
@@ -1498,6 +1550,7 @@ Ein Reconnect löst **keine** Welle von Begrüßungen aus: der Bot weiß weiterh
 | **Eine Einstellung ist sichtbar gefüllt, das Log nennt sie trotzdem leer** | Der Bot liest eine andere `config.json`. Er sucht die Datei im Ordner seiner eigenen `.exe` — ein Windows-Dienst würde sonst in `C:\Windows\System32` nachsehen — und sagt beim Start, welche: `Settings read from: …`, darunter je Datei Größe und Zeitpunkt der letzten Änderung. Steht dort nicht die Datei, die du bearbeitet hast, dann bearbeite die dort genannte. Eine zweite Kopie entsteht leicht: ein `bin\Debug\net8.0`-Build neben dem Repository, eine alte Installation neben einer neuen, oder eine Config, die der Editor durch Suche nach oben gefunden hat (er zeigt seinen Ordner als *Loaded from …*). Ein `last changed` von vor Wochen, obwohl du gerade gespeichert hast, bedeutet dasselbe. Darum trägt jede Prüfwarnung den vollen Pfad. |
 | **Bot beendet sich gleich nach dem Start, im Log steht „the wake word model could not be loaded"** | Der Ordner in `VoskModelPath` fehlt oder enthält kein Vosk-Modell. Das Log nennt den Ordner und was zu tun ist; ein Modellordner enthält `am\`, `conf\`, `graph\` und `ivector\`. Nach einer `-slim`-Installation muss das Modell separat geladen werden. |
 | **Bot erscheint nicht in der SRS-Clientliste** | Falscher `SrsHost`/`SrsPort`, Server läuft nicht, oder Firewall. Verbindungszeile im Log prüfen. |
+| **Bot verhört dieselben Wörter immer wieder** | Im Konfigurationseditor CH7 öffnen: Die Liste der Fehlschläge zeigt, was er gehört hat, das Häufigste zuerst. *Correct it* macht daraus eine Korrektur in `corrections.json` (5.4). Bei Rufzeichen prüfen, dass der SRS-Name so geschrieben ist, wie er gesprochen wird — knappe Verfehlungen werden auf den SRS-Namen hin korrigiert. |
 | **Bot beantwortet die falsche Anfrage, wenn er dich nicht verstanden hat** | Eine Auslösephrase steht in `vocabulary.json` — siehe [5.3](#53-vocabularyjson). Der Bot warnt beim Start davor, der Konfigurationseditor markiert es rot. Die `[STT]`-Zeile im Log zeigt, was tatsächlich transkribiert wurde, die `[Intel]`-Zeile darunter nennt die Auslösephrase, die gegriffen hat. |
 | **Bot reagiert auf gar nichts** | `VoskModelPath` leer oder falsch (das Log sagt es beim Start), falsche Frequenz/Modulation, oder das Hotword wird nicht erkannt — `[STT]`-Zeilen ansehen und [Kapitel 12](#12-hotword-genauigkeit). |
 | **Hotword wird nur manchmal erkannt** | Modell zu schwach. Auf `Standard` wechseln (`-VoskModelSize Standard`), vorher den alten Modellordner löschen. Das ist mit Abstand die häufigste Ursache. Systematisch nachmessen: [Kapitel 12](#12-hotword-genauigkeit). |
@@ -1711,7 +1764,7 @@ Wenn in den Transkripten von `--verbose` überhaupt nichts vorkommt, was dem Hot
 ## 13. Kosten, Grenzen und Datenschutz
 
 - **Was Geld kostet:** im Normalbetrieb nichts. Vosk, SRS und DCS-gRPC sind kostenlos und laufen lokal; Geminis Freikontingent reicht für Tests und kleine Gruppen. Bei starker Nutzung kann das Tageskontingent überschritten werden — dafür gibt es `GeminiFallbackModel`.
-- **Was deinen Rechner verlässt:** nur die aufgenommene Frage, nur nach Auslösen des Hotwords und nur, wenn sie nicht schon durch eine feste Phrase oder durch Missionsdaten beantwortet wird. Das dauerhafte Mithören für das Hotword passiert vollständig lokal.
+- **Was deinen Rechner verlässt:** mit Gemini die aufgenommene Aussendung nach Auslösen des Hotwords – jede, denn sie muss transkribiert werden, bevor der Bot weiß, was gefragt wurde – und mit `SpeechMissionHints` die Rufzeichen der Piloten auf SRS und die Flugplatznamen der Mission als Schreibhinweise. Das dauerhafte Mithören für das Hotword passiert vollständig lokal. Mit `SpeechEngine` auf Whisper verlässt nichts davon den Rechner. Die `[Privacy]`-Zeile bei jedem Start sagt, was mit deinen Einstellungen hinausgeht.
 - **Was protokolliert wird:** Der erkannte Text jeder verarbeiteten Anfrage landet in der Logdatei. Falls das in deiner Gruppe relevant ist, sag es den Leuten — oder schalte das Logging über `LoggingEnabled` ab.
 - **Grenzen, die man kennen sollte:** Die Antworten nutzen Windows-TTS, die Qualität hängt also von den installierten Stimmen ab. Vosk arbeitet am besten mit englischer Sprache. Die taktischen Antworten sind nur so gut wie die Daten, die DCS bereitstellt.
 

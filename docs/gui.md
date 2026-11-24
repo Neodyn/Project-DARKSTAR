@@ -1,6 +1,6 @@
 # Config Editor GUI (`Darkstar.Gui`)
 
-A desktop editor for `config.json`, `phrases.json` and `vocabulary.json` — an alternative to
+A desktop editor for `config.json`, `phrases.json`, `vocabulary.json` and `corrections.json` — an alternative to
 hand-editing JSON.
 
 Built as a **Blazor Hybrid** app: a WPF window hosting a WebView2 pane that renders Razor
@@ -29,7 +29,7 @@ to create fresh files there.
 The footer has two buttons:
 
 - **Discard** — reverts every unsaved change by reloading from disk.
-- **Save** — writes all three files back, backing the previous version of each up to `Backup/`
+- **Save** — writes all four files back, backing the previous version of each up to `Backup/`
   first (see [configuration.md](configuration.md#backups)).
 
 ## The sidebar
@@ -40,7 +40,7 @@ by the question you are answering, and they count straight up:
 | Group | Channels, in sidebar order |
 |---|---|
 | **SERVER** | CH1 Connection, CH2 Windows Service, CH3 Profiles & Backup |
-| **RADIO & SPEECH** | CH4 Radios, CH5 Speech, CH6 Phrases, CH7 Vocabulary |
+| **RADIO & SPEECH** | CH4 Radios, CH5 Speech, CH6 Phrases, CH7 Vocabulary (with the corrections) |
 | **MISSION DATA — CH8** | Server & test, Replies, Mission explorer |
 | **MONITORING** | CH9 Discord, CH10 Logging |
 
@@ -263,7 +263,7 @@ looks.
 ### Backup and restore
 
 A backup is the whole setup at one moment, in one ZIP file: `config.json`, `phrases.json`,
-`vocabulary.json` and, if **Include the profiles** is on, every profile. It is taken from the files
+`vocabulary.json`, `corrections.json` and, if **Include the profiles** is on, every profile. It is taken from the files
 **on disk**, not from the screen — a backup is something to go back to, so it has to be a state the
 bot has actually run with. Save first if the edits on screen belong in it.
 
@@ -296,7 +296,25 @@ listed as ignored and never written. An archive somebody zipped by hand, without
 
 ## CH4 — Radios
 
-Manages the `Radios` list. Each radio is a card:
+Manages the `Radios` list. The page is in two parts, so that a server with a tower per airfield —
+twenty radios — is still a page you can find something on.
+
+**The list.** Each radio is one line: frequency, modulation, callsign (the global one, marked
+*default*, when it has none), its own wake word and voice if it has them, and three pills for what
+it answers — **Tactical**, **Airfield**, **Positions** — lit when the radio answers that, outlined
+when it only follows the global default, struck through when it does not. A tower and an AWACS
+frequency are told apart at a glance. ✕ removes the radio without opening it. Generated towers are
+listed under their own heading below the hand-built radios. **Add radio** sits at the top and opens
+the new radio's form; with only one radio, that one is open from the start.
+
+**The rest of the page** is a column of sections that open on a click and say in their head
+whether they are on: *Voices on this machine*, *Calls on the wrong frequency*, *One tower per
+airfield*, *Announce the frequencies in game*, *Greet a pilot who tunes in* and *Legacy
+single-radio fields* (open by itself when there are no radios). The long explanations behind a
+field are folded under a **+** line next to it. Search opens whatever section or radio its hit is
+in.
+
+Opened, a radio holds:
 
 | Field | Notes |
 |---|---|
@@ -321,7 +339,7 @@ with its own does not, because variants follow the word rather than the radio. B
 should come from a `--suggest-variants` run rather than from guesswork, since every variant also
 raises the false-trigger rate.
 
-**List available voices** (a card above the list) runs `DCS-SR-ExternalAudio.exe --help` and shows
+**List available voices** (in the *Voices on this machine* section) runs `DCS-SR-ExternalAudio.exe --help` and shows
 what this machine really has, as chips and as autocomplete in every voice field. Deliberately an
 autocomplete and not a dropdown: with Azure or Google configured the valid names are the
 provider's, and a picker would make exactly the best-sounding option impossible to enter. The
@@ -331,8 +349,8 @@ speaks through SAPI5, which cannot see Windows' modern "natural" voices.
 **Pick a voice**, next to each radio's voice field, expands the same list for that radio; clicking
 a name writes it in, and `global default` clears the field again. One radio's list is open at a
 time, because a generated tower per airfield can mean twenty radios on this page. The chips in the
-card below are deliberately *not* clickable: that card sits under every radio, so a click there
-would have no radio to write to. On CH5, where there is only one voice field, the chips do write
+*Voices on this machine* section are deliberately *not* clickable: that section belongs to no
+radio, so a click there would have no radio to write to. On CH5, where there is only one voice field, the chips do write
 into it.
 
 **Where do I get more voices?** is a collapsed block on both panels, from one shared component so
@@ -343,20 +361,22 @@ that do work — a language pack, a registry copy out of `Speech_OneCore`, or th
 `NaturalVoiceSAPIAdapter` — ordered by what they cost if they go wrong, with the warning attached
 to the one that carries it.
 
-Below the role switches sits `WrongChannelReply`, the sentence that sends a pilot to the frequency
+The section *Calls on the wrong frequency* holds `WrongChannelReply`, the sentence that sends a pilot to the frequency
 that does serve their request. The hint states the rule that makes it safe: it is used only when
 **exactly one** other radio serves the request, and emptying the field switches the handoff off.
 
 ### One tower per airfield
 
 Reads the airfield list from the mission loaded right now and adds a radio per airfield. The base
-frequency, step and callsign suffix are editable next to the button.
+frequency, step, callsign suffix and modulation are editable above the button; its head says how many
+generated towers there are.
 
 - It leads with a **warning card** rather than a hint: the generated frequencies are *invented* —
   DCS-gRPC does not report an airfield's real one — so the F10 announcement is what makes them
   findable at all.
-- The card also says why the wake word stays the global one instead of becoming the airfield's
-  name, since that is the first thing somebody would otherwise "improve".
+- A **+** line also says why the wake word stays the global one instead of becoming the airfield's
+  name, since that is the first thing somebody would otherwise "improve", and how generated towers
+  are recognised.
 - Generated radios are added **unsaved**, so they can be reviewed before Save changes.
 - A second button removes the towers that look generated, which is what a map change needs since
   generating is additive. It names how many it found, refuses when the callsign suffix is empty
@@ -364,7 +384,8 @@ frequency, step and callsign suffix are editable next to the button.
 
 ### Announce the frequencies in game
 
-The other half of that feature: the master toggle, one toggle each for the two halves (the durable
+The other half of that feature: the master switch (inside the section; its head shows *on*/*off* and
+warns when DCS-gRPC is off), one switch each for the two halves (the durable
 F10 marker per airfield, the transient on-screen message at startup) and how long that message
 stays up. It says what each half is for, warns when DCS-gRPC is off — writing into a mission needs
 it — and notes that the announcement runs after the SRS connection and off the startup path.
@@ -397,10 +418,24 @@ Everything about hearing and answering:
 | Gemini | API key, primary and optional fallback model, retry count and delay. |
 | Voice | The global TTS voice, with the same **List available voices** button as CH4, clickable chips that write into the field (`let ExternalAudio pick` clears it), the **Where do I get more voices?** block, a note that a per-radio voice overrides it, and the Azure/Google credentials hint on the extra-arguments field. |
 | Detection | Pre-roll seconds, Vosk model folder, global wake word and its variants, silence frames to end a recording. |
+| Understanding requests | Three switches against misunderstandings: tell the transcriber which names to expect (`SpeechMissionHints`), ask back when a request was not clearly heard (`ConfirmUnclearRequests`, with the question, the reply to a no and the yes and no words), and read back what was understood (`ReadBackRequests`). See below. |
 | Standby acknowledgement | `AckEnabled` / `AckAfterSeconds` / `AckMessage`, with `{pilot}` and `{callsign}`. |
 | Rate limit | Requests per pilot per sliding window, and what to say when somebody goes over. |
 | Wake word accuracy | See below. |
 | Fallback detector | The energy-threshold settings, used only when no Vosk model is configured. |
+
+**Understanding requests** is about the step after the wake word. The first switch hands the
+transcriber the names in play — the bot's callsigns, the pilots on SRS, the mission's airfields —
+and never a request phrase, which would turn mumbling into that request. The second makes the bot
+ask "say again, did you request bogey dope?" instead of answering a request Gemini was not sure
+of, and carry it out only on "affirm"; its fields are greyed out while it is off, and it does
+nothing with Whisper, which gives no verdict. The third starts answers from mission data with the
+request understood. Manual chapter 7, "When the bot is not sure", has the pilot's side.
+
+A fourth switch, **Correct known spellings and near-miss callsigns** (`CorrectTranscripts`), fixes
+the transcript before anything reads it: radio words spelled the transcriber's way, and words a
+letter or two off a callsign on SRS. Request words are never changed. The operator's own
+corrections live on CH7 and apply whether this is on or not.
 
 The rate-limit card states its reasoning in the panel rather than in a tooltip: one pilot
 repeating the wake word can use up the Gemini quota and hold the frequency at the same time, and
@@ -443,6 +478,21 @@ must stay separate because speech recognition snaps anything that merely sounds 
 term onto its exact spelling: a command phrase here turns an unclear transmission into that
 command, and the bot answers it instead of asking for a repeat. The check is
 `AppConfig.FindVocabularyTriggerConflicts`, and the bot logs the same warning at startup.
+
+### Corrections
+
+Below the vocabulary, the page edits `corrections.json`: one row per correction, **heard** →
+**meant**, both editable, with ✕ to remove. **Meant** offers the standard wording of every call
+as suggestions. A row that cannot apply (empty, fewer than three letters, heard = meant) is
+marked *not applied*; one whose words become a request is marked *request: …*, because that is
+the one kind of correction that changes what the bot does rather than how it spells.
+
+**Heard, but not understood** lists `speech-review.json`: what the bot heard and could not answer,
+commonest first, with how often and when last. The bot writes it while logging is on; the editor
+reads it fresh on **Refresh**. **Correct it** copies a line into the form below the card — cut it
+down to the wrong words, fill in what was meant, **Add correction**. Misses a correction already
+covers drop off the list. **Clear the list** deletes the file; the bot starts a new one with the
+next miss. Corrections are saved with everything else by **Save changes**.
 
 ## CH8 — DCS-gRPC
 

@@ -279,6 +279,7 @@ html, body {
 
 /* Keyboard focus is visible on everything that can be clicked, in the focus amber. */
 button:focus-visible, .navitem:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* An option out of two or three (coalition, pressure unit, audio filter). Each sets its own
    frame and colour inline, by whether it is the one chosen. */
@@ -294,6 +295,51 @@ a:hover { color: var(--teal-hover); }
 /* A detected TTS voice, as a button rather than a label: the voice field is a combo box, but
    nothing about an <input list> says so, so the voices somebody just listed are also the
    quickest way to fill the field. Clicking one writes its name into the field it belongs to. */
+/* ---------------------------------------------------------------------------------------------
+   CH4 as a list. A radio is one line - frequency, callsign, own wake word and voice, what it
+   answers - and opens into its form. Below, the rest of the page as sections that open on demand,
+   each saying in its head whether it is on. Both are <details>, so the search can open them
+   (editor.js) and nothing has to be remembered in C#.
+   --------------------------------------------------------------------------------------------- */
+.page-head { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; flex-wrap: wrap; }
+.radio-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 20px; }
+.radio-group { font-size: 10.5px; letter-spacing: 1px; color: var(--faint); margin: 10px 0 2px; }
+details > summary { list-style: none; cursor: pointer; }
+details > summary::-webkit-details-marker { display: none; }
+.chev { display: inline-block; width: 12px; color: var(--faint); font-size: 14px; transition: transform 0.12s; }
+details[open] > summary .chev { transform: rotate(90deg); color: var(--accent); }
+details.radio { border: 1px solid var(--line); border-radius: 6px; }
+details.radio[open] { border-color: var(--line-strong); }
+details.radio > summary { display: flex; align-items: center; gap: 10px; padding: 9px 12px; flex-wrap: wrap; }
+details.radio > summary:hover { background: var(--bg-raised); }
+details.radio[open] > summary { border-bottom: 1px solid var(--line-soft); }
+.freq-sm { font-family: Consolas, monospace; font-size: 15px; color: var(--accent); min-width: 66px; }
+.mod { font-size: 10.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 5px; }
+.who { font-size: 13px; color: var(--text); font-weight: 600; }
+.who.quiet { font-weight: 400; color: var(--muted); }
+.faint-note { font-size: 11px; color: var(--faint); font-weight: 400; }
+.tag { font-size: 11px; color: var(--muted); background: var(--bg-raised); border-radius: 3px; padding: 1px 7px; white-space: nowrap; }
+.role-pill { font-size: 10.5px; border-radius: 10px; padding: 1px 8px; border: 1px solid var(--line); color: var(--faint); white-space: nowrap; }
+.role-pill.on { color: var(--ok); border-color: var(--ok-line); background: var(--ok-bg); }
+.role-pill.on.default { background: transparent; }
+.role-pill.off { text-decoration: line-through; }
+.radio-body { padding: 14px 14px 12px 34px; }
+.radio-ident { display: grid; grid-template-columns: 130px 90px minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.radio-ident select { background: var(--bg-input); border: 1px solid var(--line); border-radius: 4px; color: var(--text); padding: 7px 10px; width: 100%; }
+.group-label { font-size: 10.5px; letter-spacing: 1px; color: var(--faint); margin: 6px 0 8px; }
+.section-label { font-size: 10.5px; letter-spacing: 1px; color: var(--faint); margin: 4px 0 8px; }
+details.section { padding: 0; margin-bottom: 8px; }
+details.section > summary { display: flex; align-items: center; gap: 10px; padding: 11px 14px; }
+details.section > summary:hover { background: var(--bg-raised); }
+details.section[open] > summary { border-bottom: 1px solid var(--line-soft); }
+.section-name { font-size: 12.5px; color: var(--text); font-weight: 600; }
+.section-body { padding: 14px; }
+details.more { margin-top: 6px; }
+details.more > summary { font-size: 11px; color: var(--teal); }
+details.more > summary::before { content: "+ "; }
+details.more[open] > summary::before { content: "− "; }
+details.more > .hint { margin-top: 4px; }
+
 .voice-chip { font-size: 11px; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 3px; padding: 3px 7px; cursor: pointer; font-family: inherit; }
 .voice-chip:hover { color: var(--text); border-color: var(--teal); }
 .voice-chip.is-current { color: var(--teal); border-color: var(--teal); }

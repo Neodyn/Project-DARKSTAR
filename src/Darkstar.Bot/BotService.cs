@@ -26,10 +26,38 @@ public sealed class BotService : BackgroundService
 
     private int _sayAgainCount;
 
+    /// <summary>speech-review.json, next to config.json - see SpeechReview. Null until RunAsync has a folder.</summary>
+    private string? _reviewPath;
+
+    /// <summary>One writer at a time for speech-review.json; several radios can miss in the same second.</summary>
+    private readonly object _reviewLock = new();
+
     private void Remember(string pilot, double frequencyHz, string transcript,
         TransmissionOutcome outcome, string? trigger)
     {
         SpeechReport? running = null;
+
+        // What was heard and not understood goes to the list the config editor turns into
+        // corrections. Not while logging is off: somebody who switched that off asked for the bot
+        // to keep no record of what was said, and this would be one.
+        if (outcome == TransmissionOutcome.Unmatched && _reviewPath != null && _config?.LoggingEnabled == true &&
+            !string.IsNullOrWhiteSpace(transcript))
+        {
+            try
+            {
+                lock (_reviewLock)
+                {
+                    // Read back every time rather than kept in memory: the editor's "clear the
+                    // list" deletes the file, and a copy held here would write it all back.
+                    var list = SpeechReview.Add(SpeechReview.Load(_reviewPath), transcript, DateTime.UtcNow);
+                    SpeechReview.Save(_reviewPath, list);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug($"[Speech] {SpeechReview.FileName} not updated: {ex.Message}");
+            }
+        }
 
         lock (_heard)
         {
@@ -347,6 +375,46 @@ public sealed class BotService : BackgroundService
         // warning, because nothing about the symptom points at vocabulary.json.
         AppConfig.WarnAboutVocabularyTriggerConflicts(config, vocabulary);
 
+        // Every phrase that sets off a request: kept out of the names the transcriber is told
+        // about, and never mistaken for the answer to "did you request ...?".
+        var requestTriggers = AppConfig.RequestTriggers(config);
+
+        // The operator's own corrections (TranscriptFixer, step 2). Listed at startup, and the ones
+        // that turn words into a request said so - that is a correction changing what the bot does.
+        var correctionsPath = Path.Combine(baseDir, CorrectionBook.FileName);
+        var corrections = CorrectionBook.LoadOrCreateDefault(correctionsPath);
+        Logger.Log($"{corrections.Count} correction(s) loaded from {CorrectionBook.FileName}.");
+        foreach (var entry in corrections)
+        {
+            var problem = CorrectionBook.Problem(entry);
+            if (problem != null)
+                Logger.Log($"WARNING: {CorrectionBook.FileName} - \"{entry.Heard}\" is not applied: {problem}.");
+            else if (CorrectionBook.MakesRequest(entry, requestTriggers) is { } request)
+                Logger.Log($"[Correct] \"{entry.Heard}\" is read as \"{entry.Meant}\" - which is the request \"{request}\".");
+        }
+
+        // Words the callsign correction never touches: every request phrase, the yes and no
+        // answers, and the phrase triggers - so a near miss can only ever become a name.
+        var protectedPhrases = requestTriggers
+            .Concat((config.ConfirmAffirmTriggers ?? new List<string>()).Select(t => (string?)t))
+            .Concat((config.ConfirmNegativeTriggers ?? new List<string>()).Select(t => (string?)t))
+            .Concat(phrases.Select(p => (string?)p.Trigger))
+            .ToList();
+
+        _reviewPath = Path.Combine(baseDir, SpeechReview.FileName);
+
+        // Questions the bot asked back and is waiting on - see UnclearRequests.
+        var unclear = new UnclearRequests();
+
+        // The running mission's airfields, as names for the transcriber. Filled in the background
+        // once the airfield service exists; empty until then, which only means fewer hints.
+        var missionAirfields = Array.Empty<string>();
+
+        if (config.SpeechMissionHints)
+            Logger.Log("[Speech] Mission names are passed to the transcriber (SpeechMissionHints).");
+        if (config.ConfirmUnclearRequests)
+            Logger.Log("[Speech] Unclear requests are asked back, not guessed (ConfirmUnclearRequests).");
+
         // Tidy up before doing anything else, so a folder that filled up during the last session
         // is dealt with rather than added to.
         PruneOwnFiles(config);
@@ -443,6 +511,39 @@ public sealed class BotService : BackgroundService
                 Logger.Log("[Airfield] Enabled - \"runway in use\" and ATIS answered from live weather. " +
                            "The runway headings need \"evalEnabled = true\" on the DCS-gRPC server; " +
                            "without it the weather still works and the runway is reported as unknown.");
+            }
+
+            // The airfield names for the transcriber. Every ten minutes, because a mission can be
+            // changed under a running bot, and the list costs one small query.
+            if (airfields != null && config.SpeechMissionHints)
+            {
+                var airfieldSource = airfields;
+                _ = Task.Run(async () =>
+                {
+                    while (!stoppingToken.IsCancellationRequested)
+                    {
+                        try
+                        {
+                            var list = await airfieldSource.ListAirfieldsAsync(stoppingToken);
+                            if (list.Count > 0)
+                            {
+                                missionAirfields = list
+                                    .Select(a => string.IsNullOrWhiteSpace(a.DisplayName) ? a.Name : a.DisplayName)
+                                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                                    .ToArray();
+                                Logger.Debug($"[Speech] {missionAirfields.Length} airfield name(s) from the mission passed to the transcriber.");
+                            }
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            Logger.Debug($"[Speech] Airfield names not refreshed: {ex.Message}");
+                        }
+
+                        try { await Task.Delay(TimeSpan.FromMinutes(10), stoppingToken); }
+                        catch (OperationCanceledException) { break; }
+                    }
+                }, stoppingToken);
             }
 
             if (config.F10MenuEnabled)
@@ -840,17 +941,47 @@ public sealed class BotService : BackgroundService
                 string text;
                 string? geminiReply;
 
+                // What Gemini made of it beyond the words - sure or not, and what was meant. Null
+                // with Whisper, which says neither, so nothing is ever asked back there.
+                Hearing? hearing = null;
+
+                // The names the transcriber should expect right now: the bot's callsigns, the
+                // pilot talking, the others on SRS, the vocabulary file, the mission's airfields.
+                // Never a request phrase. Off, it is the vocabulary file alone, as it always was.
+                var ownCallsigns = new[] { session.Callsign, config.BotCallsign }
+                    .Concat((config.Radios ?? new List<RadioConfig>()).Select(r => r.Callsign))
+                    .ToList();
+                var pilotCallsigns = new[] { senderName }
+                    .Concat(srs.ClientNames().Select(n => PilotNames.DisplayCallsign(n, config.PlayerNameCallsignSeparator)))
+                    .ToList();
+
+                IReadOnlyList<string> hints = config.SpeechMissionHints
+                    ? SpeechHints.Build(vocabulary, ownCallsigns, pilotCallsigns, missionAirfields, requestTriggers)
+                    : vocabulary;
+
                 if (whisper != null)
                 {
-                    text = await whisper.TranscribeAsync(audio, stoppingToken);
+                    text = await whisper.TranscribeAsync(audio, SpeechHints.WhisperPrompt(hints), stoppingToken);
                     geminiReply = null;
                 }
                 else
                 {
-                    (text, geminiReply) = await gemini.TranscribeAndReplyAsync(audio, vocabulary, coalitionLabel);
+                    hearing = await gemini.TranscribeAndReplyAsync(audio, hints, coalitionLabel);
+                    text = hearing.Transcript;
+                    geminiReply = hearing.Reply.Length == 0 && text.Length > 0 ? "Understood." : hearing.Reply;
                 }
 
                 Logger.Log($"[STT] \"{text}\"");
+                if (hearing != null && (hearing.Certain == false ||
+                                        (hearing.Meant != null && !string.Equals(hearing.Meant, text, StringComparison.OrdinalIgnoreCase))))
+                    Logger.Log($"[STT] {(hearing.Certain == false ? "not sure of every word" : "sure")}" +
+                               (hearing.Meant != null ? $", most likely meant \"{hearing.Meant}\" ({hearing.Call ?? "no request"})" : "") + ".");
+
+                // "<pilot>, this is <callsign>... <body>", spelled for the voice. For the
+                // questions below, which leave before the reply chain further down is reached.
+                string SpokenToPilot(string body) => string.IsNullOrWhiteSpace(senderName)
+                    ? $"This is {ForSpeech(session.Callsign)}... {body}"
+                    : $"{ForSpeech(senderName)}, this is {ForSpeech(session.Callsign)}... {body}";
 
                 // Tactical requests (bogey dope / picture / threat) are answered from live mission
                 // data and take priority over everything else: a fixed phrase or a Gemini reply
@@ -874,6 +1005,129 @@ public sealed class BotService : BackgroundService
                     CancelPendingAck(session, ackCts);
                     await TransmitAsync(session, spokenSayAgain);
                     return;
+                }
+
+                // ----- Correcting the transcript (TranscriptFixer) -----------------------------
+
+                // What the transcriber wrote, kept for the list of misses: a correction is made
+                // from what was actually heard, not from what an earlier correction made of it.
+                var rawTranscript = text;
+
+                var corrected = TranscriptFixer.Apply(text, config.CorrectTranscripts, corrections,
+                    ownCallsigns.Concat(pilotCallsigns), protectedPhrases);
+                if (corrected.Changed)
+                {
+                    Logger.Log($"[Correct] {freqLabel}: \"{corrected.Text}\" ({corrected.Describe()}).");
+                    text = corrected.Text;
+                }
+
+                // Gemini's "meant" is held to the same spelling, so a question about it and the
+                // request carried out on "affirm" read the way everything else does.
+                if (hearing?.Meant != null)
+                    hearing = hearing with
+                    {
+                        Meant = TranscriptFixer.Apply(hearing.Meant, config.CorrectTranscripts, corrections,
+                            ownCallsigns.Concat(pilotCallsigns), protectedPhrases).Text
+                    };
+
+                // ----- Asking back instead of guessing (UnclearRequests) -----------------------
+
+                // The request this radio would carry out for these words, named the way the
+                // question names it - or null when the words ask for nothing this radio answers.
+                // Only the requests answered from mission data: nothing about a radio check or a
+                // fixed phrase is worth a second transmission to confirm.
+                string? RequestNameFor(string words)
+                {
+                    if (intel != null)
+                    {
+                        var kind = intel.Classify(words);
+                        var serves = kind switch
+                        {
+                            IntelRequestKind.None => false,
+                            IntelRequestKind.FriendlyPosition => session.AnswersFriendlyPosition,
+                            _ => session.AnswersTactical
+                        };
+                        if (serves) return RequestNames.Question(kind);
+                    }
+
+                    if (airfields != null && session.AnswersAirfield)
+                    {
+                        var kind = airfields.Classify(words);
+                        if (kind != AirfieldRequestKind.None) return RequestNames.Question(kind);
+                    }
+
+                    return null;
+                }
+
+                var askedAt = DateTime.UtcNow;
+                var confirmedNow = false;
+
+                // An open question to this pilot on this radio: is this the answer?
+                var openQuestion = unclear.Take(senderRawName, session.FrequencyHz, askedAt);
+                if (openQuestion != null)
+                {
+                    // A new request is a new request, even with "correct" somewhere in it.
+                    var answer = RequestNameFor(text) != null
+                        ? ConfirmAnswer.Other
+                        : UnclearRequests.Classify(text, config.ConfirmAffirmTriggers, config.ConfirmNegativeTriggers);
+
+                    if (answer == ConfirmAnswer.Affirm)
+                    {
+                        Logger.Log($"[Confirm] {freqLabel}: \"{senderRawName}\" confirmed {openQuestion.CallName} - " +
+                                   $"carrying out \"{openQuestion.Text}\".");
+                        text = openQuestion.Text;
+                        confirmedNow = true;
+                    }
+                    else if (answer == ConfirmAnswer.Negative)
+                    {
+                        Logger.Log($"[Confirm] {freqLabel}: \"{senderRawName}\" did not mean {openQuestion.CallName} - disregarded.");
+                        Remember(senderRawName, session.FrequencyHz, text, TransmissionOutcome.Phrase, null);
+                        roster.Remember(senderRawName, config.ConfirmDisregardReply);
+                        CancelPendingAck(session, ackCts);
+                        await TransmitAsync(session, SpokenToPilot(config.ConfirmDisregardReply));
+                        return;
+                    }
+                    else if (roster.Classify(text, out _) == RosterRequestKind.SayAgain)
+                    {
+                        // "Say again" repeats the question below, so the question stays open.
+                        unclear.Ask(senderRawName, session.FrequencyHz, openQuestion.Text, openQuestion.CallName, askedAt);
+                    }
+                    else
+                    {
+                        Logger.Debug($"[Confirm] {freqLabel}: no answer to the question about {openQuestion.CallName} - " +
+                                     "dropped, handling the transmission as a new one.");
+                    }
+                }
+
+                // Gemini was not sure of a request it heard, or heard no request but thinks one
+                // was meant. Either way the bot asks, and carries nothing out until "affirm".
+                if (!confirmedNow && hearing != null)
+                {
+                    var heardName = RequestNameFor(text);
+                    var meantName = hearing.Meant != null && !string.Equals(hearing.Meant, text, StringComparison.OrdinalIgnoreCase)
+                        ? RequestNameFor(hearing.Meant)
+                        : null;
+
+                    var action = UnclearRequests.Decide(config.ConfirmUnclearRequests, hearing.Certain, heardName != null, meantName != null);
+                    if (action != UnclearAction.Proceed)
+                    {
+                        var askText = action == UnclearAction.AskAboutHeard ? text : hearing.Meant!;
+                        var askName = action == UnclearAction.AskAboutHeard ? heardName! : meantName!;
+                        var question = UnclearRequests.Question(config.ConfirmUnclearReply, askName);
+
+                        unclear.Ask(senderRawName, session.FrequencyHz, askText, askName, askedAt);
+                        Logger.Log($"[Confirm] {freqLabel}: " +
+                                   (action == UnclearAction.AskAboutHeard
+                                       ? $"not sure of \"{text}\""
+                                       : $"no request in \"{text}\", but \"{hearing.Meant}\" was likely meant") +
+                                   $" - asking whether {askName} was meant (answer within {UnclearRequests.AnswerWindow.TotalSeconds:0}s).");
+
+                        Remember(senderRawName, session.FrequencyHz, rawTranscript, TransmissionOutcome.Unmatched, null);
+                        roster.Remember(senderRawName, question);
+                        CancelPendingAck(session, ackCts);
+                        await TransmitAsync(session, SpokenToPilot(question));
+                        return;
+                    }
                 }
 
                 string? intelReply = null;
@@ -987,7 +1241,8 @@ public sealed class BotService : BackgroundService
                         var intelResult = await intel.AnswerAsync(kind, text, senderRawName, senderCoalition);
                         if (intelResult.Handled)
                         {
-                            intelReply = intelResult.Reply;
+                            // "Bogey dope. Bogey, BRAA ..." - the pilot hears what was understood.
+                            intelReply = RequestNames.WithReadBack(config.ReadBackRequests, RequestNames.ReadBack(kind), intelResult.Reply);
                             // The trigger that fired is logged on purpose: when the bot answers
                             // the wrong request, this line plus the [STT] line above it are the
                             // whole diagnosis.
@@ -1008,7 +1263,7 @@ public sealed class BotService : BackgroundService
                         var airfieldResult = await airfields.AnswerAsync(airfieldKind, text, senderRawName, senderCoalition);
                         if (airfieldResult.Handled)
                         {
-                            intelReply = airfieldResult.Reply;
+                            intelReply = RequestNames.WithReadBack(config.ReadBackRequests, RequestNames.ReadBack(airfieldKind), airfieldResult.Reply);
                             Logger.Log($"[Airfield] {freqLabel}: {airfieldKind}, triggered by \"{airfieldTrigger}\", " +
                                        $"answered ({airfieldResult.Diagnostics}).");
                         }
@@ -1094,7 +1349,7 @@ public sealed class BotService : BackgroundService
                 // Which bucket this transmission falls into. A recognised call is the outcome
                 // everything aims at; a fixed phrase is a lesser one; anything else means the
                 // bot guessed or gave up, and those are the ones worth counting.
-                Remember(senderRawName, session.FrequencyHz, text,
+                Remember(senderRawName, session.FrequencyHz, rawTranscript,
                     intelReply != null ? TransmissionOutcome.Call
                     : phraseMatch != null ? TransmissionOutcome.Phrase
                     : TransmissionOutcome.Unmatched,

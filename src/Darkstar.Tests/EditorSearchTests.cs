@@ -129,6 +129,8 @@ internal static class EditorSearchTests
         var script = ReadSource("src/Darkstar.Gui/wwwroot/js/editor.js");
         Check("the script that scrolls is there", script.Contains("window.darkstarEditor", StringComparison.Ordinal) &&
                                                   script.Contains("reveal:", StringComparison.Ordinal));
+        Check("a hit inside a closed section is opened first (CH4's radios and sections fold away)",
+            script.Contains("function openAround(element)", StringComparison.Ordinal) && script.Contains("d.open = true", StringComparison.Ordinal));
         Check("Ctrl+K reaches the search box from anywhere",
             script.Contains("e.ctrlKey", StringComparison.Ordinal) && script.Contains("getElementById(\"editor-search\")", StringComparison.Ordinal));
         Check("and the page loads it",

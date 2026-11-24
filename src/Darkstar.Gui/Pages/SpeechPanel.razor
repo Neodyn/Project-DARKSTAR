@@ -292,6 +292,90 @@
     </div>
 </div>
 
+<div class="card" style="margin-top:8px">
+    <div style="font-size:12.5px;color:var(--text);font-weight:600;margin-bottom:4px">Understanding requests</div>
+    <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
+        Hearing better, and not acting on a guess. The transcriber is told which names it is likely to
+        hear - never a request, which would turn mumbling into that request. And when a request was
+        not clearly heard, the bot asks back instead of answering what it thinks it heard.
+    </div>
+
+    <div class="toggle-row">
+        <div>
+            <div>Tell the transcriber which names to expect</div>
+            <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                The bot's own callsigns, the pilots on SRS and - with airfield replies on - the mission's airfields,
+                with every transmission. Gemini and Whisper alike; the vocabulary list (CH7) is always passed along.
+            </div>
+        </div>
+        <button class="toggle @(Store.Config.SpeechMissionHints ? "on" : "")" @onclick="() => Store.Config.SpeechMissionHints = !Store.Config.SpeechMissionHints">
+            <span class="knob"></span>
+        </button>
+    </div>
+
+    <div class="toggle-row">
+        <div>
+            <div>Correct known spellings and near-miss callsigns</div>
+            <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                "bogie" becomes "bogey", "A T I S" becomes "ATIS", "Mobeus 1-1" becomes "Mobius 1-1" when Mobius is on SRS.
+                Request words are never changed. Your own corrections (CH7) apply either way.
+            </div>
+        </div>
+        <button class="toggle @(Store.Config.CorrectTranscripts ? "on" : "")" @onclick="() => Store.Config.CorrectTranscripts = !Store.Config.CorrectTranscripts">
+            <span class="knob"></span>
+        </button>
+    </div>
+
+    <div class="toggle-row">
+        <div>
+            <div>Ask back when a request was not clearly heard</div>
+            <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                Gemini only. "Say again, did you request bogey dope?" - carried out once the pilot answers
+                "Overlord, affirm" within 30 seconds. Applies to the requests answered from mission data.
+            </div>
+        </div>
+        <button class="toggle @(Store.Config.ConfirmUnclearRequests ? "on" : "")" @onclick="() => Store.Config.ConfirmUnclearRequests = !Store.Config.ConfirmUnclearRequests">
+            <span class="knob"></span>
+        </button>
+    </div>
+
+    <div style="opacity:@(Store.Config.ConfirmUnclearRequests ? "1" : "0.5")">
+        <div class="row2">
+            <div class="field">
+                <label>QUESTION</label>
+                <input type="text" @bind="Store.Config.ConfirmUnclearReply" disabled="@(!Store.Config.ConfirmUnclearRequests)" />
+                <div class="hint"><code>{call}</code> = the request in words, e.g. "bogey dope".</div>
+            </div>
+            <div class="field">
+                <label>REPLY TO A NO</label>
+                <input type="text" @bind="Store.Config.ConfirmDisregardReply" disabled="@(!Store.Config.ConfirmUnclearRequests)" />
+            </div>
+        </div>
+        <div class="row2">
+            <div class="field">
+                <label>WORDS FOR YES (comma separated)</label>
+                <input type="text" @bind="ConfirmAffirmTriggers" disabled="@(!Store.Config.ConfirmUnclearRequests)" />
+            </div>
+            <div class="field">
+                <label>WORDS FOR NO (comma separated)</label>
+                <input type="text" @bind="ConfirmNegativeTriggers" disabled="@(!Store.Config.ConfirmUnclearRequests)" />
+            </div>
+        </div>
+    </div>
+
+    <div class="toggle-row" style="margin-bottom:0">
+        <div>
+            <div>Read back what was understood</div>
+            <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                "Bogey dope. Bogey, BRAA ..." - a pilot who hears the wrong request named knows at once they were misheard.
+            </div>
+        </div>
+        <button class="toggle @(Store.Config.ReadBackRequests ? "on" : "")" @onclick="() => Store.Config.ReadBackRequests = !Store.Config.ReadBackRequests">
+            <span class="knob"></span>
+        </button>
+    </div>
+</div>
+
 <div class="toggle-row" style="margin-top:8px">
     <div>
         <div>"Message received, standby" while the reply is being worked on</div>
@@ -404,6 +488,22 @@
 </div>
 
 @code {
+    private string ConfirmAffirmTriggers
+    {
+        get => string.Join(", ", Store.Config.ConfirmAffirmTriggers);
+        set => Store.Config.ConfirmAffirmTriggers = value
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+    }
+
+    private string ConfirmNegativeTriggers
+    {
+        get => string.Join(", ", Store.Config.ConfirmNegativeTriggers);
+        set => Store.Config.ConfirmNegativeTriggers = value
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToList();
+    }
+
 
     private void BrowseWhisperModel()
     {

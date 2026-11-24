@@ -348,8 +348,13 @@ internal static class WhisperModelTests
             client.Contains("SemaphoreSlim", StringComparison.Ordinal) &&
             client.Contains("_oneAtATime.WaitAsync", StringComparison.Ordinal));
 
+        // The prompt (the names in play) is part of the processor, so a new prompt means a new
+        // processor - but never a second load of the model, which is the slow part.
         Check("the model is loaded once rather than per transmission",
-            client.Contains("if (_processor != null) return _processor;", StringComparison.Ordinal));
+            client.Contains("if (_factory == null)", StringComparison.Ordinal) &&
+            System.Text.RegularExpressions.Regex.Matches(client, @"WhisperFactory\.FromPath\(").Count == 1);
+        Check("and the processor is reused while the prompt stays the same",
+            client.Contains("if (_processor != null && string.Equals(prompt, _processorPrompt, StringComparison.Ordinal))", StringComparison.Ordinal));
 
         Section("Whisper's own annotations never reach the trigger matcher");
 

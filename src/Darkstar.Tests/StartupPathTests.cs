@@ -49,6 +49,7 @@ internal static class StartupPathTests
             Found("config.json", 7_983, at),
             Found("phrases.json", 412, at.AddDays(-45)),
             Found("vocabulary.json", 96, at.AddDays(-45)),
+            Found("corrections.json", 2, at.AddDays(-2)),
         };
 
         var lines = StartupPaths.Describe(Folder, files);
@@ -69,10 +70,10 @@ internal static class StartupPathTests
         Check("and that the warnings below refer to it",
             all.Contains("warning below", StringComparison.Ordinal), all);
 
-        // Three paths are only comparable at a glance if they start at the same column - which is
+        // The paths are only comparable at a glance if they start at the same column - which is
         // the whole reason a stale timestamp among two fresh ones gets noticed.
         var fileLines = lines.Where(l => l.StartsWith("  ", StringComparison.Ordinal)).ToList();
-        Check("one line per file", fileLines.Count == 3, $"{fileLines.Count}");
+        Check("one line per file", fileLines.Count == 4, $"{fileLines.Count}");
         Check("the detail starts at the same column on each",
             fileLines.Select(DetailColumn).Distinct().Count() == 1,
             string.Join(" | ", fileLines.Select(l => $"{DetailColumn(l)}:{l}")));
@@ -147,10 +148,10 @@ internal static class StartupPathTests
 
             // Spelled out rather than compared against StartupPaths.FileNames: checking the
             // implementation's own list against itself passes however that list is edited, which
-            // is no check at all. These three names are the claim.
+            // is no check at all. These four names are the claim.
             Check("every file the bot reads is accounted for",
                 inspected.Select(f => f.FileName)
-                    .SequenceEqual(new[] { "config.json", "phrases.json", "vocabulary.json" }),
+                    .SequenceEqual(new[] { "config.json", "phrases.json", "vocabulary.json", "corrections.json" }),
                 string.Join(", ", inspected.Select(f => f.FileName)));
 
             var config = inspected.Single(f => f.FileName == "config.json");

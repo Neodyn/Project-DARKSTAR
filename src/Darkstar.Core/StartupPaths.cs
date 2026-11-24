@@ -32,7 +32,7 @@ public sealed record SettingsFile(
 /// the editor found by searching upward. Every symptom then points at the settings, when the
 /// question is which settings.
 ///
-/// So the folder, the three files, their sizes and when they were last changed go into the log
+/// So the folder, the files, their sizes and when they were last changed go into the log
 /// first. A file last changed three weeks ago under a path nobody recognises answers the whole
 /// question in one line, and a missing one says it is about to be created rather than used.
 ///
@@ -42,7 +42,7 @@ public sealed record SettingsFile(
 public static class StartupPaths
 {
     /// <summary>The files the bot reads out of its own folder, in the order it reads them.</summary>
-    public static readonly string[] FileNames = { "config.json", "phrases.json", "vocabulary.json" };
+    public static readonly string[] FileNames = { "config.json", "phrases.json", "vocabulary.json", CorrectionBook.FileName };
 
     /// <summary>
     /// Looks at the folder. The only part of this class that touches the disk, so everything the

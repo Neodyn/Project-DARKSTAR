@@ -158,7 +158,7 @@ Run the new `Setup.exe` over the old one — there is nothing to uninstall first
 
 What an update keeps and does for you:
 
-- **`config.json`, `phrases.json` and `vocabulary.json` are never overwritten.** New settings added by the update are merged into your existing `config.json` by the bot at its next start, with their defaults, and a backup goes to `Backup\` first.
+- **`config.json`, `phrases.json`, `vocabulary.json` and `corrections.json` are never overwritten.** New settings added by the update are merged into your existing `config.json` by the bot at its next start, with their defaults, and a backup goes to `Backup\` first.
 - **The Windows Service is stopped before any file is replaced and started again afterwards.** Without this the update would fail on a locked `Darkstar.exe`, because a running service holds its own executable open. If the service can't be restarted, the installer says so instead of leaving you guessing.
 - **A service registration pointing at an old path is repaired** — the existing registration is removed and recreated.
 - **The config editor is handled by Windows' Restart Manager**: if it's open, Setup offers to close it rather than failing on a locked file.
@@ -487,6 +487,14 @@ The bot never talks over a pilot: if the time expires while they are still trans
 | `Radios[].AnswerFriendlyPositionRequests` | `null` | Three-way, like the other two roles: `null` follows the global switch. |
 | `DcsIntelNoContactsReply` | `"Picture clean."` | When nothing matches the filters. |
 | `UnintelligibleReply` | `"Say again, your last was unreadable."` | Said when nothing intelligible was transcribed — instead of guessing at a request. |
+| `SpeechMissionHints` | `true` | Tell the transcriber which names it is likely to hear: the bot's callsigns, the pilots on SRS, the mission's airfields. Names only, never a request. Gemini and Whisper. See chapter 7, "When the bot is not sure". |
+| `ConfirmUnclearRequests` | `true` | Gemini only: ask back ("did you request bogey dope?") instead of answering a request that was not clearly heard, or one that was meant but not said. Carried out on "affirm" within 30 s. |
+| `ConfirmUnclearReply` | `"Say again, did you request {call}?"` | The question. `{call}` = the request in words. |
+| `ConfirmAffirmTriggers` | `["affirm", "affirmative", "correct", "that's correct", "yes"]` | Words that answer it with yes — after the wake word: *"Overlord, affirm"*. |
+| `ConfirmNegativeTriggers` | `["negative", "disregard", "no"]` | Words that answer it with no. |
+| `ConfirmDisregardReply` | `"Copy, disregard."` | The reply to a no. |
+| `ReadBackRequests` | `true` | Start answers from mission data with the request: *"Bogey dope. Bogey, BRAA …"*. |
+| `CorrectTranscripts` | `true` | Correct the transcript before anything reads it: radio words spelled the transcriber's way ("bogie", "A T I S") and words a letter or two off a callsign on SRS ("Mobeus" → "Mobius"). Request words are never changed. `corrections.json` (5.4) applies either way. |
 | `WrongChannelReply` | `"Contact {callsign} on {frequency}."` | Handoff when a request lands on a radio that doesn't serve it. Empty = no handoff. |
 | `DcsIntelUnavailableReply` | `"Negative, no tactical data available at this time."` | When the mission data can't be read at all. |
 | `DcsAirfieldEnabled` | `false` | Answer "runway in use" / ATIS calls. Needs `evalEnabled = true` on the DCS-gRPC server for the runway part — see [8.4](#84-runway-in-use-and-atis). |
@@ -598,11 +606,29 @@ A plain list of terms passed to Gemini as a hint. It doesn't change what the bot
 >
 > `"Bogey Dope"` used to be one of the defaults, which is exactly how this was found: the bot replied with a bogey dope whenever it couldn't make out a transmission. It has been removed, and the bot now warns at startup — and the config editor marks the offending chips in red — if any vocabulary term is also a trigger phrase. Keep proper nouns here: callsigns, aircraft types, map names.
 
+You do not have to list the pilots or the map here any more: with `SpeechMissionHints` on, the bot adds the callsigns of everybody on SRS, its own callsigns and — with airfield replies on — the mission's airfields to this list for every transmission. Mission names that contain a request phrase (a pilot called "Spike 2-1") are left out for the reason above. With Whisper the same names go into its initial prompt.
+
+
+### 5.4 `corrections.json`
+
+Your own corrections: words the transcriber writes, and what was meant. Applied to every transcript before anything reads it — whole words, any case — after the built-in spelling fixes and before the callsign correction:
+
+```json
+[
+  { "Heard": "boogie dub", "Meant": "bogey dope" },
+  { "Heard": "dark star", "Meant": "Darkstar" }
+]
+```
+
+Empty on a new installation; the config editor's CH7 is the easy way to fill it. There the bot's list of **misses** — transmissions it heard and could not answer, commonest first, from `speech-review.json` — sits right above the form: *Correct it* copies one in, you cut it down to the wrong words and say what was meant.
+
+> **This is the one place where words may become a request** — "boogie dub" → "bogey dope" makes the bot answer bogey dope to it. That is on purpose: it is a decision about your server's traffic that a person made. The editor marks such lines, and the bot lists them at startup under `[Correct]`. Keep "heard" as specific as you can; a "heard" of fewer than three letters is never applied.
+
 ---
 
 ## 6. The configuration editor (GUI)
 
-`Darkstar.ConfigEditor.exe` edits all three files graphically — and uses exactly the same code the bot itself uses to read and write them, so nothing can drift apart. It finds the bot's config folder automatically by searching its own folder, the folders above it, and their `bin\` subfolders.
+`Darkstar.ConfigEditor.exe` edits all four files graphically — and uses exactly the same code the bot itself uses to read and write them, so nothing can drift apart. It finds the bot's config folder automatically by searching its own folder, the folders above it, and their `bin\` subfolders.
 
 The bot does **not** need to be stopped to look at settings, but changed settings only take effect when the bot is restarted.
 
@@ -615,10 +641,10 @@ The channels are grouped by what you are setting up rather than by their number 
 | Channel | Contents |
 |---|---|
 | **CH1 Connection** | Config folder, SRS host/port, client name, EAM password, the `DCS-SR-ExternalAudio.exe` path with a **Detect SRS installation** button, coalition, coalition restriction. |
-| **CH4 Radios** | The radio list: frequency, modulation, per-radio wake word, accepted wake-word spellings, callsign and voice, the three role switches (tactical / airfield / friendly positions), a **List available voices** button, add/remove. Below it the handoff reply, the tower generator and the **Announce the frequencies in game** card, and the tune-in greeting. |
+| **CH4 Radios** | The radios as a list, one line each — frequency, callsign, own wake word and voice, and what it answers (Tactical / Airfield / Positions, lit when answered) — that opens into its form: frequency, modulation, callsign, wake word, accepted wake-word spellings, voice with **Pick a voice**, the three role switches. **Add radio** at the top; generated towers listed separately. Below, as sections that open on demand and show in their head whether they are on: the voices on this machine, calls on the wrong frequency, one tower per airfield, announcing the frequencies in game, the tune-in greeting, the legacy single-radio fields. |
 | **CH5 Speech** | Gemini key/model/retries, the global TTS voice with **List available voices**, pre-roll, Vosk model folder, global wake word and its accepted spellings, silence frames, the standby acknowledgement, the per-pilot rate limit, the wake-word accuracy card with recording retention, and the placeholder detector's settings. |
 | **CH6 Phrases** | The trigger/answer table plus `RestrictToKnownPhrases`, the fallback reply, and the radio-check card. |
-| **CH7 Vocabulary** | The hint word list as chips, with anything that is also a trigger phrase marked in red. |
+| **CH7 Vocabulary** | The hint word list as chips, with anything that is also a trigger phrase marked in red; below it your corrections (`corrections.json`) and the bot's list of what it heard and did not understand, from which a correction is one click. |
 | **CH9 Discord** | Master switch and webhook URL. |
 | **CH10 Logging** | Logging switches, resolved log folder, log retention limits, and a live tail of the newest log file. |
 | **CH8 DCS-gRPC** | Three sidebar entries: **Server & test** (connection and test button), **Replies** (tactical replies including alpha check with their own test button, the friendly-positions card, the threat circle and the airfield card) and **Mission explorer**. |
@@ -654,6 +680,8 @@ The bot decides in this order:
 1. **Tactical request** (bogey dope / picture / threat check) → answered from the running mission via DCS-gRPC. Takes priority because it's the only source that is actually *true*.
 2. **Known phrase** from `phrases.json` → the fixed answer.
 3. **Otherwise** → depends on `RestrictToKnownPhrases`: either the fallback reply, or a freely generated Gemini answer.
+
+Before any of that, with Gemini: a request that was not clearly heard is not answered but asked about — see "When the bot is not sure" below.
 
 ### All default calls at a glance
 
@@ -921,6 +949,26 @@ Three details are worth knowing when you run into it:
 - The refusal is **spoken once and then silent**. Repeating it would occupy exactly the frequency it is protecting. Both cases are in the log, so a pilot who says they were ignored can be checked rather than believed or doubted.
 
 Finally: if there was nothing intelligible in the transmission at all, you get a request to repeat rather than a guess.
+
+### When the bot is not sure
+
+A misheard request answered confidently is worse than no answer: the pilot acts on a picture nobody asked for. So the bot does several things, all on by default in CH5 Speech → "Understanding requests".
+
+**It hears names better** (`SpeechMissionHints`). With every transmission the transcriber is told which names it is likely to hear right now: the bot's own callsigns, the pilots on SRS and — with airfield replies on — the mission's airfields. This works with Gemini and with Whisper. Only names are passed, never a request phrase, which would turn every mumble into that request (see 5.3).
+
+**It asks back instead of guessing** (Gemini only, `ConfirmUnclearRequests`). Gemini also says whether every word was clearly audible, and which request it thinks was meant. If a request was not clearly heard, or the words contain none but one was evidently meant, nothing is carried out. The bot asks:
+
+*"Enfield 1-1, this is Overlord… Say again, did you request bogey dope?"*
+
+Answer within 30 seconds with the wake word and a yes — *"Overlord, affirm"* — and the request is carried out. *"Overlord, negative"* gets *"Copy, disregard."* Anything else, a new request for instance, drops the question and is handled as usual; *"Overlord, say again"* repeats the question and keeps it open. The words are `ConfirmAffirmTriggers` and `ConfirmNegativeTriggers`. Only requests answered from mission data are asked about — never a radio check or a fixed phrase.
+
+**It says what it understood** (`ReadBackRequests`). Answers from mission data start with the request: *"Bogey dope. Bogey, BRAA two seven zero, thirty…"*. Hearing the wrong request named tells you at once that you were misheard. Answers that already start with it (*"Alpha check, …"*) stay as they are.
+
+**It corrects what it heard** (`CorrectTranscripts`). Before anything reads the transcript, radio words the transcriber spells its own way are put right (*"bogie dope"*, *"A T I S"*, *"bulls eye"*), and a word a letter or two off the callsign of somebody on SRS becomes that callsign — *"where is Mobeus 1-1"* finds Mobius 1-1, and *"Mobius eleven"* or *"Mobius twenty one"* are understood as 1-1 and 2-1. Request words are never changed into anything, so this can only fix spelling and names. Your own corrections (5.4) go further.
+
+**It learns from what went wrong.** Every transmission it heard and could not answer goes to `speech-review.json`, commonest first. The config editor shows that list on CH7, and one click turns a recurring miss into a correction. If the bot keeps mishearing you, tell your server admin what you said.
+
+Each question, answer and verdict is in the log under `[Confirm]`, each correction under `[Correct]`; what Gemini was unsure of is in the `[STT]` line beneath the transcript.
 
 ### Multiple radios
 
@@ -1374,6 +1422,8 @@ Everything lives next to the bot's executable:
 | `config.json` | All settings. |
 | `phrases.json` | Fixed question/answer pairs. |
 | `vocabulary.json` | Transcription hints. |
+| `corrections.json` | Your own corrections: words the transcriber writes, and what was meant. See 5.4. |
+| `speech-review.json` | What the bot heard and did not understand, commonest first — written by the bot while logging is on, read by the config editor (CH7). Safe to delete. |
 | `logs\` | Timestamped log files, one per start, named `darkstar_<date>_<time>.log`. Verbose per-packet detail only with `DebugLogging`; an error always brings the last 200 verbose lines with it. |
 | `recordings\` | Only with `SaveRecordings` on. One WAV per transmission, roughly 100 KB per second of speech. |
 | `Backup\` | Automatic timestamped copies made before any automatic change, and the backups made on CH3 (`Darkstar-Backup-<date>_<time>.zip`). |
@@ -1388,7 +1438,7 @@ Everything lives next to the bot's executable:
 
 Nothing else is ever touched — only `*.wav` in `recordings\` and `*.log` in `logs\`. `Backup\` and `grpc-dumps\` are left alone on purpose: those exist precisely because you might need them later.
 
-**A backup of the whole setup** is made in the config editor, on **CH3 Profiles & Backup**: one ZIP file with `config.json`, `phrases.json`, `vocabulary.json` and, if switched on, the profiles — as they are on disk, so save first. It goes to `Backup\` or, with **Back up to a file…**, anywhere else, such as a USB stick. With **Leave out keys and passwords** the Gemini key, the DCS-gRPC key, the Discord webhook and the AWACS password are blanked in the copy; without it, keep the file like a password.
+**A backup of the whole setup** is made in the config editor, on **CH3 Profiles & Backup**: one ZIP file with `config.json`, `phrases.json`, `vocabulary.json`, `corrections.json` and, if switched on, the profiles — as they are on disk, so save first. It goes to `Backup\` or, with **Back up to a file…**, anywhere else, such as a USB stick. With **Leave out keys and passwords** the Gemini key, the DCS-gRPC key, the Discord webhook and the AWACS password are blanked in the copy; without it, keep the file like a password.
 
 **Restoring** checks every file in the backup the way the bot reads it before anything is changed, and backs up the current state first as `…-before-restore.zip` — restoring that one undoes it. Profiles that are not in the backup stay. A backup made without keys keeps the keys configured on the PC it is restored on. Restart the bot afterwards.
 
@@ -1458,6 +1508,8 @@ Each line is tagged with the part of the bot it came from. A startup line says w
 | `[Intel]` | Tactical replies: the startup state, and per request the kind, trigger and data source | Also says when `DcsIntelEnabled` is on while DCS-gRPC is off, which answers that question before it is asked. |
 | `[Menu]` | The F10 menu: how many menus were written, removed or skipped at the cap, and every click with the call, the flight and the frequency it was answered on | Silent while nothing changes, so a line here means a menu was rebuilt or a pilot used one. |
 | `[Chat]` | Requests typed into the chat: the folder and callsigns at startup, every request with the call and the frequency it was answered on, and requests dropped for being too old or not a request | A request that never shows up here never reached the bot — check that the hook is installed and that `ChatBridgeFolder` is the folder it writes to. |
+| `[Correct]` | A transcript was corrected before use, with each change and its reason (spelling, `corrections.json`, callsign); at startup, every correction that turns words into a request | Next to `[STT]`, this is what was heard and what was used. |
+| `[Confirm]` | The bot asked back about a request it was not sure of, and what the pilot answered: confirmed, disregarded, or a new request instead | A question nobody answered simply runs out after 30 seconds; nothing is carried out. |
 | `[Speech]` | Which engine transcribes, and with Whisper selected the model check plus its hints | One line at startup. The place to look when the bot hears but answers nothing. |
 | `[Privacy]` | One line at every start naming what reaches the internet with the current settings, and a line per item | Empty of items means nothing does. The place to look before telling your squadron the server is offline. |
 | `[Airfield]` | Runway in use and ATIS: the startup state, each request, and gRPC errors underneath | |
@@ -1494,6 +1546,7 @@ A reconnect does **not** produce a burst of tune-in greetings: the bot still kno
 | **A setting is plainly filled in, but the log says it is empty** | The bot is reading a different `config.json`. It resolves the file against its own `.exe` folder — a Windows Service would otherwise look in `C:\Windows\System32` — and says so at startup: `Settings read from: …`, followed by each file's size and when it was last changed. If that is not the file you edited, edit the one named there. A second copy turns up easily: a `bin\Debug\net8.0` build beside the repository, an old installation beside a new one, or a config the editor found by searching upward (it shows its own folder as *Loaded from …*). A `last changed` date from weeks ago when you saved a minute ago means the same thing. Every validation warning carries the full path for this reason. |
 | **Bot stops right after starting, log says "the wake word model could not be loaded"** | The folder in `VoskModelPath` is missing or doesn't hold a Vosk model. The log names the folder and what to do; a model folder contains `am\`, `conf\`, `graph\` and `ivector\`. After a `-slim` install the model has to be downloaded separately. |
 | **Bot doesn't appear in the SRS client list** | Wrong `SrsHost`/`SrsPort`, server not running, or firewall. Check the log for the connection line. |
+| **Bot keeps mishearing the same words** | Open CH7 in the config editor: the list of misses shows what it heard, commonest first. *Correct it* turns one into a correction in `corrections.json` (5.4). For callsigns, check that the pilot's SRS name is spelled the way it is said — near misses are corrected towards the SRS name. |
 | **Bot answers the wrong request when it didn't understand you** | A trigger phrase is sitting in `vocabulary.json` — see [5.3](#53-vocabularyjson). The bot warns about this at startup and the config editor marks it in red. The `[STT]` line in the log shows what was actually transcribed, and the `[Intel]` line below it names the trigger that fired. |
 | **Bot reacts to nothing** | `VoskModelPath` empty or wrong (the log says so at startup), wrong frequency/modulation, or the wake word isn't being recognized — check the `[STT]` lines and [chapter 12](#12-wake-word-accuracy). |
 | **Wake word is only recognized sometimes** | Model too weak. Switch to `Standard` (`-VoskModelSize Standard`) and delete the old model folder first. This is by far the most common cause. To measure it rather than guess: [chapter 12](#12-wake-word-accuracy). |
@@ -1707,7 +1760,7 @@ If the transcripts in `--verbose` don't contain anything resembling the wake wor
 ## 13. Costs, limits and privacy
 
 - **What costs money:** nothing, in normal use. Vosk, SRS and DCS-gRPC are free and local; the Gemini free tier is enough for testing and small groups. Heavy use can exceed the free daily quota — that's what `GeminiFallbackModel` is for.
-- **What leaves your machine:** only the recorded question, and only after the wake word triggered, and only when it isn't answered by a fixed phrase or by mission data. Continuous listening for the wake word happens entirely locally.
+- **What leaves your machine:** with Gemini, the recorded transmission after the wake word triggered — every one, because it has to be transcribed before the bot knows what was asked — and, with `SpeechMissionHints` on, the callsigns of the pilots on SRS and the mission's airfield names as spelling hints. Continuous listening for the wake word happens entirely locally. With `SpeechEngine` set to Whisper, nothing of this leaves the machine. The `[Privacy]` line at every start says what does with your settings.
 - **What is logged:** the recognized text of every processed request lands in the log file. If that matters in your group, say so — or turn logging off with `LoggingEnabled`.
 - **Limits worth knowing:** replies use Windows TTS, so quality depends on the installed voices. Vosk works best on English speech. The tactical replies are only as good as the mission data DCS exposes.
 

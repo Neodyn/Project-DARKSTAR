@@ -2055,6 +2055,8 @@ internal static class HousekeepingTests
             ("models/",      "the speech model - hundreds of MB, and not ours to redistribute"),
             ("phrases.json", "per-installation edits"),
             ("vocabulary.json", "per-installation edits"),
+            ("corrections.json", "per-installation edits"),
+            ("speech-review.json", "transcripts of what pilots said that the bot did not understand"),
         };
 
         foreach (var (path, holds) in writtenAtRuntime)
@@ -2529,6 +2531,8 @@ internal static class HousekeepingTests
             ("the standby acknowledgement", "standby", "standby"),
             ("the rate limit", "working other traffic", "working other traffic"),
             ("the tune-in greeting", "tunes in", "aufschaltet"),
+            ("asking back when unsure", "did you request", "did you request"),
+            ("answering the question", "affirm", "affirm"),
         };
 
         foreach (var manual in new[] { "docs/manual-en.md", "docs/manual-de.md" })

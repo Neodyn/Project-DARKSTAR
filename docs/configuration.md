@@ -206,6 +206,21 @@ Wake words and trigger phrases must **never** go into `vocabulary.json` — that
 
 Vosk keeps doing the wake word under either engine. That runs continuously on every 20 ms frame, which is not what either of these is for.
 
+### Understanding requests: hints, asking back, read-back
+
+| Field | Default | Description |
+|---|---|---|
+| `SpeechMissionHints` | `true` | With every transmission, tells the transcriber which names it is likely to hear: the bot's own callsign and each radio's, the callsigns of everybody on SRS (squadron tags removed, the speaker first), the contents of `vocabulary.json` and — with `DcsAirfieldEnabled` — the airfields of the running mission, refreshed every ten minutes. At most 60 names. Names taken from the mission that are or contain a request phrase are left out. Gemini gets them in its instruction, Whisper as its initial prompt (at most 600 characters). Off: `vocabulary.json` alone, as before. |
+| `ConfirmUnclearRequests` | `true` | Gemini only. Gemini answers with the transcript, whether every word was clearly audible (`certain`), the request it thinks was meant (`call`) and the transmission in standard wording (`meant`). If the transcript triggers a request this radio answers from mission data but `certain` is false — or triggers none while `meant` does — nothing is carried out: the bot asks `ConfirmUnclearReply` and waits 30 seconds for the same pilot on the same radio to answer. A yes carries out the request (the transcript, or `meant`); a no gets `ConfirmDisregardReply`; "say again" repeats the question and keeps it open; anything else drops it. Radio checks, say again, check in/out and fixed phrases are never asked about. Without a verdict from the model (an older model ignoring the schema), the bot behaves as before. |
+| `ConfirmUnclearReply` | `"Say again, did you request {call}?"` | The question. `{call}` = the request in words ("bogey dope", "the ATIS", "a threat circle"). A text without the placeholder gets the name appended. |
+| `ConfirmAffirmTriggers` | `["affirm", "affirmative", "correct", "that's correct", "yes"]` | Whole words that answer yes. The pilot still says the wake word first. A word that is also a request phrase is warned about at startup — it would be taken as that request. |
+| `ConfirmNegativeTriggers` | `["negative", "disregard", "no"]` | Whole words that answer no. A transmission with both a yes and a no word is no answer. |
+| `ConfirmDisregardReply` | `"Copy, disregard."` | The reply to a no. |
+| `CorrectTranscripts` | `true` | Corrects the transcript before anything reads it, in three steps: a fixed table of the ways transcribers spell radio words ("bogie dope", "bulls eye", "A T I S" — only ever another spelling of the same word); `corrections.json` (always, whatever this says); and words within one letter (two for names of eight letters or more) of the word part of a callsign on SRS or of the bot's own, with the same first letter or the same Soundex code, if exactly one callsign is that close. Request words, the yes/no answers and phrase triggers are never changed, callsign words under five letters are never a target, and two words may be one name ("dark star" → "Darkstar"). Every change is logged under `[Correct]`. |
+| `ReadBackRequests` | `true` | Answers from mission data start with the request that was understood — "Bogey dope. Bogey, BRAA …", "Runway in use. Negative, no airfield data …". Left out where the answer starts with it already ("Alpha check, …") and for the threat circle and friendly positions, whose answers name themselves. Voice requests only; the F10 menu, the chat and the radio wheel read the request back already. |
+
+The Gemini call for transcription runs at temperature 0 and with a response schema, so the same recording comes back the same way and the answer is always the JSON the bot expects.
+
 ### Reply audio
 
 | Field | Default | Description |
@@ -492,8 +507,25 @@ First match wins. Empty or duplicate triggers are flagged as warnings on load. S
 A plain list of terms passed to Gemini as a transcription hint alongside the audio — it doesn't change what the bot can talk about, it only improves recognition accuracy for words that aren't common English (aircraft types, callsigns, unit names, jargon):
 
 ```json
-["Viggen", "Overlord", "Bullseye", "Texaco", "Enfield"]
+["Viggen", "Overlord", "Batumi", "Texaco", "Enfield"]
 ```
+
+The pilots on SRS, the bot's callsigns and the mission's airfields no longer need to be in here: `SpeechMissionHints` adds them for every transmission. With Whisper, the list (plus those names) becomes its initial prompt.
+
+## `corrections.json`
+
+The operator's own corrections — words the transcriber writes, and what was meant — applied to every transcript (whole words, any case) after the spelling table and before the callsign step:
+
+```json
+[
+  { "Heard": "boogie dub", "Meant": "bogey dope" },
+  { "Heard": "dark star", "Meant": "Darkstar" }
+]
+```
+
+Created empty at the first start. Unlike the automatic steps, a correction may turn words into a request; the bot lists those at startup under `[Correct]`, and the editor marks them. A `Heard` with fewer than three letters or digits, or equal to its `Meant`, is not applied (and warned about at startup). Not part of a profile — shared like `phrases.json` and `vocabulary.json` — but part of every backup.
+
+**`speech-review.json`** sits beside it: what the bot heard and could not answer, grouped case- and punctuation-insensitively, commonest first, at most 50 lines — the source the editor's CH7 makes corrections from. Written only while `LoggingEnabled` is on, because it holds what pilots said; deleting it is always safe. Both files are in `.gitignore`.
 
 ## `wheel.json` (the radio wheel, on the pilot's PC)
 
@@ -515,6 +547,6 @@ What the wheel types is `<Marker> <Callsign>: <request>`, e.g. `» Overlord: Thr
 
 ## Backups
 
-Every automatic edit to any of the three files (schema merges, GUI saves) is preceded by a timestamped backup copy written to a `Backup/` subfolder next to the file — nothing is ever overwritten without a recoverable copy.
+Every automatic edit to any of the four files (schema merges, GUI saves) is preceded by a timestamped backup copy written to a `Backup/` subfolder next to the file — nothing is ever overwritten without a recoverable copy.
 
-A backup of all three files together, with the profiles, is made by hand in the config editor on CH3 and lands in the same folder as `Darkstar-Backup-<date>_<time>.zip`; restoring one checks it completely before anything is written and backs up the current state first. See [gui.md](gui.md#backup-and-restore).
+A backup of all four files together, with the profiles, is made by hand in the config editor on CH3 and lands in the same folder as `Darkstar-Backup-<date>_<time>.zip`; restoring one checks it completely before anything is written and backs up the current state first. See [gui.md](gui.md#backup-and-restore).

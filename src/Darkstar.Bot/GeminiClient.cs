@@ -36,6 +36,30 @@ internal class GeminiRequest
 {
     [JsonPropertyName("contents")]
     public List<GeminiContent> Contents { get; set; } = new();
+
+    [JsonPropertyName("generationConfig")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GeminiGenerationConfig? GenerationConfig { get; set; }
+}
+
+/// <summary>
+/// How the model should answer. For transcription: temperature 0, because writing down what was
+/// said is not a creative task - the default temperature makes the same recording come back
+/// worded differently from one try to the next, and a different wording is a different match.
+/// </summary>
+internal class GeminiGenerationConfig
+{
+    [JsonPropertyName("temperature")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Temperature { get; set; }
+
+    [JsonPropertyName("responseMimeType")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResponseMimeType { get; set; }
+
+    [JsonPropertyName("responseSchema")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, object>? ResponseSchema { get; set; }
 }
 
 internal class GeminiResponse
@@ -103,7 +127,8 @@ public sealed class GeminiClient : ISpeechToText, IResponseGenerator
                                         "no preamble. If no intelligible speech is audible, respond with an empty string." }
                     }
                 }
-            }
+            },
+            GenerationConfig = new GeminiGenerationConfig { Temperature = 0 }
         };
 
         var text = await CallGeminiAsync(request, token);
@@ -142,34 +167,23 @@ public sealed class GeminiClient : ISpeechToText, IResponseGenerator
     /// (TranscribeAsync + GenerateReplyAsync). Halves API usage - important, because the free
     /// daily quota can be fairly tight (see error 429/RESOURCE_EXHAUSTED).
     ///
-    /// vocabularyHints (from vocabulary.json) are passed along as a hint for terms that generic
-    /// speech recognition tends to mishear (aircraft types, callsigns, ...) - this doesn't
-    /// change what the bot understands or can respond to, it just improves transcription
-    /// accuracy for those specific words.
+    /// The same call also says how sure the model is and which request it thinks was meant, which
+    /// is what lets the bot ask back instead of guessing (see UnclearRequests). The instruction and
+    /// the answer shape live in TranscriptionPrompt, in Core, where the tests can read them.
     ///
-    /// senderCoalitionLabel (e.g. "Blue" or "Red"), if given, is passed along as context so the
-    /// reply can naturally reflect who it's talking to. This is purely informational context for
-    /// the model - actually deciding whether to respond at all to an opposing coalition is
-    /// handled separately (see AppConfig.RestrictToOwnCoalition in BotService), not by the model.
+    /// hints (from SpeechHints: vocabulary.json plus the names in the running mission) improve
+    /// the spelling of names; they never include a request phrase. senderCoalitionLabel ("Blue",
+    /// "Red") is context for the free reply only - whether to answer the other coalition at all is
+    /// decided in BotService, not by the model.
     /// </summary>
-    public async Task<(string Transcript, string Reply)> TranscribeAndReplyAsync(
-        byte[] pcm16Mono48k, IReadOnlyList<string>? vocabularyHints = null, string? senderCoalitionLabel = null,
+    public async Task<Hearing> TranscribeAndReplyAsync(
+        byte[] pcm16Mono48k, IReadOnlyList<string>? hints = null, string? senderCoalitionLabel = null,
         CancellationToken token = default)
     {
-        if (pcm16Mono48k.Length == 0) return ("", "I didn't catch that, please repeat.");
+        if (pcm16Mono48k.Length == 0) return Hearing.Nothing;
 
         var wavBytes = WavUtils.WrapPcm16AsWav(pcm16Mono48k, sampleRate: 48000, channels: 1);
         var base64Audio = Convert.ToBase64String(wavBytes);
-
-        var vocabularyHint = (vocabularyHints != null && vocabularyHints.Count > 0)
-            ? "The audio may contain the following terms (aircraft types, callsigns, or other " +
-              "jargon) - if you hear something that sounds like one of these, transcribe it " +
-              $"exactly as spelled here: {string.Join(", ", vocabularyHints)}. "
-            : "";
-
-        var coalitionHint = string.IsNullOrWhiteSpace(senderCoalitionLabel)
-            ? ""
-            : $"The pilot transmitting is part of the {senderCoalitionLabel} coalition. ";
 
         var request = new GeminiRequest
         {
@@ -180,52 +194,31 @@ public sealed class GeminiClient : ISpeechToText, IResponseGenerator
                     Parts = new List<GeminiPart>
                     {
                         new() { InlineData = new GeminiInlineData { MimeType = "audio/wav", Data = base64Audio } },
-                        new() { Text =
-                            "This is a radio transmission from a pilot in a DCS flight simulator. " +
-                            "First, transcribe exactly what is said (verbatim). " + vocabularyHint +
-                            coalitionHint +
-                            "Then, acting as a professional " +
-                            "radio assistant, write a brief, clear reply in the style of a real radio transmission, in English. " +
-                            "For the reply, only give the message content itself - do NOT include any greeting, " +
-                            "callsign, or \"this is...\" framing, since that part is added separately afterwards. " +
-                            "If no clear speech is audible, use an empty string for the transcript and " +
-                            "\"I didn't catch that, please repeat.\" for the reply. " +
-                            "Respond with ONLY a single JSON object, no markdown code fences, no extra text, in exactly this shape: " +
-                            "{\"transcript\": \"...\", \"reply\": \"...\"}" }
+                        new() { Text = TranscriptionPrompt.Build(hints, senderCoalitionLabel) }
                     }
                 }
+            },
+            // Temperature 0 for a faithful transcript, and the answer held to a schema so it is
+            // JSON in this exact shape every time rather than most of the time.
+            GenerationConfig = new GeminiGenerationConfig
+            {
+                Temperature = 0,
+                ResponseMimeType = "application/json",
+                ResponseSchema = TranscriptionPrompt.Schema()
             }
         };
 
         var raw = await CallGeminiAsync(request, token);
-        return ParseTranscriptAndReply(raw);
-    }
 
-    private static (string Transcript, string Reply) ParseTranscriptAndReply(string raw)
-    {
-        // Gemini doesn't always strictly follow "no markdown" - strip ```json ... ``` fences.
-        var cleaned = raw.Trim();
-        if (cleaned.StartsWith("```"))
-        {
-            var firstNewline = cleaned.IndexOf('\n');
-            var lastFence = cleaned.LastIndexOf("```", StringComparison.Ordinal);
-            if (firstNewline >= 0 && lastFence > firstNewline)
-                cleaned = cleaned[(firstNewline + 1)..lastFence].Trim();
-        }
+        // An empty answer means every attempt failed. It used to come back as the reply
+        // "Understood." - which the bot then said to a pilot whose request had not been read at
+        // all. Nothing at all now, so the pilot is asked to repeat instead.
+        if (string.IsNullOrWhiteSpace(raw)) return Hearing.Nothing;
 
-        try
-        {
-            using var doc = JsonDocument.Parse(cleaned);
-            var transcript = doc.RootElement.TryGetProperty("transcript", out var t) ? t.GetString() ?? "" : "";
-            var reply = doc.RootElement.TryGetProperty("reply", out var r) ? r.GetString() ?? "" : "";
-            if (string.IsNullOrWhiteSpace(reply)) reply = "Understood.";
-            return (transcript, reply);
-        }
-        catch
-        {
-            Logger.Log($"[Gemini] Could not parse the JSON response, using raw text as the reply: {raw}");
-            return ("", string.IsNullOrWhiteSpace(raw) ? "Understood." : raw.Trim());
-        }
+        var hearing = Hearing.Parse(raw);
+        if (hearing.Transcript.Length == 0 && hearing.Reply.Length > 0 && !raw.TrimStart().StartsWith("{", StringComparison.Ordinal))
+            Logger.Log($"[Gemini] The answer was not the expected JSON, using it as the reply: {raw}");
+        return hearing;
     }
 
     /// <summary>

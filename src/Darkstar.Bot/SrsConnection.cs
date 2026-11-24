@@ -435,6 +435,31 @@ public sealed class SrsConnection : IAsyncDisposable
     public int GetClientCoalition(string clientGuid) =>
         _clients.TryGetValue(clientGuid, out var info) ? info.Coalition : 0;
 
+    /// <summary>
+    /// The names of everybody on the SRS server except the bot itself and its transmitter - for
+    /// telling the transcriber which callsigns it is likely to hear.
+    /// </summary>
+    /// <remarks>
+    /// The client list is written by the read loop while this is called from a transmission. A
+    /// copy that runs into a change half-way is simply skipped: the hint list is a convenience, and
+    /// the next transmission asks again.
+    /// </remarks>
+    public IReadOnlyList<string> ClientNames()
+    {
+        try
+        {
+            return _clients
+                .Where(c => !string.Equals(c.Key, _clientGuid, StringComparison.Ordinal))
+                .Select(c => c.Value.Name)
+                .Where(name => !string.Equals(name, _clientName, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+        catch (InvalidOperationException)
+        {
+            return Array.Empty<string>();
+        }
+    }
+
     private SrsClient BuildClientState() => new()
     {
         ClientGuid = _clientGuid,

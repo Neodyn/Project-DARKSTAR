@@ -194,7 +194,7 @@ internal static class SavingTests
             "_queryId", "_input", "_intelPlayerName", "_intelKind", "_airfieldQuery", "_airfieldKind",
 
             // The box for an entry that does not exist yet; Add puts it into the saved list.
-            "_newTerm",
+            "_newTerm", "_newHeard", "_newMeant",
 
             // ProfilesPanel: the profile name to save under, and the folder to switch to. Both
             // are acted on by their own buttons - neither belongs in config.json.

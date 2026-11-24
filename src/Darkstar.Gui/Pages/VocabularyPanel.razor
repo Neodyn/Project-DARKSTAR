@@ -1,7 +1,7 @@
 @namespace Darkstar.Gui.Pages
 @inject ConfigStore Store
 
-<h1>VOCABULARY</h1>
+<h1>VOCABULARY &amp; CORRECTIONS</h1>
 <p style="color:var(--muted);font-size:11.5px;margin-top:-8px;margin-bottom:16px">
     Proper nouns speech recognition should transcribe exactly - callsigns, aircraft types, map
     names. <strong>Not</strong> what the bot responds to; that is CH6 Phrases.
@@ -45,7 +45,158 @@
     <button class="btn" @onclick="AddTerm"><BtnIcon Name="add" /><span>Add</span></button>
 </div>
 
+<h1 class="section-title">CORRECTIONS</h1>
+<p style="color:var(--muted);font-size:11.5px;margin-top:-8px;margin-bottom:16px">
+    Words the transcriber writes, and what was meant - applied to every transcript before anything reads it,
+    as whole words, in any case. Kept in <code>corrections.json</code> next to <code>config.json</code>.
+    A correction that turns words into a request changes what the bot does, and is marked so.
+</p>
+
+@{
+    var requestTriggers = AppConfig.RequestTriggers(Store.Config);
+}
+@if (Store.Corrections.Count == 0)
+{
+    <div class="hint" style="margin-bottom:12px">None yet. The list below shows what the bot heard and did not understand - the usual place a correction starts.</div>
+}
+else
+{
+    <table class="phrase-table">
+        <tbody>
+            @foreach (var entry in Store.Corrections)
+            {
+                var problem = CorrectionBook.Problem(entry);
+                var request = problem == null ? CorrectionBook.MakesRequest(entry, requestTriggers) : null;
+                <tr>
+                    <td style="width:38%"><input type="text" @bind="entry.Heard" placeholder="what the transcriber writes" /></td>
+                    <td style="width:24px;text-align:center;color:var(--faint)">→</td>
+                    <td><input type="text" @bind="entry.Meant" placeholder="what was meant" list="call-phrases" /></td>
+                    <td style="width:170px">
+                        @if (problem != null)
+                        {
+                            <span class="badge amber" title="@problem">not applied</span>
+                        }
+                        else if (request != null)
+                        {
+                            <span class="badge amber" title="These words now set off the request &quot;@request&quot;">request: @request</span>
+                        }
+                    </td>
+                    <td style="width:32px;text-align:center">
+                        <button class="icon-btn" title="Remove" @onclick="() => Store.Corrections.Remove(entry)">✕</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+<div class="card">
+    <div class="card-head">
+        <span class="card-title">HEARD, BUT NOT UNDERSTOOD</span>
+        <span class="spacer"></span>
+        <button class="btn small" @onclick="LoadReview"><BtnIcon Name="refresh" /><span>Refresh</span></button>
+        <button class="btn small text" @onclick="ClearReview"><span>Clear the list</span></button>
+    </div>
+    <div class="hint" style="margin-bottom:8px">
+        What the bot heard and could not answer, commonest first - written by the bot to
+        <code>speech-review.json</code> while logging is on. <strong>Correct it</strong> copies one into the form
+        below: cut it down to the wrong words, say what was meant, add it. Misses a correction already covers are not shown.
+    </div>
+    @{
+        var open = SpeechReview.Open(_review, Store.Corrections);
+    }
+    @if (open.Count == 0)
+    {
+        <div class="hint">Nothing to look at. The bot adds to this list while it runs.</div>
+    }
+    else
+    {
+        <table class="phrase-table" style="margin-bottom:0">
+            <tbody>
+                @foreach (var miss in open)
+                {
+                    <tr>
+                        <td style="width:48px;color:var(--accent);font-weight:600">@miss.Count×</td>
+                        <td>@miss.Heard</td>
+                        <td style="width:130px;color:var(--faint)">@miss.LastUtc.ToLocalTime().ToString("dd.MM. HH:mm")</td>
+                        <td style="width:120px;text-align:right">
+                            <button class="btn small" @onclick="() => StartCorrection(miss)"><BtnIcon Name="go" /><span>Correct it</span></button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+<div class="row2" style="max-width:860px;align-items:end">
+    <div class="field">
+        <label>HEARD</label>
+        <input type="text" @bind="_newHeard" @bind:event="oninput" placeholder="e.g. boogie dub" />
+    </div>
+    <div class="field">
+        <label>MEANT</label>
+        <input type="text" @bind="_newMeant" @bind:event="oninput" placeholder="e.g. bogey dope" list="call-phrases" />
+    </div>
+</div>
+@if (_newProblem != null)
+{
+    <div class="hint warn-text" style="margin:-4px 0 8px">@_newProblem</div>
+}
+<div class="actions">
+    <button class="btn" @onclick="AddCorrection"><BtnIcon Name="add" /><span>Add correction</span></button>
+</div>
+
+<datalist id="call-phrases">
+    @foreach (var phrase in CallPhrases)
+    {
+        <option value="@phrase"></option>
+    }
+</datalist>
+
 @code {
+    private string _newHeard = "";
+    private string _newMeant = "";
+    private string? _newProblem;
+    private List<ReviewEntry> _review = new();
+
+    /// <summary>The standard wording of every call, offered as what a correction may have meant.</summary>
+    private static readonly IReadOnlyList<string> CallPhrases = CallCatalog.All.Select(c => c.EchoPhrase).Distinct().ToList();
+
+    protected override void OnInitialized() => LoadReview();
+
+    private void LoadReview() => _review = Store.SpeechReviewEntries();
+
+    private void ClearReview()
+    {
+        Store.ClearSpeechReview();
+        LoadReview();
+    }
+
+    private void StartCorrection(ReviewEntry miss)
+    {
+        _newHeard = miss.Heard;
+        _newMeant = "";
+        _newProblem = null;
+    }
+
+    private void AddCorrection()
+    {
+        var entry = new CorrectionEntry { Heard = _newHeard.Trim(), Meant = _newMeant.Trim() };
+        _newProblem = CorrectionBook.Problem(entry);
+        if (_newProblem != null) return;
+
+        if (Store.Corrections.Any(c => string.Equals(c.Heard, entry.Heard, StringComparison.OrdinalIgnoreCase)))
+        {
+            _newProblem = $"\"{entry.Heard}\" is corrected already - change that line instead.";
+            return;
+        }
+
+        Store.Corrections.Add(entry);
+        _newHeard = "";
+        _newMeant = "";
+    }
+
     private string _newTerm = "";
 
     private void AddTerm()

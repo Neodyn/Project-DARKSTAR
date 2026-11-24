@@ -171,7 +171,9 @@ public static class PilotNames
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>
-    /// Rewrites spelled-out numbers as figures: "punch one one" becomes "punch 1 1".
+    /// Rewrites spelled-out numbers as figures: "punch one one" becomes "punch 1 1", and "punch
+    /// eleven" or "punch twenty one" become "punch 11" and "punch 21" - which compare equal to
+    /// "Punch 1-1" and "Punch 2-1" once punctuation is gone.
     ///
     /// Needed because a pilot saying their callsign on the radio says the digits, and the
     /// transcriber writes what it hears - while DCS has them written as "Punch 1-1". Comparing the
@@ -185,9 +187,40 @@ public static class PilotNames
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
 
+        // Flight numbers said as one number: "Mobius eleven" and "Mobius twenty one" are Mobius 1-1
+        // and 2-1 to the pilot who says them. Before the single digits, or "twenty one" would lose
+        // its "one" to a digit of its own.
+        var withCompounds = SpokenTensAndUnit.Replace(text, m =>
+            SpokenTens[m.Groups["tens"].Value.ToLowerInvariant()] + SpokenUnits[m.Groups["unit"].Value.ToLowerInvariant()]);
+        withCompounds = SpokenTeen.Replace(withCompounds, m => SpokenTeens[m.Value.ToLowerInvariant()]);
+
         var lookup = SpokenDigits.ToDictionary(d => d.Word, d => d.Digit, StringComparer.OrdinalIgnoreCase);
-        return SpokenDigitPattern.Replace(text, m => lookup[m.Value.ToLowerInvariant()]);
+        return SpokenDigitPattern.Replace(withCompounds, m => lookup[m.Value.ToLowerInvariant()]);
     }
+
+    private static readonly Dictionary<string, string> SpokenTeens = new()
+    {
+        ["eleven"] = "11", ["twelve"] = "12", ["thirteen"] = "13", ["fourteen"] = "14", ["fifteen"] = "15",
+        ["sixteen"] = "16", ["seventeen"] = "17", ["eighteen"] = "18", ["nineteen"] = "19",
+    };
+
+    private static readonly Dictionary<string, string> SpokenTens = new()
+    {
+        ["twenty"] = "2", ["thirty"] = "3", ["forty"] = "4", ["fourty"] = "4", ["fifty"] = "5",
+    };
+
+    private static readonly Dictionary<string, string> SpokenUnits = new()
+    {
+        ["one"] = "1", ["two"] = "2", ["three"] = "3", ["four"] = "4", ["five"] = "5",
+        ["six"] = "6", ["seven"] = "7", ["eight"] = "8", ["nine"] = "9",
+    };
+
+    private static readonly Regex SpokenTeen = new(
+        @"\b(" + string.Join("|", SpokenTeens.Keys) + @")\b", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static readonly Regex SpokenTensAndUnit = new(
+        @"\b(?<tens>" + string.Join("|", SpokenTens.Keys) + @")[\s-]+(?<unit>" + string.Join("|", SpokenUnits.Keys) + @")\b",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     /// <summary>
     /// Finds the candidate whose name appears somewhere in a transcript - the pilot who said

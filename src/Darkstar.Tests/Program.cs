@@ -111,6 +111,14 @@ Console.WriteLine("======== The setup checklist ========");
 SetupChecklistTests.Run();
 
 Console.WriteLine();
+Console.WriteLine("======== Hearing better, deciding safely ========");
+SpeechUnderstandingTests.Run();
+
+Console.WriteLine();
+Console.WriteLine("======== Correcting the transcript ========");
+TranscriptCorrectionTests.Run();
+
+Console.WriteLine();
 Console.WriteLine("======== Backup and restore ========");
 BackupTests.Run();
 

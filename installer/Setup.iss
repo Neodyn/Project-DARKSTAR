@@ -370,7 +370,7 @@ begin
   if (CurPageID = wpSelectDir) and (DetectedInstallDir <> '') then
     WizardForm.SelectDirLabel.Caption :=
       '{#MyAppName} is already installed in the folder below. Keep it to update that installation -' + #13#10 +
-      'your config.json, phrases.json, vocabulary.json and saved profiles are kept. A different' + #13#10 +
+      'your settings, phrases, vocabulary, corrections and saved profiles are kept. A different' + #13#10 +
       'folder means a second copy, which the Windows Service would not be running.';
 end;
 
@@ -474,7 +474,7 @@ begin
       Comparison := 'Updating version ' + PreviousVersion + ' to ' + '{#MyAppVersion}';
 
     Header := Comparison + NewLine +
-      Space + 'config.json, phrases.json, vocabulary.json and Profiles\ are kept.' + NewLine;
+      Space + 'config.json, phrases.json, vocabulary.json, corrections.json and Profiles\ are kept.' + NewLine;
 
     if DarkstarServiceInstalled() then
       Header := Header + Space + 'The Windows Service is stopped and started again automatically.' + NewLine;

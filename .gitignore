@@ -23,6 +23,10 @@ config.json
 # Edited per installation; a committed copy would also overwrite somebody else's.
 phrases.json
 vocabulary.json
+corrections.json
+# What pilots said and the bot did not understand - transcripts, like the logs.
+speech-review.json
+speech-review.json.tmp
 
 # One WAV per transmission: the recorded VOICES of other players, with their SRS
 # names in the file name. The single worst thing in this project to commit.

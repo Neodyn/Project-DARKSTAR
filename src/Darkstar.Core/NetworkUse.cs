@@ -41,9 +41,15 @@ public static class NetworkUse
 
         if (!usesWhisper)
         {
+            // The names go too: SpeechMissionHints sends the callsigns on SRS and the mission's
+            // airfields along as spelling hints. Small, but it is pilots' names leaving the server,
+            // and an admin reading this line should not have to find that out from the code.
             reaches.Add(new Reach(
                 "Transcription (Google Gemini)",
-                "Every transmission is sent to Google as audio, and the reply comes back from there. " +
+                "Every transmission is sent to Google as audio, and the reply comes back from there" +
+                (config.SpeechMissionHints
+                    ? ", together with the callsigns on SRS and the mission's airfields as spelling hints (SpeechMissionHints). "
+                    : ". ") +
                 "Set SpeechEngine to \"Whisper\" to transcribe on this machine instead."));
         }
 

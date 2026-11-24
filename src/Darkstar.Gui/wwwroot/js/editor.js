@@ -4,7 +4,8 @@
 //   and flash it, so the eye lands on it. Found by the text the panel shows - the same text the
 //   search index holds (EditorSearch.cs) - inside the named card when there is one, since a label
 //   like "MODULATION" or "REQUEST" appears more than once on a page. A field hidden behind a
-//   switch that is off falls back to its card; nothing found leaves the page at its top.
+//   switch that is off falls back to its card; nothing found leaves the page at its top. A hit
+//   inside a closed <details> opens it first.
 // - Ctrl+K (Cmd+K) anywhere puts the cursor into the search box.
 (function () {
     "use strict";
@@ -27,7 +28,16 @@
         return null;
     }
 
+    // A hit inside a closed section (CH4's radios and sections are <details>) is opened first,
+    // or the eye would be sent to something that is not on screen.
+    function openAround(element) {
+        for (var d = element.closest("details"); d; d = d.parentElement ? d.parentElement.closest("details") : null) {
+            d.open = true;
+        }
+    }
+
     function flash(element) {
+        openAround(element);
         var box = element.closest(".field, .toggle-row, .card") || element;
         box.scrollIntoView({ block: "center" });
         box.classList.remove("search-hit");

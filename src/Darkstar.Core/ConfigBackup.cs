@@ -37,7 +37,7 @@ public sealed class BackupManifest
 }
 
 /// <summary>What a backup holds, read and checked but not restored yet.</summary>
-/// <param name="Files">The top-level files: config.json, phrases.json, vocabulary.json.</param>
+/// <param name="Files">The top-level files: config.json, phrases.json, vocabulary.json, corrections.json.</param>
 /// <param name="Profiles">Profile names, without ".json".</param>
 /// <param name="Ignored">Entries that are not part of a backup and will not be restored.</param>
 public sealed record BackupContents(
@@ -55,7 +55,7 @@ public sealed record RestoreResult(IReadOnlyList<string> Restored, string Safety
 /// <summary>
 /// The editor's Backup and Restore: everything the bot is configured with, in one ZIP file.
 ///
-/// A backup holds <c>config.json</c>, <c>phrases.json</c>, <c>vocabulary.json</c> and, by choice,
+/// A backup holds <c>config.json</c>, <c>phrases.json</c>, <c>vocabulary.json</c>, <c>corrections.json</c> and, by choice,
 /// the profiles from <c>Profiles\</c>. The per-file <c>.bak</c> copies <see cref="BackupUtils"/>
 /// makes are a different thing: one file at a time, automatic, and only ever next to the file. A
 /// backup here is the whole setup at one moment, that can be copied to another PC or kept before a
@@ -91,7 +91,7 @@ public static class ConfigBackup
     public const string ManifestName = "darkstar-backup.json";
 
     /// <summary>The files a backup holds besides the profiles, in the order they are restored.</summary>
-    public static readonly IReadOnlyList<string> TopFiles = new[] { "phrases.json", "vocabulary.json", "config.json" };
+    public static readonly IReadOnlyList<string> TopFiles = new[] { "phrases.json", "vocabulary.json", CorrectionBook.FileName, "config.json" };
 
     private const string ProfilePrefix = ConfigProfiles.FolderName + "/";
 
@@ -430,6 +430,7 @@ public static class ConfigBackup
             {
                 "phrases.json" => JsonSerializer.Deserialize<List<PhraseEntry>>(text, ReadJson),
                 "vocabulary.json" => JsonSerializer.Deserialize<List<string>>(text, ReadJson),
+                CorrectionBook.FileName => JsonSerializer.Deserialize<List<CorrectionEntry>>(text, ReadJson),
                 _ => AppConfig.FromJson(text),
             };
 
