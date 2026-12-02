@@ -355,6 +355,15 @@ details.more > .hint { margin-top: 4px; }
 .voice-name { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 3px 7px; }
 .listen-note { font-size: 11.5px; color: var(--accent); }
 .voice-row { display: flex; gap: 8px; align-items: stretch; }
+
+/* The Piper card's voice catalogue on CH5: name, licence, then what can be done with it. */
+.piper-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 4px; margin-top: 4px; }
+.piper-row { display: grid; grid-template-columns: minmax(150px, 1.3fr) minmax(120px, 1fr) auto; gap: 10px; align-items: center; padding: 5px 10px; border-top: 1px solid var(--line); }
+.piper-row:first-child { border-top: none; }
+.piper-name { font-size: 12px; color: var(--text); }
+.piper-license { font-size: 11px; color: var(--faint); }
+.piper-license.nc { color: var(--amber); }
+.piper-actions { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
 .voice-row input[type=text] { flex: 1; min-width: 0; }
 .voice-row .browse {
     flex-shrink: 0;

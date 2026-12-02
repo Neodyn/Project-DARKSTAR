@@ -42,7 +42,7 @@ public partial class App : Application
 
         // The Listen buttons. One player for the whole editor, so starting a voice on CH5 stops the
         // one still talking on CH4 - see IVoicePlayer.
-        services.AddSingleton<IVoicePlayer, SapiVoicePlayer>();
+        services.AddSingleton<IVoicePlayer, WindowsVoicePlayer>();
 
         Resources.Add("services", services.BuildServiceProvider());
     }

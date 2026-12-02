@@ -3,7 +3,7 @@ using static Darkstar.Tests.Test;
 namespace Darkstar.Tests;
 
 /// <summary>
-/// The Listen buttons (VoicePreview in Core, VoiceListen and SapiVoicePlayer in the editor): which
+/// The Listen buttons (VoicePreview in Core, VoiceListen and WindowsVoicePlayer in the editor): which
 /// sentence they speak, what "no voice set" stands for, what a failure says - and that the editor
 /// plays through one shared player that cannot throw into a Blazor handler.
 /// </summary>
@@ -47,12 +47,12 @@ internal static class VoicePreviewTests
         Section("Wired in where it belongs");
 
         var app = ReadSource("src/Darkstar.Gui/App.xaml.cs");
-        Check("one player for the whole editor", app.Contains("AddSingleton<IVoicePlayer, SapiVoicePlayer>", StringComparison.Ordinal));
+        Check("one player for the whole editor", app.Contains("AddSingleton<IVoicePlayer, WindowsVoicePlayer>", StringComparison.Ordinal));
         Check("it speaks with the engine ExternalAudio uses",
             ReadSource("src/Darkstar.Gui/Darkstar.Gui.csproj").Contains("Include=\"System.Speech\"", StringComparison.Ordinal));
 
         // Comments stripped, as for the path picker: the file explains why it may not throw.
-        var player = string.Join("\n", ReadSource("src/Darkstar.Gui/SapiVoicePlayer.cs").Split('\n')
+        var player = string.Join("\n", ReadSource("src/Darkstar.Gui/WindowsVoicePlayer.cs").Split('\n')
             .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && !line.TrimStart().StartsWith("///", StringComparison.Ordinal)));
         Check("the player never throws into a Blazor handler", !player.Contains("throw", StringComparison.Ordinal));
         Check("a missing voice is reported, not replaced by another one", player.Contains("VoicePlayResult.Missing()", StringComparison.Ordinal));

@@ -44,6 +44,10 @@ grpc-dumps/
 # The speech model. Hundreds of MB, downloaded separately, not ours to redistribute.
 models/
 
+# Piper and its voices, downloaded by the config editor next to config.json. ~60 MB per
+# voice, each under its own licence (some non-commercial) - not ours to redistribute either.
+piper/
+
 # ---------------------------------------------------------------------------------
 # Build output
 # ---------------------------------------------------------------------------------

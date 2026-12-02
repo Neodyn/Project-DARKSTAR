@@ -1142,7 +1142,7 @@ else
     </div>
 
     <datalist id="tts-voices">
-        @foreach (var voice in Store.TtsVoiceList)
+        @foreach (var voice in Store.AllVoices)
         {
             <option value="@voice.Name">@voice.Describe()</option>
         }

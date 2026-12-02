@@ -52,7 +52,7 @@
 
     private string Tooltip => string.IsNullOrWhiteSpace(Voice)
         ? "Listen to the voice ExternalAudio picks by itself"
-        : $"Listen to {Voice}";
+        : PiperVoices.IsPiper(Voice) ? $"Listen to {Voice} (Piper takes a moment to start)" : $"Listen to {Voice}";
 
     protected override void OnInitialized() => Player.Changed += OnPlayerChanged;
 
@@ -68,7 +68,7 @@
         var extraArgs = Store.Config.ExternalAudioExtraArgs;
         var (gender, culture) = VoicePreview.DefaultHints(extraArgs);
 
-        var result = await Player.PlayAsync(this, Voice, text, gender, culture);
+        var result = await Player.PlayAsync(this, Voice, text, gender, culture, Store.Piper);
 
         _message = VoicePreview.Message(result, Voice, extraArgs);
         StateHasChanged();

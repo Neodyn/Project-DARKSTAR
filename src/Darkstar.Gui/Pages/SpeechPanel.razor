@@ -172,10 +172,10 @@
     </div>
 </div>
 
-@if (Store.TtsVoiceList.Count > 0)
+@if (Store.AllVoices.Count > 0)
 {
     <datalist id="tts-voices">
-        @foreach (var voice in Store.TtsVoiceList)
+        @foreach (var voice in Store.AllVoices)
         {
             <option value="@voice.Name">@voice.Describe()</option>
         }
@@ -201,10 +201,10 @@
         @* Unambiguous here, unlike on CH4: there is exactly one field on this panel, so a chip can
            simply write into it. Clicking the field drops the same list down, but an <input list>
            gives no sign of that, and a voice name typed from memory fails silently. *@
-        @if (Store.TtsVoiceList.Count > 0)
+        @if (Store.AllVoices.Count > 0)
         {
             <div class="voice-chips">
-                @foreach (var voice in Store.TtsVoiceList)
+                @foreach (var voice in Store.AllVoices)
                 {
                     var name = voice.Name;
                     <span class="voice-pair">
@@ -269,6 +269,105 @@
         up in the list button — this machine has never heard of them. <code>--gender=male</code> or
         <code>--culture=en-GB</code> work too, if you'd rather ask for a kind of voice than a
         specific one.
+    </div>
+</div>
+
+@* Piper: optional, and nothing here runs unless clicked. The catalogue is PiperVoices.Catalog,
+   pinned to the voice revision the last Windows build of Piper understands - see there. *@
+<div class="card" style="margin-bottom:8px">
+    <div style="font-size:12.5px;color:var(--text);font-weight:600;margin-bottom:4px">Piper voices (natural, made on this PC)</div>
+    <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
+        Neural voices that sound like a person rather than a sat-nav, made on this PC: no account, no
+        network while speaking. Optional — a voice named <code>piper:…</code> speaks with Piper, every
+        other name stays with ExternalAudio. Piper writes the reply as a file and ExternalAudio sends it,
+        so SRS sees nothing new. Costs about half a second per reply.
+    </div>
+
+    <div class="actions" style="margin-bottom:10px">
+        @if (Store.PiperInstalled)
+        {
+            <span class="badge">Piper @PiperVoices.Release installed</span>
+        }
+        else
+        {
+            <button class="btn small primary" disabled="@(Store.PiperBusy != null)" @onclick="Store.InstallPiperAsync">
+                <BtnIcon Name="download" Busy="@(Store.PiperBusy == "Piper")" />
+                <span>Download Piper (@PiperVoices.PiperSizeMb MB)</span>
+            </button>
+        }
+        @if (Store.PiperBusy != null)
+        {
+            <button class="btn small text" @onclick="Store.CancelPiperDownload"><span>Cancel</span></button>
+        }
+        @if (Store.PiperStatus != null)
+        {
+            <span style="font-size:11.5px;color:@(Store.PiperStatusIsError ? "var(--accent)" : "var(--ok)")">@Store.PiperStatus</span>
+        }
+    </div>
+
+    @* Not a setting: Piper always lives in the bot's own folder, beside logs, recordings and
+       models, so a server has everything of the bot in one place and the service account
+       reaches it. See PiperVoices.FolderIn. *@
+    <div class="hint" style="margin-bottom:10px">
+        Everything of Piper stays in the bot's folder: <code>@Store.Piper.Folder</code> — the program,
+        <code>@PiperVoices.VoicesFolderName</code> for the voices and <code>@PiperVoices.TempFolderName</code>
+        for the files of the moment. Nothing goes anywhere else on this PC.
+    </div>
+
+    <div class="field" style="max-width:420px">
+        <label>PIPER PACE (1 = THE VOICE'S OWN, SMALLER = FASTER)</label>
+        <input type="number" step="0.05" min="@PiperVoices.MinLengthScale" max="@PiperVoices.MaxLengthScale"
+               @bind="Store.Config.PiperLengthScale" />
+        <div class="hint">0.9 is a little brisker than the voice would read a book — as on the radio.</div>
+    </div>
+
+    <div class="piper-list">
+        @foreach (var voice in PiperVoices.Catalog)
+        {
+            var installed = Store.PiperVoiceList.Any(v => string.Equals(v.Name, voice.VoiceName, StringComparison.OrdinalIgnoreCase));
+            <div class="piper-row">
+                <span class="piper-name">@voice.Describe()</span>
+                <span class="@(voice.NonCommercial ? "piper-license nc" : "piper-license")">
+                    @(voice.License + (voice.NonCommercial ? " · non-commercial" : ""))
+                </span>
+                <span class="piper-actions">
+                    @if (installed)
+                    {
+                        <VoiceListen Voice="@voice.VoiceName" />
+                        <button class="btn small" @onclick="() => Store.Config.VoiceName = voice.VoiceName">
+                            <BtnIcon Name="check" /><span>Use as TTS voice</span>
+                        </button>
+                        <button class="icon-btn" title="Delete this voice" disabled="@(Store.PiperBusy != null)"
+                                @onclick="() => Store.RemovePiperVoice(voice.Model)">
+                            <BtnIcon Name="trash" Size="12" />
+                        </button>
+                    }
+                    else
+                    {
+                        <button class="btn small" disabled="@(Store.PiperBusy != null)" @onclick="() => Store.InstallPiperVoiceAsync(voice)">
+                            <BtnIcon Name="download" Busy="@(Store.PiperBusy == voice.Model)" />
+                            <span>@(Store.PiperBusy == voice.Model ? "Downloading..." : $"Download ({PiperVoices.VoiceSizeMb} MB)")</span>
+                        </button>
+                    }
+                </span>
+            </div>
+        }
+        @foreach (var voice in Store.PiperVoiceList.Where(v => PiperVoices.Find(PiperVoices.ModelOf(v.Name)) == null))
+        {
+            <div class="piper-row">
+                <span class="piper-name">@PiperVoices.ModelOf(voice.Name)</span>
+                <span class="piper-license">added by hand — see its model card</span>
+                <span class="piper-actions"><VoiceListen Voice="@voice.Name" /></span>
+            </div>
+        }
+    </div>
+
+    <div class="hint" style="margin-top:8px">
+        Downloaded voices appear in every voice list — here, in <strong>Pick a voice</strong> on CH4 and for the
+        pilot voice on CH8 — with <code>piper:</code> in front. The licence is each voice's own, from its model
+        card on Hugging Face; <em>non-commercial</em> means what it says. Voices come from revision
+        <code>@PiperVoices.VoicesRevision</code>, the set built for this Piper — the newer ones need a Piper
+        that has no Windows program.
     </div>
 </div>
 

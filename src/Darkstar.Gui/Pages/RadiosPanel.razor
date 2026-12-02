@@ -56,10 +56,10 @@
    Deliberately an autocomplete and not a dropdown: with Azure or Google configured, the valid
    voice names are the provider's, and this machine has never heard of them. A picker would make
    exactly the best-sounding option impossible to enter. *@
-@if (Store.TtsVoiceList.Count > 0)
+@if (Store.AllVoices.Count > 0)
 {
     <datalist id="tts-voices">
-        @foreach (var voice in Store.TtsVoiceList)
+        @foreach (var voice in Store.AllVoices)
         {
             <option value="@voice.Name">@voice.Describe()</option>
         }
@@ -72,9 +72,9 @@
     <summary>
         <span class="chev" aria-hidden="true">›</span>
         <span class="section-name">Voices on this machine</span>
-        @if (Store.TtsVoiceList.Count > 0)
+        @if (Store.AllVoices.Count > 0)
         {
-            <span class="badge">@Store.TtsVoiceList.Count found</span>
+            <span class="badge">@Store.AllVoices.Count found</span>
         }
         else
         {
@@ -98,10 +98,10 @@
         @* Informational here on purpose: a click would have no radio to write to. Assigning
            happens per radio, where the question "which one?" already has an answer. The speaker
            beside each one plays it, so choosing does not mean flying a mission first. *@
-        @if (Store.TtsVoiceList.Count > 0)
+        @if (Store.AllVoices.Count > 0)
         {
             <div class="voice-chips" style="margin-top:0">
-                @foreach (var voice in Store.TtsVoiceList)
+                @foreach (var voice in Store.AllVoices)
                 {
                     <span class="voice-pair">
                         <span class="voice-name">@voice.Describe()</span>
@@ -506,7 +506,7 @@
                     <div class="voice-row">
                         <input type="text" @bind="radio.Voice" list="tts-voices" placeholder="@GlobalVoicePlaceholder" />
                         <VoiceListen Voice="@VoiceOf(radio)" Callsign="@CallsignOf(radio)" Text="Listen" />
-                        @if (Store.TtsVoiceList.Count > 0)
+                        @if (Store.AllVoices.Count > 0)
                         {
                             <button class="browse" @onclick="() => ToggleVoicePicker(radio)">
                                 @(ReferenceEquals(_voicePickerFor, radio) ? "Hide voices" : "Pick a voice")
@@ -518,7 +518,7 @@
                     {
                         var current = radio.Voice;
                         <div class="voice-chips">
-                            @foreach (var voice in Store.TtsVoiceList)
+                            @foreach (var voice in Store.AllVoices)
                             {
                                 var name = voice.Name;
                                 <span class="voice-pair">

@@ -1,29 +1,89 @@
 using System.Globalization;
+using System.Media;
 using System.Speech.Synthesis;
-
+using System.IO;
 namespace Darkstar.Gui;
 
 /// <summary>
-/// The Listen buttons' player: Windows' SAPI5 voices through System.Speech, which is the engine
-/// DCS-SR-ExternalAudio.exe speaks with. So what plays here is the voice the radio will use, minus
-/// the radio's own sound; a name SAPI does not know is reported as missing rather than played in
-/// some other voice, because that is exactly the name that would be silence on the frequency.
+/// The Listen buttons' player, for both kinds of voice the radio can speak in:
+/// <list type="bullet">
+/// <item>Windows' SAPI5 voices through System.Speech, the engine DCS-SR-ExternalAudio.exe speaks
+/// with. A name SAPI does not know is reported as missing rather than played in some other voice,
+/// because that is exactly the name that would be silence on the frequency.</item>
+/// <item>"piper:..." voices through <see cref="PiperRunner"/> - the same call the bot makes before
+/// sending - played as the WAV Piper writes.</item>
+/// </list>
+/// So what plays here is the voice the radio will use, minus the radio's own sound.
 ///
 /// Nothing in here may throw: it runs inside Blazor event handlers, where an exception takes the
 /// editor's render loop down with it. Every failure becomes a <see cref="VoicePlayResult"/>.
 /// </summary>
-public sealed class SapiVoicePlayer : IVoicePlayer, IDisposable
+public sealed class WindowsVoicePlayer : IVoicePlayer, IDisposable
 {
     private SpeechSynthesizer? _speaking;
+    private CancellationTokenSource? _piperRun;
+    private SoundPlayer? _sound;
 
     public object? Owner { get; private set; }
 
     public event Action? Changed;
 
-    public async Task<VoicePlayResult> PlayAsync(object owner, string? voice, string text, string gender, string culture)
+    public Task<VoicePlayResult> PlayAsync(object owner, string? voice, string text, string gender, string culture,
+        PiperSetup piper)
     {
         Stop();
+        return PiperVoices.IsPiper(voice)
+            ? PlayPiperAsync(owner, voice!.Trim(), text, piper)
+            : PlaySapiAsync(owner, voice, text, gender, culture);
+    }
 
+    private async Task<VoicePlayResult> PlayPiperAsync(object owner, string voice, string text, PiperSetup piper)
+    {
+        var problem = piper.Problem(voice);
+        if (problem != null) return VoicePlayResult.Failed(problem);
+
+        var run = new CancellationTokenSource();
+        _piperRun = run;
+        Owner = owner;
+        Notify();
+
+        var wav = Path.Combine(piper.TempFolder, Guid.NewGuid().ToString("N") + ".wav");
+        try
+        {
+            Directory.CreateDirectory(piper.TempFolder);
+
+            var error = await PiperRunner.SynthesizeAsync(piper, voice, text, wav, run.Token);
+            if (run.IsCancellationRequested) return VoicePlayResult.Done;   // Stop pressed while Piper worked
+            if (error != null) return VoicePlayResult.Failed(error);
+
+            using var sound = new SoundPlayer(wav);
+            sound.Load();
+            _sound = sound;
+
+            // PlaySync on a pool thread, so the end is known; Stop() ends it from the UI thread.
+            await Task.Run(sound.PlaySync);
+            return VoicePlayResult.Done;
+        }
+        catch (Exception ex)
+        {
+            return VoicePlayResult.Failed(ex.Message);
+        }
+        finally
+        {
+            if (ReferenceEquals(_piperRun, run))
+            {
+                _piperRun = null;
+                _sound = null;
+                Owner = null;
+            }
+            run.Dispose();
+            PiperRunner.TryDelete(wav);
+            Notify();
+        }
+    }
+
+    private async Task<VoicePlayResult> PlaySapiAsync(object owner, string? voice, string text, string gender, string culture)
+    {
         SpeechSynthesizer synth;
         try
         {
@@ -104,10 +164,13 @@ public sealed class SapiVoicePlayer : IVoicePlayer, IDisposable
 
     public void Stop()
     {
-        var synth = _speaking;
-        if (synth == null) return;
+        try { _speaking?.SpeakAsyncCancelAll(); }
+        catch { /* finished in the meantime */ }
 
-        try { synth.SpeakAsyncCancelAll(); }
+        try { _piperRun?.Cancel(); }
+        catch { /* finished and disposed in the meantime */ }
+
+        try { _sound?.Stop(); }
         catch { /* finished in the meantime */ }
     }
 

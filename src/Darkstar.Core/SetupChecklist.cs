@@ -184,9 +184,15 @@ public static class SetupChecklist
                 .Select(x => $"{(string.IsNullOrWhiteSpace(x.Radio.Callsign) ? FrequencyText.ToMhz(x.Radio.FrequencyHz) : x.Radio.Callsign)} uses \"{x.Voice}\"")
                 .ToList();
 
+            // A Piper voice that is missing is not silence: the bot sends the reply in
+            // ExternalAudio's default voice instead (ExternalAudioSender.SendPiperAsync).
+            var allPiper = missing.Count > 0 && missing.All(m => m.Contains("\"" + PiperVoices.Prefix, StringComparison.OrdinalIgnoreCase));
             if (missing.Count > 0)
                 return new SetupStep("radios", "Radios", StepState.Problem,
-                    $"A voice that is not installed on this PC: {string.Join("; ", missing)}. That radio stays silent.",
+                    $"A voice that is not installed on this PC: {string.Join("; ", missing)}. " +
+                    (allPiper
+                        ? "Download it on CH5 Speech, Piper voices - until then that radio answers in the default voice."
+                        : "That radio stays silent."),
                     "radios", null, Required: true);
         }
 

@@ -226,8 +226,22 @@ The Gemini call for transcription runs at temperature 0 and with a response sche
 | Field | Default | Description |
 |---|---|---|
 | `ExternalAudioExePath` | `C:\Program Files\DCS-SimpleRadio-Standalone\ExternalAudio\DCS-SR-ExternalAudio.exe` | Path to the SRS tool used to transmit replies — it lives in the `ExternalAudio` folder of your SRS installation. The installer detects the real location and writes it here; **Detect SRS installation** on CH1 does the same at any time, and startup validation names the path it found when the configured one is missing. List available TTS voices with `DCS-SR-ExternalAudio.exe --help`. |
-| `VoiceName` | `""` | TTS voice for any radio that doesn't set its own, e.g. `"Microsoft David Desktop"`. Empty means no `--voice` flag is passed at all, so ExternalAudio picks. |
+| `VoiceName` | `""` | TTS voice for any radio that doesn't set its own, e.g. `"Microsoft David Desktop"`. Empty means no `--voice` flag is passed at all, so ExternalAudio picks. A name starting with `piper:` (e.g. `piper:en_US-joe-medium`) is spoken by Piper instead and sent as a file (`--file`) — see [Piper's folder](#pipers-folder) below. |
+| `PiperLengthScale` | `0.9` | Piper's `--length_scale`: 1 = the voice's own pace, smaller = faster. Clamped to 0.5–1.5. |
 | `ExternalAudioExtraArgs` | `""` | Extra command-line arguments appended to every transmission, for options this bot doesn't set itself. Whether your SRS build has a speaking-rate flag (and what it's called) depends on its version — check `DCS-SR-ExternalAudio.exe --help`, then put it here, e.g. `--speed=-1`. A wrong flag surfaces as an `[ExternalAudio]` error in the log. |
+
+### Piper's folder
+
+Not a setting: Piper always lives in `piper\` inside the bot's folder — the folder `config.json` is in, beside `logs\`, `recordings\` and `models\` — so everything of the bot on a server is in one place, and the service account reaches it.
+
+```
+<bot folder>\piper\
+    piper.exe, its DLLs, espeak-ng-data\     from the CH5 "Download Piper" button
+    voices\<name>.onnx + <name>.onnx.json    one pair per voice, CH5 "Download"
+    temp\                                    WAV and Ogg files of the moment; older than an hour = removed at startup
+```
+
+The installer creates the empty folder with the bot folder's own permissions (no extra rights: `piper.exe` runs as the service) and removes it with everything in it on uninstall.
 
 **Which voices exist** is not a question about Windows but about ExternalAudio: it speaks through SAPI5, and the modern "natural" Windows 11 voices (Aria, Guy, Ryan…) are OneCore voices that SAPI5 usually cannot see. The authoritative list is what the tool itself prints, which `TtsVoices` in `Darkstar.Core` reads for the **List available voices** button on CH4 and CH5. Note that the tool prints that list from its *argument-error* handler rather than from a dedicated switch, so it is obtained by calling it with `--help` — a non-zero exit code and a page of usage text are therefore the normal, expected case there.
 

@@ -180,6 +180,20 @@ Source: "WindowsDesktopRuntime8-x64.exe"; DestDir: "{tmp}"; Flags: deleteafterin
 Source: "VC_redist.x64.exe"; DestDir: "{tmp}"; Components: bot; Flags: deleteafterinstall skipifsourcedoesntexist
 Source: "MicrosoftEdgeWebview2Setup.exe"; DestDir: "{tmp}"; Components: gui; Flags: deleteafterinstall skipifsourcedoesntexist
 
+[Dirs]
+; --- Piper's place in the bot folder (PiperVoices.FolderIn) ---
+; Created empty, so the place is there from the start; the Config Editor's download buttons on
+; CH5 fill it with piper.exe, voices\ and temp\. Deliberately NO extra permissions: the service
+; runs piper.exe as LocalSystem, and a folder every user may write to would let any local user
+; swap that exe and run code as SYSTEM. It inherits {app}'s rights - the same an editor needs to
+; save config.json, which can point the service at an executable as well.
+Name: "{app}\piper"
+
+[UninstallDelete]
+; Piper and its voices are downloaded, not installed, so Inno Setup would leave them behind -
+; several hundred MB in an otherwise empty folder. An upgrade does not run this; only uninstalling.
+Type: filesandordirs; Name: "{app}\piper"
+
 [Icons]
 Name: "{group}\{#MyAppName} Config Editor"; Filename: "{app}\Gui\{#MyGuiExe}"; Components: gui
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"

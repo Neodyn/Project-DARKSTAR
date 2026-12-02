@@ -61,7 +61,7 @@ Schritt für Schritt, samt allem, was schiefgehen kann: **[Handbuch, Kapitel 3](
 
 | | Wofür | Anmerkung |
 |---|---|---|
-| **Windows** | alles | Antworten laufen über `DCS-SR-ExternalAudio.exe` und Windows-TTS-Stimmen. |
+| **Windows** | alles | Antworten laufen über `DCS-SR-ExternalAudio.exe` und Windows-TTS-Stimmen — oder Pipers natürliche neuronale Stimmen, mit einem Klick im Konfigurationseditor geladen. |
 | **SRS-Server** | alles | Samt `ExternalAudio\DCS-SR-ExternalAudio.exe`, worüber der Bot sendet — der Installer findet die Datei selbst. |
 | **[Gemini-API-Key](https://aistudio.google.com/apikey)** | Transkription, freie Antworten | Die kostenlose Stufe reicht für Tests und kleine Gruppen. Entfällt, wenn du lokal transkribierst — siehe die Zeile darunter. |
 | **[Whisper-Modell](https://huggingface.co/ggerganov/whisper.cpp)** *(optional)* | Transkription, lokal | Die Alternative zum Key: `SpeechEngine = "Whisper"`, kein Account, kein Kontingent, nichts verlässt die Maschine. Frei formulierte Antworten entfallen dafür. |

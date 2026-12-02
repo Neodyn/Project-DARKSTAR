@@ -194,6 +194,7 @@ public sealed class ConfigStore
             Corrections = CorrectionBook.LoadOrCreateDefault(CorrectionsPath);
 
             IsLoaded = true;
+            RefreshPiperVoices(notify: false);
             SetStatus($"Loaded from {ConfigFolder}", isError: false);
         }
         catch (Exception ex)
@@ -579,7 +580,119 @@ public sealed class ConfigStore
         finally
         {
             TtsVoicesLoading = false;
+            RebuildAllVoices();
             NotifyStateChanged();
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Piper voices
+    // ---------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Every voice the editor can offer: ExternalAudio's list, then the downloaded Piper voices.
+    /// What the voice chips, the "Pick a voice" lists, the autocomplete and the setup checklist
+    /// use. TtsVoiceList stays ExternalAudio's alone - the pilot voice the bot picks by itself
+    /// (PilotEcho.PickVoice) only ever comes from that list, and the editor's preview of it must
+    /// pick the same way.
+    /// </summary>
+    public IReadOnlyList<TtsVoice> AllVoices { get; private set; } = Array.Empty<TtsVoice>();
+
+    /// <summary>The Piper voices downloaded into the Piper folder, as "piper:..." entries.</summary>
+    public List<TtsVoice> PiperVoiceList { get; private set; } = new();
+
+    /// <summary>Whether piper.exe is in the Piper folder - looked at by <see cref="RefreshPiperVoices"/>.</summary>
+    public bool PiperInstalled { get; private set; }
+
+    /// <summary>Where Piper is and how fast it speaks, from the current settings.</summary>
+    public PiperSetup Piper => PiperSetup.From(Config, ConfigFolder);
+
+    /// <summary>What is being downloaded right now ("Piper" or a voice's model name), or null.</summary>
+    public string? PiperBusy { get; private set; }
+
+    public string? PiperStatus { get; private set; }
+    public bool PiperStatusIsError { get; private set; }
+
+    private CancellationTokenSource? _piperDownload;
+
+    /// <summary>
+    /// Looks at the Piper folder again: after loading, after a download, after the folder setting
+    /// changed. A directory listing, not a process - cheap, but not something to do per render.
+    /// </summary>
+    public void RefreshPiperVoices(bool notify = true)
+    {
+        var folder = Piper.Folder;
+        PiperInstalled = File.Exists(PiperVoices.ExePath(folder));
+        PiperVoiceList = PiperVoices.Installed(folder);
+        RebuildAllVoices();
+        if (notify) NotifyStateChanged();
+    }
+
+    private void RebuildAllVoices() => AllVoices = TtsVoiceList.Concat(PiperVoiceList).ToList();
+
+    /// <summary>Downloads and unpacks piper.exe into the Piper folder.</summary>
+    public Task InstallPiperAsync() => RunPiperDownloadAsync("Piper",
+        (progress, token) => PiperInstaller.InstallPiperAsync(PiperInstaller.Http, Piper.Folder, progress, token),
+        $"Piper {PiperVoices.Release} installed in {Piper.Folder}.");
+
+    /// <summary>Downloads one voice from the catalogue into the voices folder.</summary>
+    public Task InstallPiperVoiceAsync(PiperCatalogVoice voice) => RunPiperDownloadAsync(voice.Model,
+        (progress, token) => PiperInstaller.InstallVoiceAsync(PiperInstaller.Http, Piper.Folder, voice, progress, token),
+        $"{voice.Model} downloaded. Pick it as a voice with the name {voice.VoiceName}.");
+
+    public void CancelPiperDownload() => _piperDownload?.Cancel();
+
+    public void RemovePiperVoice(string model)
+    {
+        var error = PiperInstaller.RemoveVoice(Piper.Folder, model);
+        PiperStatus = error ?? $"{model} deleted.";
+        PiperStatusIsError = error != null;
+        RefreshPiperVoices();
+    }
+
+    /// <summary>
+    /// One download at a time: two voices at once would only share the same line, and a second
+    /// click on Piper while it unpacks would fight over the same files.
+    /// </summary>
+    private async Task RunPiperDownloadAsync(string what, Func<IProgress<string>, CancellationToken, Task<string?>> download,
+        string done)
+    {
+        if (PiperBusy != null) return;
+
+        PiperBusy = what;
+        PiperStatus = $"Starting the download of {what}...";
+        PiperStatusIsError = false;
+        _piperDownload = new CancellationTokenSource();
+        NotifyStateChanged();
+
+        // Progress<T> posts its reports, so the last "63 of 63 MB" can arrive after the download
+        // has finished; without the check it would overwrite the "downloaded" line.
+        var progress = new Progress<string>(line =>
+        {
+            if (PiperBusy != what) return;
+            PiperStatus = line;
+            NotifyStateChanged();
+        });
+
+        try
+        {
+            var error = await download(progress, _piperDownload.Token);
+            PiperStatus = error ?? done;
+            PiperStatusIsError = error != null;
+        }
+        catch (Exception ex)
+        {
+            // PiperInstaller turns the expected failures into messages; anything else must still
+            // not take the editor down from inside a button handler.
+            PiperStatus = $"Download of {what} failed: {ex.Message}";
+            PiperStatusIsError = true;
+        }
+        finally
+        {
+            PiperBusy = null;
+            _piperDownload.Dispose();
+            _piperDownload = null;
+            RefreshPiperVoices();
         }
     }
 

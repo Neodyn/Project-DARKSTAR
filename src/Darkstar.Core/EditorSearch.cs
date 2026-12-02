@@ -143,6 +143,8 @@ public static class EditorSearch
         new("speech", null, SearchKind.Field, "PRE-ROLL (SECONDS)", "Pre-roll (seconds)", null, "PreRollSeconds"),
         new("speech", null, SearchKind.Field, "TEST SENTENCE FOR THE LISTEN BUTTONS", "Test sentence for the Listen buttons", null, ""),
         new("speech", null, SearchKind.Field, "EXTRA ARGUMENTS FOR DCS-SR-ExternalAudio.exe", "Extra arguments for DCS-SR-ExternalAudio.exe", null, "ExternalAudioExtraArgs"),
+        new("speech", null, SearchKind.Card, "Piper voices (natural, made on this PC)", "Piper voices (natural, made on this PC)", null, ""),
+        new("speech", null, SearchKind.Field, "PIPER PACE (1 = THE VOICE'S OWN, SMALLER = FASTER)", "Piper pace (1 = the voice's own, smaller = faster)", "Piper voices (natural, made on this PC)", "PiperLengthScale"),
         new("speech", null, SearchKind.Field, "VOSK MODEL FOLDER", "Vosk model folder", null, "VoskModelPath"),
         new("speech", null, SearchKind.Field, "GLOBAL WAKE WORD", "Global wake word", null, "VoskKeyword"),
         new("speech", null, SearchKind.Field, "ALSO ACCEPT AS THE WAKE WORD (comma separated)", "Also accept as the wake word (comma separated)", null, "VoskKeywordVariants"),
@@ -317,6 +319,8 @@ public static class EditorSearch
             "backup restore zip copy undo sicherung wiederherstellen"),
         new("service", null, SearchKind.Page, "WINDOWS SERVICE", "Run as a Windows service", null,
             "service autostart install start stop dienst"),
+        new("speech", null, SearchKind.Card, "Piper voices (natural, made on this PC)", "Natural Piper voices", null,
+            "piper neural natural voice voices download onnx offline better stimme stimmen natürlich herunterladen"),
         new("speech", null, SearchKind.Field, "TEST SENTENCE FOR THE LISTEN BUTTONS", "Listen to the voices", null,
             "listen preview play hear test voice voices speaker sample anhören probehören vorhören abspielen testen lautsprecher"),
     };

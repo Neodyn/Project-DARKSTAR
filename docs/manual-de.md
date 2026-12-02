@@ -414,7 +414,8 @@ meist auf demselben Rechner.
 | Feld | Vorgabe | Beschreibung |
 |---|---|---|
 | `ExternalAudioExePath` | `C:\Program Files\DCS-SimpleRadio-Standalone\ExternalAudio\DCS-SR-ExternalAudio.exe` | Das SRS-Werkzeug für die Aussendung. Wird vom Installer aus der tatsächlichen SRS-Installation übernommen; **Detect SRS installation** auf CH1 sucht ihn jederzeit erneut. |
-| `VoiceName` | `""` | TTS-Stimme für jedes Radio, das keine eigene setzt, z. B. `"Microsoft David Desktop"`. Leer = was ExternalAudio selbst wählt. **List available voices** auf CH4 oder CH5 drücken, oder `DCS-SR-ExternalAudio.exe --help` aufrufen. Siehe [7 → Verschiedene Stimmen](#verschiedene-stimmen-pro-radio). |
+| `VoiceName` | `""` | TTS-Stimme für jedes Radio, das keine eigene setzt, z. B. `"Microsoft David Desktop"`. Leer = was ExternalAudio selbst wählt. **List available voices** auf CH4 oder CH5 drücken, oder `DCS-SR-ExternalAudio.exe --help` aufrufen. Ein Name, der mit `piper:` beginnt, spricht mit Piper. Siehe [7 → Verschiedene Stimmen](#verschiedene-stimmen-pro-radio). |
+| `PiperLengthScale` | `0.9` | Pipers Tempo: 1 = das eigene der Stimme, kleiner = schneller. Begrenzt auf 0.5–1.5. |
 | `ExternalAudioExtraArgs` | `""` | Zusätzliche Argumente für jede Aussendung, für Optionen, die der Bot nicht selbst setzt. Ob deine SRS-Version einen Parameter fürs Sprechtempo hat und wie er heißt, hängt von der Version ab — in `--help` nachsehen und hier eintragen (z. B. `--speed=-1`). |
 
 #### Zwischenansage bei langsamer Antwort
@@ -643,7 +644,7 @@ Die Kanäle sind danach gruppiert, was man gerade einrichtet, nicht nach ihrer N
 |---|---|
 | **CH1 Connection** | Konfigurationsordner, SRS-Host/-Port, Clientname, EAM-Passwort, der Pfad zu `DCS-SR-ExternalAudio.exe` samt Knopf **Detect SRS installation**, Koalition, Koalitionsbeschränkung. |
 | **CH4 Radios** | Die Radios als Liste, eine Zeile je Radio — Frequenz, Rufzeichen, eigenes Hotword und Stimme und was es beantwortet (Tactical / Airfield / Positions, hell, wenn beantwortet) —, die sich zum Formular aufklappt: Frequenz, Modulation, Rufzeichen, Hotword, akzeptierte Hotword-Schreibweisen, Stimme mit **Pick a voice**, die drei Rollenschalter. **Add radio** steht oben; generierte Tower werden getrennt gelistet. Darunter, als Abschnitte zum Aufklappen, die im Kopf zeigen, ob sie an sind: die Stimmen auf diesem Rechner, Anrufe auf der falschen Frequenz, ein Tower pro Flugplatz, Frequenzen im Spiel ansagen, die Begrüßung beim Aufschalten, die alten Einzelradio-Felder. |
-| **CH5 Speech** | Gemini-Key/-Modell/-Wiederholungen, die globale TTS-Stimme samt **List available voices** und 🔊-*Listen*-Knopf, der Testsatz für alle Listen-Knöpfe, Pre-Roll, Vosk-Modellordner, globales Hotword und seine akzeptierten Schreibweisen, Stille-Frames, die Zwischenansage, das Rate-Limit pro Pilot, die Karte zur Hotword-Genauigkeit samt Aufnahmen-Aufräumgrenzen und die Werte des Platzhalter-Detektors. |
+| **CH5 Speech** | Gemini-Key/-Modell/-Wiederholungen, die globale TTS-Stimme samt **List available voices** und 🔊-*Listen*-Knopf, der Testsatz für alle Listen-Knöpfe, die Karte **Piper voices** (laden, anhören, zuweisen), Pre-Roll, Vosk-Modellordner, globales Hotword und seine akzeptierten Schreibweisen, Stille-Frames, die Zwischenansage, das Rate-Limit pro Pilot, die Karte zur Hotword-Genauigkeit samt Aufnahmen-Aufräumgrenzen und die Werte des Platzhalter-Detektors. |
 | **CH6 Phrases** | Die Trigger-/Antworttabelle plus `RestrictToKnownPhrases`, die Fallback-Antwort und die Radio-Check-Karte. |
 | **CH7 Vocabulary** | Die Hinweiswortliste als Chips, wobei alles, was auch eine Triggerphrase ist, rot markiert wird; darunter deine Korrekturen (`corrections.json`) und die Liste dessen, was der Bot gehört und nicht verstanden hat — daraus wird mit einem Klick eine Korrektur. |
 | **CH9 Discord** | Hauptschalter und Webhook-URL. |
@@ -1001,6 +1002,8 @@ Ein nicht vorhandener Name schlägt **stumm** fehl — die Aussendung passiert e
 
 Gesagt wird ein Picture-Call mit dem Rufzeichen des Radios, bei der Pilotenstimme eine Bogey-Dope-Anfrage. **TEST SENTENCE FOR THE LISTEN BUTTONS** auf CH5 ersetzt das durch einen eigenen Satz (`{callsign}` wird eingesetzt); er liegt in der `editor.json` des Editors, nicht in der `config.json`. Ein leeres Stimmenfeld spielt, was ExternalAudio selbst wählt (weiblich, en-GB, sofern `--gender`/`--culture` in den Zusatzargumenten nichts anderes sagen). Cloud-Stimmen (Azure, Google) lassen sich hier nicht abspielen — nur über SRS —, und der Funkklang gehört nicht zur Vorschau.
 
+Piper-Stimmen (`piper:…`, siehe unten) spielen ebenfalls — von Piper genau so erzeugt wie vom Bot, daher dauert der erste Ton einen Moment.
+
 #### Mehr SAPI5-Stimmen bekommen
 
 Dafür gibt es keinen Download-Link. Windows installiert seit Jahren OneCore-Stimmen, ExternalAudio liest die SAPI5-Liste, und die beiden überschneiden sich kaum — die ehrliche Antwort sind daher drei Wege, der günstigste zuerst. Nach jedem davon **List available voices** drücken und dieser Liste glauben, nicht den Windows-Einstellungen.
@@ -1027,6 +1030,23 @@ Lokal installierte Stimmen klingen nach Sprachcomputer. ExternalAudio kann auch 
 Bei Google entsprechend `--googleCredentials="C:\pfad\credentials.json"` mit einem Namen wie `en-US-Wavenet-D`. Die Zugangsdaten gelten für alle Radios, der Stimmenname bleibt pro Radio — ein Cloud-Konto bringt dir also drei wirklich unterschiedlich klingende Controller.
 
 Diese Namen erscheinen **nie** unter **List available voices** — dieser Knopf fragt *diesen Rechner*, und der kennt sie nicht. Von Hand eintippen.
+
+#### Natürliche Stimmen auf diesem PC: Piper
+
+Piper ist eine neuronale Sprachausgabe, die auf dem PC des Bots läuft: Stimmen, die nach einem Menschen klingen, kein Konto, beim Sprechen geht nichts ins Netz. Optional — SAPI bleibt Standard, und Piper wird erst gestartet, wenn ein Stimmenfeld eine Piper-Stimme nennt.
+
+1. CH5 Speech → Karte **Piper voices** → **Download Piper** (etwa 21 MB, GitHub-Release 2023.11.14-2 von Piper).
+2. In der Liste darunter eine Stimme mit **Download** laden (je etwa 63 MB), dann mit 🔊 anhören.
+3. **Use as TTS voice** macht sie zur globalen Stimme; **Pick a voice** auf CH4 bietet sie für ein einzelnes Radio an, und die PILOT VOICE auf CH8 nimmt auch eine. Ihr Name beginnt mit `piper:`, z. B. `piper:en_US-joe-medium`.
+4. Speichern und den Bot neu starten. Das Startup-Log sagt `[Piper] piper:en_US-joe-medium ready` — oder was fehlt.
+
+**Wie es auf Funk kommt:** Piper schreibt die Antwort als WAV, Darkstar macht daraus eine Ogg-Datei, und `DCS-SR-ExternalAudio.exe --file` sendet sie — SRS sieht also dasselbe offizielle Werkzeug wie immer. Das kostet etwa eine halbe Sekunde pro Antwort. Fehlt Piper oder die Stimme, geht die Antwort trotzdem raus — in der Standardstimme von ExternalAudio, mit einer `[Piper]`-Zeile, die den Grund nennt.
+
+**Lizenzen** hat jede Stimme ihre eigene; sie steht daneben, aus der Modellkarte auf Hugging Face. Mehrere — ryan, hfc_male, hfc_female, lessac — sind nur für nicht-kommerzielle Nutzung. Piper selbst steht unter MIT.
+
+**Warum diese Versionen:** Das letzte Piper mit Windows-Programm ist 2023.11.14-2. Die Stimmen auf Hugging Face wurden seitdem für Piper 1.5 neu trainiert, das es nur als Python-Paket gibt; der Editor lädt sie daher im Stand `v1.0.0` — dem Satz, der für dieses Piper gemacht ist. Eine von Hand ergänzte Stimme muss ebenfalls aus diesem Stand kommen: `.onnx` und `.onnx.json` nebeneinander in `piper\voices`.
+
+**Tempo:** **PIPER PACE** (`PiperLengthScale`, Standard 0.9) — 1 ist das eigene Tempo der Stimme, kleiner ist schneller. **Wo es liegt:** immer in `piper\` im Ordner des Bots, neben `logs\` und `recordings\` — das Programm, `voices\` und `temp\` für die Dateien des Augenblicks. Keine Einstellung: So liegt auf dem Server alles vom Bot an einem Ort, und der Dienst erreicht es. Der Installer legt den Ordner an und entfernt ihn bei der Deinstallation.
 
 #### Eine Art Stimme statt eines Namens verlangen
 
@@ -1527,6 +1547,7 @@ Jede Zeile trägt das Kennzeichen des Teils, aus dem sie stammt. Eine Startzeile
 | `[Chat]` | Anfragen aus dem Chat: Ordner und Rufzeichen beim Start, jede Anfrage mit Call und der Frequenz, auf der geantwortet wurde, und verworfene Anfragen, weil zu alt oder keine Anfrage | Eine Anfrage, die hier nie auftaucht, hat den Bot nie erreicht — prüfen, ob der Hook installiert ist und `ChatBridgeFolder` der Ordner ist, in den er schreibt. |
 | `[Correct]` | Ein Transkript wurde vor der Verwendung korrigiert, mit jeder Änderung und ihrem Grund (Schreibweise, `corrections.json`, Rufzeichen); beim Start jede Korrektur, die Wörter zu einer Anfrage macht | Zusammen mit `[STT]` steht hier, was gehört und was verwendet wurde. |
 | `[Confirm]` | Der Bot hat bei einer unsicheren Anfrage nachgefragt, und was der Pilot geantwortet hat: bestätigt, verworfen oder stattdessen eine neue Anfrage | Eine unbeantwortete Rückfrage läuft nach 30 Sekunden einfach ab; ausgeführt wird nichts. |
+| `[Piper]` | Beim Start jede Piper-Stimme, die die Konfiguration nutzt, und ob sie bereit ist; bei einer Aussendung, wenn Piper scheiterte und stattdessen die Standardstimme sprach | Klingt ein Radio plötzlich wieder nach Windows, steht hier der Grund. |
 | `[Speech]` | Welche Engine transkribiert, bei Whisper zusätzlich die Modellprüfung samt Hinweisen | Eine Zeile beim Start. Hier nachsehen, wenn der Bot hört, aber nichts beantwortet. |
 | `[Privacy]` | Eine Zeile bei jedem Start, die nennt, was mit den aktuellen Einstellungen ins Internet geht, plus eine Zeile je Posten | Keine Posten heißt, dass nichts hinausgeht. Hier nachsehen, bevor du deiner Staffel sagst, der Server laufe offline. |
 | `[Airfield]` | Bahn in Benutzung und ATIS: Zustand beim Start, jede Anfrage, und gRPC-Fehler darunter | |
@@ -1572,6 +1593,7 @@ Ein Reconnect löst **keine** Welle von Begrüßungen aus: der Bot weiß weiterh
 | **Antwort wird erzeugt, aber nie gehört** | `ExternalAudioExePath` falsch oder TTS-Stimme nicht installiert. Auf CH1 **Detect SRS installation** drücken, dann eine Aussendung manuell testen (siehe [Kapitel 4](#4-erster-start)). Das Log nennt den gefundenen Pfad, wenn der eingetragene nicht existiert. |
 | **Bot antwortet auf seine eigenen Antworten** | Sollte unmöglich sein — das Radio ist währenddessen selbst stummgeschaltet. Falls doch, bitte mit Log melden. |
 | **Zahlen werden heruntergerattert / sind schwer verständlich** | `DcsIntelSlowSpeech` einschalten (GUI: CH8 → **Replies** → *Slow, clearly spoken numbers*). Ist die Stimme insgesamt zu schnell, eine andere `VoiceName` probieren oder — falls deine SRS-Version das kann — einen Tempo-Parameter über `ExternalAudioExtraArgs` setzen. |
+| **Eine Piper-Stimme spricht stattdessen mit der Windows-Stimme** | Die `[Piper]`-Zeile nennt den Grund: Piper oder die Stimme nicht geladen, oder Piper ist gescheitert. Auf CH5 → Piper voices laden, in dem Editor, der mit dem Ordner des Bots arbeitet — Piper wird nur in dessen Unterordner `piper\` gesucht. |
 | **Ein Radio ist nach dem Setzen einer Stimme verstummt** | Den Stimmennamen hat dieser Rechner nicht. **List available voices** auf CH4 drücken und einen Namen aus dieser Liste verwenden — die „natürlichen“ Windows-Stimmen sind meist nicht dabei. Das Startup-Log nennt die Stimme jedes Radios, `[ExternalAudio:ERR]`-Zeilen zeigen die Beschwerde des Tools. |
 | **„Where is X" wird mit „say again, which aircraft?" beantwortet** | Der Name muss hinter der Triggerphrase stehen: *„where is Springfield 2-1"*, nicht *„Springfield 2-1, where is he"*. Siehe [7 → Wo ist jemand](#wo-ist-jemand). |
 | **„Where is X" ergibt „unable to identify your coalition"** | Der Anrufer steht in der SRS-Clientliste nicht auf Rot oder Blau — typischerweise ein Zuschauerslot. Diese Anfrage lehnt ab statt eine Seite zu raten. |

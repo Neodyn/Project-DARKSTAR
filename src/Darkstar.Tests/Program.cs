@@ -123,6 +123,10 @@ Console.WriteLine("======== Listening to a voice in the editor ========");
 VoicePreviewTests.Run();
 
 Console.WriteLine();
+Console.WriteLine("======== Piper voices ========");
+PiperTests.Run();
+
+Console.WriteLine();
 Console.WriteLine("======== Backup and restore ========");
 BackupTests.Run();
 

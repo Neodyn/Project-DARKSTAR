@@ -27,7 +27,7 @@ See the [README](../README.md#project-structure) for the folder layout. The proj
   - Every path setting sits in a `path-row` with a Browse button wired to the right picker, folder or file.
   - Nothing bound in a panel may be a local field holding a setting: Save would never see it.
 
-  The Listen buttons go through `IVoicePlayer` the same way: `SapiVoicePlayer` holds the System.Speech code, one instance for the whole editor, and `Pages/VoiceListen.razor` is the button every panel uses. What it says and what a failure means is `VoicePreview` in Core.
+  The Listen buttons go through `IVoicePlayer` the same way: `WindowsVoicePlayer` holds the System.Speech code (and plays `piper:` voices through `PiperRunner`), one instance for the whole editor, and `Pages/VoiceListen.razor` is the button every panel uses. What it says and what a failure means is `VoicePreview` in Core.
 
   The pickers go through `IPathPicker`, implemented by `WindowsPathPicker` over WPF's `OpenFolderDialog`/`OpenFileDialog`. An interface rather than a direct call, because the offline harness compiles the panels against plain `net8.0` with no WPF — a panel that opened a dialog itself could not be checked there at all.
 - **`Darkstar.Wheel`** (`src/Darkstar.Wheel/`, builds `Darkstar.Wheel.exe`) — the radio wheel for the **player's** PC: a tray program that draws the bot's calls as a wheel over DCS and turns a pick into a chat line for the client hook `dcs/Scripts/Hooks/Darkstar-Wheel.lua`. Windows Forms, because a click-through layered window is what it is. Its logic lives in `RadioWheel` in `Darkstar.Core`; the window, the keyboard hook and the joystick poll here cannot be tested without a desktop and are kept thin for that reason.
@@ -82,7 +82,11 @@ The bot (`src/Darkstar.Bot/`):
 | `BackupUtils.cs` | The pre-write backup every config writer must call. |
 | `SrsPaths.cs` | Finding `DCS-SR-ExternalAudio.exe`. Mirrored in Pascal by the installer; `srstest` asserts the two stay in sync. |
 | `TtsVoices.cs` | Reading the available TTS voices out of ExternalAudio's `--help`. |
-| `VoicePreview.cs` | The editor's Listen buttons, the testable half: the sample sentence and the operator's own (`{callsign}`), what an empty voice stands for (ExternalAudio's `--gender`/`--culture` fallback), and the line shown when a voice is missing or a cloud voice. The player is `SapiVoicePlayer` in the editor. |
+| `PiperVoices.cs` | Piper voices: what a `piper:` name means, the download catalogue with licences and its pinned Hugging Face revision (`v1.0.0`, the set the last Windows Piper understands — see the class comment), where the files live — always `piper\` in the bot's folder, with `voices\` and `temp\` inside, never a setting — and the startup check (`UsedBy`, `Problem`). `PiperSetup` carries folder and pace. |
+| `PiperAudio.cs` | Piper's WAV read chunk by chunk, and encoded as Ogg Vorbis (OggVorbisEncoder, pure .NET) with a short silent tail, because ExternalAudio's `--file` takes only MP3 or Ogg. |
+| `PiperRunner.cs` | One `piper.exe` run: text on stdin, WAV out, then the Ogg file, both in Piper's `temp\` (`CleanTemp` removes leftovers at startup). Shared by the bot's sender and the editor's Listen buttons, so both make the voice the same way. |
+| `PiperInstaller.cs` | The editor's download buttons: Piper's release zip and the catalogue voices, via `.part` files; unpacking refuses entries that would land outside the Piper folder. The bot never calls it. |
+| `VoicePreview.cs` | The editor's Listen buttons, the testable half: the sample sentence and the operator's own (`{callsign}`), what an empty voice stands for (ExternalAudio's `--gender`/`--culture` fallback), and the line shown when a voice is missing or a cloud voice. The player is `WindowsVoicePlayer` in the editor. |
 | `VoskModelCheck.cs` | Validating a Vosk model folder *before* the native call, which is uncatchable if it fails. |
 | `AudioFrontEnd.cs` | The anti-alias filter, decimation and optional auto-gain feeding the detector. |
 | `HotwordVariants.cs` | Accepting several spellings of a wake word, and proposing them from recordings. |
@@ -154,6 +158,7 @@ One command, a readable transcript, exit code 0 when every assertion held. No SR
 | `PilotNameTests.cs` | Matching an SRS name to a DCS pilot, rule by rule, including the cases it must refuse. |
 | `AirfieldTests.cs` | Runway selection, ATIS units, the radio roles and the handoff. |
 | `TranscriptCorrectionTests.cs` | The spelling table held to spelling only, the operator's corrections and their limits, near-miss callsigns (and that request words never become names), flight numbers said as one number, both files on disk, the list of misses, and where it is all wired in. |
+| `PiperTests.cs` | Piper names and the catalogue (pinned revision, licences), the folder rules and what counts as a downloaded voice, the command line, WAV reading and the Ogg stream (closed, no sample short), zip entries kept inside their folder, and the fallback to a spoken reply. |
 | `VoicePreviewTests.cs` | The Listen buttons: the sample sentences, `{callsign}` and the length limit, the stand-in for an empty voice, the failure lines, and that the editor plays through one registered player that never throws. |
 | `SpeechUnderstandingTests.cs` | The hint list (order, tags off, no request phrase from the mission, the cap), Whisper's prompt, Gemini's instruction and schema, reading its answer, every case of asking back, the yes/no words against the request phrases, the read-back, and that the bot asks before anything reaches the mission data. |
 | `BackupTests.cs` | Backup and restore round trips, the copy without keys, and every way a restore must refuse with nothing changed: not a ZIP, no `config.json`, a file the bot could not read, a newer format, a duplicate, an oversized entry, paths outside the folder. |

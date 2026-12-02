@@ -1055,9 +1055,16 @@ public sealed class AppConfig
     /// <summary>
     /// Name of the TTS voice used for the reply output (Windows TTS voice name, e.g. "Microsoft David Desktop").
     /// Leave empty for the server's default voice. List available voices with
-    /// "DCS-SR-ExternalAudio.exe --help".
+    /// "DCS-SR-ExternalAudio.exe --help". A name starting with "piper:" (e.g. "piper:en_US-joe-medium")
+    /// speaks with Piper instead, from the "piper" folder beside this file - see PiperVoices.
     /// </summary>
     public string VoiceName { get; set; } = "";
+
+    /// <summary>
+    /// Piper's speaking pace (its length scale): 1 = the voice's own pace, smaller = faster. A
+    /// little brisker than a book reading, as on the radio. Clamped to 0.5-1.5.
+    /// </summary>
+    public double PiperLengthScale { get; set; } = 0.9;
 
     /// <summary>
     /// How many seconds of audio are always kept before a hotword detection and prepended to

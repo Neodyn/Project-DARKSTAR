@@ -228,6 +228,10 @@ publish command, and the installer is about to ship them.
 
 That output is also the honest way to answer "how big is it and why": run `.\build-installer.ps1 -SkipVoskModel -SkipDependencyDownload` and read the two lines. Nothing here is estimated.
 
+### Piper, and why it is not in the installer either
+
+Piper (`piper.exe`, about 21 MB) and its voices (about 63 MB each) are downloaded by the config editor's buttons on CH5, into `piper\` in the bot's folder — always there, so the bot's parts stay in one place. The installer only creates that folder (`[Dirs]`, with `{app}`'s own permissions: `piper.exe` runs as the service, so a folder every user could write to would hand out SYSTEM) and deletes it on uninstall (`[UninstallDelete]`). Not bundled: the installer would grow by hundreds of megabytes for an optional feature, and several voices are licensed for non-commercial use only — a decision for the person installing, not for the installer. The only part that ships is the Ogg encoder the bot needs to send Piper's audio (`OggVorbisEncoder`, a NuGet package, pure .NET, MIT).
+
 ## The radio wheel's setup
 
 `installer\Wheel.iss` makes `DARKSTAR-Wheel-Setup-<version>.exe`, for the **pilots'** PCs. It has
@@ -254,6 +258,8 @@ None of the three dependency installers download anything at install time - they
 into `Setup.exe` at compile time and simply run locally. The target machine only needs internet
 access if you'd rather have Windows/Windows Update handle these separately; the installer itself
 works fully offline once built.
+
+The one optional exception comes later and only on a click: the config editor's Piper buttons on CH5 download from `github.com` (Piper) and `huggingface.co` (the voices). The bot itself never downloads anything.
 
 ## Known uncertainty
 

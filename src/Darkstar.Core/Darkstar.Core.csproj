@@ -61,6 +61,11 @@
     <PackageReference Include="RurouniJones.Dcs.Grpc" Version="0.7.1" />
     <PackageReference Include="Grpc.Net.Client" Version="2.66.0" />
     <PackageReference Include="Google.Protobuf" Version="3.28.2" />
+
+    <!-- Piper voices (PiperAudio.cs): DCS-SR-ExternalAudio.exe sends only MP3 or Ogg files, Piper
+         writes WAV. A pure .NET Ogg Vorbis encoder, MIT, so neither ffmpeg nor a native DLL has to
+         be on the server. -->
+    <PackageReference Include="OggVorbisEncoder" Version="1.2.2" />
   </ItemGroup>
 
 </Project>

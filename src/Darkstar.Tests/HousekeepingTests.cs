@@ -2053,6 +2053,7 @@ internal static class HousekeepingTests
             ("Backup/",      "timestamped copies of all of the above"),
             ("grpc-dumps/",  "mission data: unit names, player names, positions"),
             ("models/",      "the speech model - hundreds of MB, and not ours to redistribute"),
+            ("piper/",       "Piper and its voices from the editor's download buttons - large, each voice under its own licence"),
             ("phrases.json", "per-installation edits"),
             ("vocabulary.json", "per-installation edits"),
             ("corrections.json", "per-installation edits"),

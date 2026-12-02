@@ -56,7 +56,7 @@
          version ourselves and risking a mismatch. -->
     <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Wpf" Version="8.0.100" />
 
-    <!-- The Listen buttons (SapiVoicePlayer): the same SAPI5 engine DCS-SR-ExternalAudio.exe speaks
+    <!-- The Listen buttons (WindowsVoicePlayer): the same SAPI5 engine DCS-SR-ExternalAudio.exe speaks
          with, so a voice that plays in the editor is a voice that works on the radio. Windows only,
          which the editor is anyway. -->
     <PackageReference Include="System.Speech" Version="8.0.0" />

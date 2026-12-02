@@ -727,6 +727,19 @@ public sealed class BotService : BackgroundService
         else
             Logger.Log("Rate limit disabled (RateLimitMaxRequests is 0) - one pilot can use the whole Gemini quota.");
 
+        // Piper, for voices named "piper:...". Checked once, here, for every such voice the radios,
+        // the global setting and the pilot read-back use: a missing download is a line at startup,
+        // not a surprise on the first call - which would still be answered, in the default voice.
+        var piper = PiperSetup.From(config, AppContext.BaseDirectory);
+        PiperRunner.CleanTemp(piper, DateTime.UtcNow);
+        foreach (var piperVoice in PiperVoices.UsedBy(config))
+        {
+            var problem = piper.Problem(piperVoice);
+            Logger.Log(problem == null
+                ? $"[Piper] {piperVoice} ready ({piper.Folder}, pace {PiperVoices.LengthScaleArgument(config.PiperLengthScale)})."
+                : $"[Piper] WARNING: {problem} Until then that voice is replaced by ExternalAudio's default.");
+        }
+
         var audioSender = new ExternalAudioSender(
             config.ExternalAudioExePath,
             config.SrsHost,
@@ -734,7 +747,8 @@ public sealed class BotService : BackgroundService
             coalition: config.Coalition,
             name: config.ClientName,
             voiceName: config.VoiceName,
-            extraArgs: config.ExternalAudioExtraArgs);
+            extraArgs: config.ExternalAudioExtraArgs,
+            piper: piper);
 
         _srs = new SrsConnection(
             config.SrsHost,

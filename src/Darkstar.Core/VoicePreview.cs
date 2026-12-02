@@ -22,7 +22,8 @@ public sealed record VoicePlayResult(bool Played, bool VoiceMissing = false, str
 /// do is play a cloud voice (Azure, Google): those exist only at the provider, and ExternalAudio
 /// reaches them with credentials the editor does not use. Everything here is pure, so the choice of
 /// sentence, the stand-in for "no voice set" and the wording of a failure are tested without Windows;
-/// the player itself is <c>SapiVoicePlayer</c> in the editor.
+/// the player itself is <c>WindowsVoicePlayer</c> in the editor. Piper voices ("piper:...") are
+/// made with <see cref="PiperRunner"/>, exactly as the bot makes them, and played from the WAV.
 /// </summary>
 public static class VoicePreview
 {
