@@ -510,6 +510,23 @@ public sealed class ConfigStore
     // ---------------------------------------------------------------------------------------
 
     /// <summary>
+    /// What the Listen buttons say instead of their built-in sentence, remembered in editor.json.
+    /// Empty = the built-in one. "{callsign}" becomes the radio's callsign (VoicePreview.TextFor).
+    /// </summary>
+    public string VoiceTestText
+    {
+        get => _settings.VoiceTestText ?? "";
+        set
+        {
+            var text = (value ?? "").Trim();
+            if (text == VoiceTestText) return;
+
+            Remember(s => s.VoiceTestText = text.Length == 0 ? null : text);
+            NotifyStateChanged();
+        }
+    }
+
+    /// <summary>
     /// The TTS voices this machine reported, shared between the Radios and Speech panels: asking
     /// costs a process start, and both panels want the same answer. Empty until loaded.
     /// </summary>

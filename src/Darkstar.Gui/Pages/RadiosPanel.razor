@@ -96,18 +96,23 @@
         </div>
 
         @* Informational here on purpose: a click would have no radio to write to. Assigning
-           happens per radio, where the question "which one?" already has an answer. *@
+           happens per radio, where the question "which one?" already has an answer. The speaker
+           beside each one plays it, so choosing does not mean flying a mission first. *@
         @if (Store.TtsVoiceList.Count > 0)
         {
             <div class="voice-chips" style="margin-top:0">
                 @foreach (var voice in Store.TtsVoiceList)
                 {
-                    <span style="font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:3px 7px">
-                        @voice.Describe()
+                    <span class="voice-pair">
+                        <span class="voice-name">@voice.Describe()</span>
+                        <VoiceListen Voice="@voice.Name" />
                     </span>
                 }
             </div>
-            <div class="hint" style="margin-top:8px">To assign one, open the radio and use <strong>Pick a voice</strong>.</div>
+            <div class="hint" style="margin-top:8px">
+                The speaker plays a voice on this PC, in the engine the radio uses. To assign one, open
+                the radio and use <strong>Pick a voice</strong>; the test sentence is set on CH5.
+            </div>
         }
 
         <details class="more">
@@ -498,8 +503,9 @@
                     @* The field is already a combo box, but an <input list> looks exactly like a plain text
                        box, so somebody who has never used one types the name from memory and gets it subtly
                        wrong. "Pick a voice" shows the same list for THIS radio. *@
-                    <div class="path-row">
+                    <div class="voice-row">
                         <input type="text" @bind="radio.Voice" list="tts-voices" placeholder="@GlobalVoicePlaceholder" />
+                        <VoiceListen Voice="@VoiceOf(radio)" Callsign="@CallsignOf(radio)" Text="Listen" />
                         @if (Store.TtsVoiceList.Count > 0)
                         {
                             <button class="browse" @onclick="() => ToggleVoicePicker(radio)">
@@ -515,11 +521,14 @@
                             @foreach (var voice in Store.TtsVoiceList)
                             {
                                 var name = voice.Name;
-                                <button type="button"
-                                        class="@(string.Equals(name, current, StringComparison.OrdinalIgnoreCase) ? "voice-chip is-current" : "voice-chip")"
-                                        @onclick="() => PickVoiceFor(radio, name)">
-                                    @voice.Describe()
-                                </button>
+                                <span class="voice-pair">
+                                    <button type="button"
+                                            class="@(string.Equals(name, current, StringComparison.OrdinalIgnoreCase) ? "voice-chip is-current" : "voice-chip")"
+                                            @onclick="() => PickVoiceFor(radio, name)">
+                                        @voice.Describe()
+                                    </button>
+                                    <VoiceListen Voice="@name" Callsign="@CallsignOf(radio)" />
+                                </span>
                             }
                             @* Getting back to the global default has to be possible, or an accidental
                                pick can only be undone by clearing the field by hand. *@
@@ -631,6 +640,14 @@
     /// What an empty voice field falls back to, spelled out rather than left blank - "empty =
     /// global default" is only useful if you can see what the global default currently is.
     /// </summary>
+    /// <summary>The voice this radio speaks in: its own, else the global one, else ExternalAudio's choice.</summary>
+    private string VoiceOf(RadioConfig radio) =>
+        string.IsNullOrWhiteSpace(radio.Voice) ? Store.Config.VoiceName : radio.Voice;
+
+    /// <summary>The callsign this radio answers with, for the Listen button's sentence.</summary>
+    private string CallsignOf(RadioConfig radio) =>
+        string.IsNullOrWhiteSpace(radio.Callsign) ? Store.Config.BotCallsign : radio.Callsign;
+
     private string GlobalVoicePlaceholder =>
         string.IsNullOrWhiteSpace(Store.Config.VoiceName)
             ? "(whatever ExternalAudio picks)"

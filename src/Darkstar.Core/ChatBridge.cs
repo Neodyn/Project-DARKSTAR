@@ -126,6 +126,53 @@ public static class ChatBridge
         }
     }
 
+    /// <summary>wheel.txt: what the radio wheels of the players should grey out. See <see cref="WheelState"/>.</summary>
+    public const string WheelStateFileName = "wheel.txt";
+
+    /// <summary>The first line of wheel.txt, so the hook knows it is reading this format.</summary>
+    public const string WheelStateHeader = "darkstar-wheel 1";
+
+    /// <summary>
+    /// What goes into wheel.txt: whether any radio answers tactical and airfield requests, and one
+    /// line per player with a threat circle running, by the name the chat bridge filed them under.
+    /// The server hook turns it into one chat line per player who uses the wheel, sent to that
+    /// player only and only when it changes - the bot itself never talks to a wheel.
+    /// </summary>
+    public static string WheelStateContent(bool tactical, bool airfield, IEnumerable<string>? playersWithCircle)
+    {
+        var text = new StringBuilder();
+        text.Append(WheelStateHeader).Append('\n');
+        text.Append("tactical=").Append(tactical ? '1' : '0').Append('\n');
+        text.Append("airfield=").Append(airfield ? '1' : '0').Append('\n');
+
+        foreach (var player in (playersWithCircle ?? Array.Empty<string>())
+                     .Select(p => p.Replace('\r', ' ').Replace('\n', ' ').Trim())
+                     .Where(p => p.Length > 0)
+                     .Distinct(StringComparer.Ordinal)
+                     .OrderBy(p => p, StringComparer.Ordinal))
+            text.Append("circle=").Append(player).Append('\n');
+
+        return text.ToString();
+    }
+
+    /// <summary>Writes wheel.txt aside and moves it over the old one, like the heartbeat. Null on success.</summary>
+    public static string? WriteWheelState(string folder, string content)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var path = Path.Combine(folder, WheelStateFileName);
+            var temp = path + ".tmp";
+            File.WriteAllText(temp, content, new UTF8Encoding(false));
+            File.Move(temp, path, overwrite: true);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
+
     /// <summary>
     /// The folder the hook really writes to, from whatever the operator picked.
     ///

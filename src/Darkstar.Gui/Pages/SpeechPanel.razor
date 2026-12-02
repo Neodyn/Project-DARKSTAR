@@ -192,6 +192,7 @@
                 <BtnIcon Name="refresh" Busy="@Store.TtsVoicesLoading" />
                 <span>@(Store.TtsVoicesLoading ? "Asking..." : "List available voices")</span>
             </button>
+            <VoiceListen Voice="@Store.Config.VoiceName" Text="Listen" />
             @if (Store.TtsVoiceStatus != null)
             {
                 <span style="color:@(Store.TtsVoiceStatusIsError ? "var(--accent)" : "var(--ok)")">@Store.TtsVoiceStatus</span>
@@ -206,18 +207,24 @@
                 @foreach (var voice in Store.TtsVoiceList)
                 {
                     var name = voice.Name;
-                    <button type="button"
-                            class="@(string.Equals(name, Store.Config.VoiceName, StringComparison.OrdinalIgnoreCase) ? "voice-chip is-current" : "voice-chip")"
-                            @onclick="() => Store.Config.VoiceName = name">
-                        @voice.Describe()
-                    </button>
+                    <span class="voice-pair">
+                        <button type="button"
+                                class="@(string.Equals(name, Store.Config.VoiceName, StringComparison.OrdinalIgnoreCase) ? "voice-chip is-current" : "voice-chip")"
+                                @onclick="() => Store.Config.VoiceName = name">
+                            @voice.Describe()
+                        </button>
+                        <VoiceListen Voice="@name" />
+                    </span>
                 }
                 @* Back to letting ExternalAudio choose, which is what an empty field means. *@
-                <button type="button"
-                        class="@(string.IsNullOrWhiteSpace(Store.Config.VoiceName) ? "voice-chip is-current" : "voice-chip")"
-                        @onclick="() => Store.Config.VoiceName = string.Empty">
-                    let ExternalAudio pick
-                </button>
+                <span class="voice-pair">
+                    <button type="button"
+                            class="@(string.IsNullOrWhiteSpace(Store.Config.VoiceName) ? "voice-chip is-current" : "voice-chip")"
+                            @onclick="() => Store.Config.VoiceName = string.Empty">
+                        let ExternalAudio pick
+                    </button>
+                    <VoiceListen Voice="" />
+                </span>
             </div>
         }
 
@@ -229,6 +236,19 @@
     <div class="field">
         <label>PRE-ROLL (SECONDS)</label>
         <input type="number" step="0.5" min="0" @bind="Store.Config.PreRollSeconds" />
+    </div>
+</div>
+
+<div class="field">
+    <label>TEST SENTENCE FOR THE LISTEN BUTTONS</label>
+    <input type="text" @bind="Store.VoiceTestText" maxlength="@VoicePreview.MaxTextLength"
+           placeholder="@VoicePreview.ControllerSample(VoicePreview.CallsignPlaceholder)" />
+    <div class="hint">
+        What the speaker buttons here, on CH4 and on CH8 say. Empty is a picture call. <code>{callsign}</code>
+        becomes the radio's callsign. They play on <strong>this PC's speakers</strong>, through the same
+        Windows voices ExternalAudio uses, so a voice that plays here works on the radio. Kept in
+        <code>editor.json</code>, not in <code>config.json</code>. Cloud voices (Azure, Google) can only be
+        heard over SRS.
     </div>
 </div>
 

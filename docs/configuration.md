@@ -529,7 +529,7 @@ Created empty at the first start. Unlike the automatic steps, a correction may t
 
 ## `wheel.json` (the radio wheel, on the pilot's PC)
 
-Not read by the bot. The radio wheel keeps its own settings in `%LOCALAPPDATA%\Darkstar\wheel.json` on the PC of the pilot using it; it is created at the first start and written whenever a key or button is learnt from the tray menu. Uninstalling the wheel keeps it. Field names are case-insensitive, because the file is meant to be edited by hand; anything unusable is repaired to its default rather than refused, since a pilot in a cockpit cannot fix a JSON file.
+Not read by the bot. The radio wheel keeps its own settings in `%LOCALAPPDATA%\Darkstar\wheel.json` on the PC of the pilot using it; it is created at the first start and written whenever a key or button is learnt from the tray menu, the size is changed with `+`/`-`, or a call is sent (for the repeat). Uninstalling the wheel keeps it. Field names are case-insensitive, because the file is meant to be edited by hand; anything unusable is repaired to its default rather than refused, since a pilot in a cockpit cannot fix a JSON file.
 
 | Field | Default | Description |
 |---|---|---|
@@ -540,10 +540,22 @@ Not read by the bot. The radio wheel keeps its own settings in `%LOCALAPPDATA%\D
 | `JoystickId` | `-1` | Which joystick the button and hat belong to (0–15). `-1` = none. Set by *Learn…*. |
 | `JoystickButton` | `0` | The button that opens the wheel and confirms a slice, counted from 1 (up to 32). `0` = none. |
 | `UseHat` | `true` | Whether that joystick's first hat picks a slice while the wheel is open. |
-| `Size` | `0.5` | The wheel's diameter as a share of the DCS window's height, 0.25–0.95. |
+| `Size` | `0.5` | The wheel's diameter as a share of the DCS window's height, 0.25–0.95. `+` and `-` in the open wheel change it in steps of 0.05 and save it. |
 | `ThreatCircleRadii` | `[20, 30, 40, 60, 80]` | The radii the threat circle's sub-wheel offers, in NM. At most six, each 1–150, sorted and without duplicates; an empty list gives the defaults. |
+| `LastLabel` | `""` | The last call sent, as the hub shows it next to *ENTER* (`Threat circle 40 NM`). |
+| `LastChatText` | `""` | What that call typed after the callsign. Empty = nothing to repeat; `Enter` with nothing highlighted and `0` send it again. Kept to one line. |
+| `LastSpoken` | `""` | What the pilot voice says for it. |
+| `LastGroup` | `Tactical` | `Tactical`, `Airfield` or `Radio` — its colour, and which server state greys it out. Anything else is reset to `Tactical`. |
 
 What the wheel types is `<Marker> <Callsign>: <request>`, e.g. `» Overlord: Threat circle 40` — the server side of that is [Requests typed into the chat](#requests-typed-into-the-chat). Setup and controls: [manual, chapter 8.8](manual-en.md#88-the-radio-wheel-for-the-pilots-pc).
+
+### What greys a slice out: `wheel.txt` and `State.txt`
+
+Neither is a setting; both are rewritten all the time and safe to delete.
+
+- **`wheel.txt`**, in `ChatBridgeFolder` on the server, written by the bot whenever it changes: a first line `darkstar-wheel 1`, then `tactical=1` or `0` (any radio answers tactical calls), `airfield=1` or `0` (any radio answers airfield calls and the airfield data is loaded — the same rule as the F10 menu), and one `circle=<pilot name>` per running threat circle. A missing line counts as answered.
+- The server hook reads it once a second, but only while somebody has used a wheel, and sends each wheel user their own line — `» Overlord wheel: tactical on, airfield off, threat circle on`, or `wheel: offline` when `callsigns.txt` is stale — again only when it changed.
+- **`%TEMP%\Darkstar-Wheel\State.txt`** on the pilot's PC is that line, written by the client hook from chat lines that come **from the server** only, deleted at every mission load, mission end and disconnect. The wheel reads it at every opening and ignores it after six hours.
 
 ## Backups
 

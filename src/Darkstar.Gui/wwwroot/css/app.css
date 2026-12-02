@@ -345,6 +345,35 @@ details.more > .hint { margin-top: 4px; }
 .voice-chip.is-current { color: var(--teal); border-color: var(--teal); }
 .voice-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
+/* Listen buttons (VoiceListen.razor): a speaker beside a voice, Stop while it talks, and a note when
+   the voice is not on this PC. In a field row the button sits beside the input like Browse does,
+   and the note gets a line of its own instead of squeezing the input. .voice-row is a
+   .path-row without the Browse rule EditorPanelTests holds path rows to - a voice is not a path. */
+.voice-listen { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.voice-pair { display: inline-flex; align-items: center; gap: 3px; }
+.voice-pair .icon-btn { height: 22px; min-width: 22px; padding: 0 5px; }
+.voice-name { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 3px 7px; }
+.listen-note { font-size: 11.5px; color: var(--accent); }
+.voice-row { display: flex; gap: 8px; align-items: stretch; }
+.voice-row input[type=text] { flex: 1; min-width: 0; }
+.voice-row .browse {
+    flex-shrink: 0;
+    background: var(--btn-bg);
+    border: 1px solid var(--btn-line);
+    border-radius: 5px;
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+    padding: 0 14px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.voice-row .browse:hover { background: var(--btn-bg-hover); border-color: var(--teal); }
+.voice-row .voice-listen { display: contents; }
+.voice-row:has(.listen-note) { flex-wrap: wrap; }
+.voice-row .listen-note { flex-basis: 100%; }
+
 /* The "where do I get more voices" block. Collapsed by default - it is a detour somebody takes
    once, and open by default it would push the fields off the page. */
 details.voice-sources { border: 1px solid var(--line); border-radius: 6px; padding: 10px 14px; margin: 4px 0 12px; }

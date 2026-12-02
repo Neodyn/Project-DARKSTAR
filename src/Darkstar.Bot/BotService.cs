@@ -1613,8 +1613,8 @@ public sealed class BotService : BackgroundService
             // player list and nothing per group.
             CallContext ContextFor(string groupName, bool nearAirfield) => new()
             {
-                TacticalAvailable = sessions.Values.Any(s => s.AnswersTactical),
-                AirfieldAvailable = airfields != null && sessions.Values.Any(s => s.AnswersAirfield),
+                TacticalAvailable = sessions.Values.Any(radio => radio.AnswersTactical),
+                AirfieldAvailable = airfields != null && sessions.Values.Any(radio => radio.AnswersAirfield),
                 // Threat circles are in the catalogue but not in the menu yet - see
                 // CallCatalog.MenuOffers - so there is nothing for these two to change here.
                 ThreatCircleSupported = false,
@@ -2125,6 +2125,11 @@ public sealed class BotService : BackgroundService
                     var nextBeat = DateTime.MinValue;
                     string? lastBeatError = null;
 
+                    // What the players' radio wheels should grey out (WheelState): written when it
+                    // changes, so a threat circle started or cancelled shows within a second.
+                    string? lastWheelState = null;
+                    string? lastWheelError = null;
+
                     while (!stoppingToken.IsCancellationRequested)
                     {
                         try
@@ -2145,6 +2150,20 @@ public sealed class BotService : BackgroundService
 
                                 lastBeatError = beatError;
                                 nextBeat = now + ChatBridge.HeartbeatInterval;
+                            }
+
+                            var wheelState = ChatBridge.WheelStateContent(
+                                sessions.Values.Any(radio => radio.AnswersTactical),
+                                airfields != null && sessions.Values.Any(radio => radio.AnswersAirfield),
+                                threatCircles?.PlayersWithCircle());
+                            if (wheelState != lastWheelState)
+                            {
+                                var wheelError = ChatBridge.WriteWheelState(bridgeFolder, wheelState);
+                                if (wheelError == null) lastWheelState = wheelState;
+                                else if (wheelError != lastWheelError)
+                                    Logger.Log($"[Chat] Cannot write {ChatBridge.WheelStateFileName} in {bridgeFolder}: {wheelError} - " +
+                                               "the players' radio wheels grey nothing out.");
+                                lastWheelError = wheelError;
                             }
 
                             var batch = ChatBridge.Collect(bridgeFolder, now, bridgeMaxAge);

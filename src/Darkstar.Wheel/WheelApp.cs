@@ -13,7 +13,11 @@ namespace Darkstar.Wheel;
 ///   it, or opens its sub-wheel - and with nothing highlighted goes back a level, or closes at the top;
 /// - 1-7 (top row or numpad) take that slice at once;
 /// - the hat, or the left and right arrow keys, highlight a slice; Enter takes it;
+/// - Enter or 0 with nothing highlighted sends the last call again;
+/// - + and - make the wheel bigger or smaller, and it stays that size;
 /// - Backspace goes back from a sub-wheel, Esc closes.
+///
+/// A slice the server does not answer (<see cref="WheelState"/>) is greyed out and sends nothing.
 /// </summary>
 internal sealed class WheelApp : ApplicationContext
 {
@@ -38,6 +42,10 @@ internal sealed class WheelApp : ApplicationContext
     private readonly HashSet<int> _swallowed = new();
 
     private bool _buttonWasDown;
+
+    // False until the joystick has been read once: a button already held then - a switch that is
+    // on, or the button still down from the moment the wheel started - is not a press.
+    private bool _buttonKnown;
     private bool _hatWasCentred = true;
     private DateTime _closeAt = DateTime.MaxValue;
     private readonly List<(string Path, string Label, DateTime Written)> _pending = new();
@@ -138,7 +146,15 @@ internal sealed class WheelApp : ApplicationContext
 
         if (vk is >= 0x31 and <= 0x39) { Take(vk - 0x31); return true; }    // 1-9 on the top row
         if (vk is >= 0x61 and <= 0x69) { Take(vk - 0x61); return true; }    // numpad 1-9
-        if (vk == 0x0D) { if (_wheel.Highlighted is { } marked) Take(marked); return true; }   // Enter
+        if (vk == 0x0D)                                                     // Enter: the highlight, or the last call again
+        {
+            if (_wheel.Highlighted is { } marked) Take(marked);
+            else Repeat();
+            return true;
+        }
+        if (vk is 0x30 or 0x60) { Repeat(); return true; }                  // 0, top row or numpad
+        if (vk is 0xBB or 0x6B) { ChangeSize(+1); return true; }            // + (main keyboard or numpad)
+        if (vk is 0xBD or 0x6D) { ChangeSize(-1); return true; }            // -
         if (vk == 0x08) { Back(); return true; }                            // Backspace
         if (vk == 0x1B) { CloseWheel(); return true; }                      // Esc
         if (vk == 0x25) { Step(-1); return true; }                          // left arrow
@@ -156,7 +172,10 @@ internal sealed class WheelApp : ApplicationContext
             _closeAt = DateTime.MaxValue;
             _level = _top;
             _inSubWheel = false;
-            _wheel.Open(DcsArea(), _settings.Size, _settings, _top);
+
+            // Read at every opening, not kept: the client hook rewrites it whenever the server's
+            // answer changes, and deletes it between missions.
+            _wheel.Open(DcsArea(), _settings.Size, _settings, _top, WheelState.Load(WheelState.FilePath, DateTime.UtcNow));
             return;
         }
 
@@ -195,6 +214,15 @@ internal sealed class WheelApp : ApplicationContext
         if (_closeAt != DateTime.MaxValue) return;   // already sent, the wheel is on its way out
 
         var item = _level[slice];
+
+        // Greyed out: the server would not answer it, or there is no circle to cancel. Said in the
+        // hub instead of sent - a request typed into a chat nobody reads is a request lost.
+        if (!_wheel.Serves(item))
+        {
+            _wheel.Highlight(slice);
+            return;
+        }
+
         if (item.OpensSubWheel)
         {
             _level = item.Children!;
@@ -204,22 +232,61 @@ internal sealed class WheelApp : ApplicationContext
             return;
         }
 
-        var line = RadioWheel.ChatLine(_settings, item);
         var what = _inSubWheel ? $"{_wheel.Title} {item.Label}" : item.Label;
+        _wheel.Highlight(slice);
+        Send(item, what);
+    }
 
+    /// <summary>Enter or 0 with nothing highlighted: the last call again, if there is one the server still answers.</summary>
+    private void Repeat()
+    {
+        if (_closeAt != DateTime.MaxValue) return;
+
+        var last = _settings.LastCall;
+        if (last == null)
+        {
+            _wheel.ShowStatus("Nothing sent yet");
+            return;
+        }
+
+        if (!_wheel.Serves(last))
+        {
+            _wheel.ShowStatus($"{last.Label}: not answered here");
+            return;
+        }
+
+        Send(last, last.Label);
+    }
+
+    /// <summary>Puts the line into the outbox, says so in the hub, and remembers it for Enter.</summary>
+    private void Send(WheelItem item, string what)
+    {
         try
         {
-            var path = RadioWheel.Write(RadioWheel.OutboxFolder, line);
+            var path = RadioWheel.Write(RadioWheel.OutboxFolder, RadioWheel.ChatLine(_settings, item));
             _pending.Add((path, what, DateTime.UtcNow));
-            _wheel.Highlight(slice);
             _wheel.ShowStatus($"Sent: {what}");
             _closeAt = DateTime.UtcNow.AddMilliseconds(700);
+
+            _settings.Remember(item, what);
+            _settings.Save(_settingsPath);   // small file; a failure only costs the repeat after a restart
         }
         catch (Exception ex)
         {
             CloseWheel();
             Balloon("Could not send", ex.Message);
         }
+    }
+
+    /// <summary>+ or - in the open wheel: a step bigger or smaller, kept for next time.</summary>
+    private void ChangeSize(int direction)
+    {
+        var size = WheelSettings.StepSize(_settings.Size, direction);
+        if (Math.Abs(size - _settings.Size) < 0.001) return;
+
+        _settings.Size = size;
+        _wheel.ResizeWheel(DcsArea(), size);
+        _settings.Save(_settingsPath);
     }
 
     private void CloseWheel()
@@ -251,10 +318,20 @@ internal sealed class WheelApp : ApplicationContext
     {
         if (_settings.JoystickId < 0) return;
 
+        // A failed reading - the device is not ready yet right after a mission start, or was just
+        // unplugged - says nothing about the button: the last good reading stands, so a switch that
+        // is on does not look like a fresh press the moment the device answers again.
         var state = Joystick.Read(_settings.JoystickId);
         if (!state.Connected) return;
 
         var down = Joystick.IsDown(state.Buttons, _settings.JoystickButton);
+        if (!_buttonKnown)
+        {
+            _buttonKnown = true;
+            _buttonWasDown = down;
+            return;
+        }
+
         if (down && !_buttonWasDown && (_wheel.Visible || DcsInFront())) OpenOrConfirm();
         _buttonWasDown = down;
 
@@ -342,6 +419,7 @@ internal sealed class WheelApp : ApplicationContext
             _settings.JoystickId = id;
             _settings.JoystickButton = button;
             _buttonWasDown = true;   // the press that was just learnt must not open the wheel too
+            _buttonKnown = true;
             StopLearning($"The wheel button is now button {button} on joystick {id + 1}.");
             return;
         }

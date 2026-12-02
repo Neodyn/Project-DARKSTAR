@@ -69,6 +69,21 @@ public sealed class ThreatCircleService
     public int ActiveCount => _circles.Count;
 
     /// <summary>
+    /// The players with a circle running right now, by the raw name they were started under - for
+    /// the radio wheel, which greys out "Off" for everybody else. Values of a concurrent
+    /// dictionary are a snapshot, so the watch loop may change the circles while this reads.
+    /// </summary>
+    public IReadOnlyList<string> PlayersWithCircle()
+    {
+        var now = DateTime.UtcNow;
+        return _circles.Values
+            .Where(c => c.ExpiresAt > now)
+            .Select(c => c.RawPlayerName)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
     /// Identifies a circle by pilot and frequency. Uses the canonical form of the name, so a
     /// pilot who rejoins with their squadron tag written differently - or with a stray space -
     /// can still cancel the circle they set up, instead of being told they have none.

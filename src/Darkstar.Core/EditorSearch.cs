@@ -141,6 +141,7 @@ public static class EditorSearch
         new("speech", null, SearchKind.Field, "WHAT TO SAY WHEN A PILOT IS OVER THE LIMIT", "What to say when a pilot is over the limit", "Rate limit per pilot", "RateLimitReply"),
         new("speech", null, SearchKind.Field, "TTS VOICE (used by any radio that doesn't set its own)", "TTS voice (used by any radio that doesn't set its own)", null, "VoiceName"),
         new("speech", null, SearchKind.Field, "PRE-ROLL (SECONDS)", "Pre-roll (seconds)", null, "PreRollSeconds"),
+        new("speech", null, SearchKind.Field, "TEST SENTENCE FOR THE LISTEN BUTTONS", "Test sentence for the Listen buttons", null, ""),
         new("speech", null, SearchKind.Field, "EXTRA ARGUMENTS FOR DCS-SR-ExternalAudio.exe", "Extra arguments for DCS-SR-ExternalAudio.exe", null, "ExternalAudioExtraArgs"),
         new("speech", null, SearchKind.Field, "VOSK MODEL FOLDER", "Vosk model folder", null, "VoskModelPath"),
         new("speech", null, SearchKind.Field, "GLOBAL WAKE WORD", "Global wake word", null, "VoskKeyword"),
@@ -316,6 +317,8 @@ public static class EditorSearch
             "backup restore zip copy undo sicherung wiederherstellen"),
         new("service", null, SearchKind.Page, "WINDOWS SERVICE", "Run as a Windows service", null,
             "service autostart install start stop dienst"),
+        new("speech", null, SearchKind.Field, "TEST SENTENCE FOR THE LISTEN BUTTONS", "Listen to the voices", null,
+            "listen preview play hear test voice voices speaker sample anhören probehören vorhören abspielen testen lautsprecher"),
     };
 
     private static readonly IReadOnlyList<SearchTarget> All = BuildAll();

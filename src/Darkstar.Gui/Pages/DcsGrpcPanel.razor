@@ -750,8 +750,11 @@
                 </div>
                 <div class="field">
                     <label>PILOT VOICE</label>
-                    <input type="text" list="tts-voices" @bind="Store.Config.F10EchoVoice"
-                           placeholder="automatic" disabled="@(!Store.Config.F10EchoEnabled)" />
+                    <div class="voice-row">
+                        <input type="text" list="tts-voices" @bind="Store.Config.F10EchoVoice"
+                               placeholder="automatic" disabled="@(!Store.Config.F10EchoEnabled)" />
+                        <VoiceListen Voice="@PilotVoicePreview" Pilot="true" Text="Listen" />
+                    </div>
                     <div class="hint">
                         Empty picks one: a voice of a different gender from the radio's where this
                         machine has one, otherwise simply a different one. With only one voice installed
@@ -1186,6 +1189,14 @@ else
 }
 
 @code {
+    /// <summary>
+    /// The pilot voice the Listen button plays: the one configured, or the one the bot would pick
+    /// itself (PilotEcho.PickVoice) against the global controller voice. Null - the list not asked
+    /// for yet - plays ExternalAudio's own choice.
+    /// </summary>
+    private string? PilotVoicePreview =>
+        PilotEcho.PickVoice(Store.TtsVoiceList, Store.Config.VoiceName, Store.Config.F10EchoVoice);
+
     /// <summary>
     /// Picks the folder the chat bridge hook writes to. A folder, not a file: the hook and the bot
     /// meet in it, each with files of its own.

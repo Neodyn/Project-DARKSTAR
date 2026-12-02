@@ -1,3 +1,4 @@
+using System.Globalization;
 using static Darkstar.Tests.Test;
 
 namespace Darkstar.Tests;
@@ -138,7 +139,12 @@ internal static class RadioWheelTests
             RadioWheel.OutboxFolder.EndsWith(Path.Combine("Darkstar-Wheel", "Out"), StringComparison.Ordinal));
 
         var hook = ReadSource("dcs/Scripts/Hooks/Darkstar-Wheel.lua");
-        Check("which reads it under the same name", hook.Contains("'\\\\Darkstar-Wheel\\\\Out'", StringComparison.Ordinal));
+        Check("which reads it under the same name",
+            hook.Contains("local wheelDir = tmp .. '\\\\Darkstar-Wheel'", StringComparison.Ordinal)
+            && hook.Contains("local outDir = wheelDir .. '\\\\Out'", StringComparison.Ordinal));
+        Check("and leaves the server's answer where the wheel looks for it",
+            WheelState.FilePath.EndsWith(Path.Combine("Darkstar-Wheel", "State.txt"), StringComparison.Ordinal)
+            && hook.Contains("local stateFile = wheelDir .. '\\\\State.txt'", StringComparison.Ordinal));
         Check("from TMP before TEMP, the order Windows and Path.GetTempPath use",
             hook.Contains("os.getenv('TMP') or os.getenv('TEMP')", StringComparison.Ordinal));
         Check("and sends only to the own side", hook.Contains("net.send_chat, line, false", StringComparison.Ordinal));
@@ -191,13 +197,151 @@ internal static class RadioWheelTests
             app.Contains("was not sent", StringComparison.Ordinal));
 
         var window = ReadSource("src/Darkstar.Wheel/WheelWindow.cs");
+        var painter = ReadSource("src/Darkstar.Wheel/WheelPainter.cs");
         Check("the wheel never takes the focus or a click from DCS",
             window.Contains("WS_EX_NOACTIVATE", StringComparison.Ordinal) && window.Contains("WS_EX_TRANSPARENT", StringComparison.Ordinal)
             && window.Contains("ShowWithoutActivation => true", StringComparison.Ordinal));
         Check("slice 1 is drawn at the top, where the hat's forward points",
-            window.Contains("var mid = i * sweep - 90;", StringComparison.Ordinal));
+            painter.Contains("var mid = i * sweep - 90;", StringComparison.Ordinal));
         Check("a sub-wheel waits for the hat to come back to the centre before it picks",
             app.Contains("_hatWasCentred = false;", StringComparison.Ordinal)
             && app.Contains("if (hatSlice == null) _hatWasCentred = true;", StringComparison.Ordinal));
+
+        Section("Enter sends the last call again, + and - resize");
+
+        Check("Enter with nothing highlighted repeats, and so does 0",
+            app.Contains("if (_wheel.Highlighted is { } marked) Take(marked);", StringComparison.Ordinal)
+            && app.Contains("else Repeat();", StringComparison.Ordinal)
+            && app.Contains("if (vk is 0x30 or 0x60) { Repeat(); return true; }", StringComparison.Ordinal));
+        Check("+ and - on both keyboards change the size",
+            app.Contains("if (vk is 0xBB or 0x6B) { ChangeSize(+1); return true; }", StringComparison.Ordinal)
+            && app.Contains("if (vk is 0xBD or 0x6D) { ChangeSize(-1); return true; }", StringComparison.Ordinal));
+        Check("and every pick is remembered for the repeat", app.Contains("_settings.Remember(item, what);", StringComparison.Ordinal));
+
+        Eq("a step bigger", WheelSettings.StepSize(0.5, +1).ToString(CultureInfo.InvariantCulture), "0.55");
+        Eq("a step smaller", WheelSettings.StepSize(0.5, -1).ToString(CultureInfo.InvariantCulture), "0.45");
+        Eq("never past the largest", WheelSettings.StepSize(WheelSettings.MaxSize, +1).ToString(CultureInfo.InvariantCulture), "0.95");
+        Eq("nor below the smallest", WheelSettings.StepSize(WheelSettings.MinSize, -1).ToString(CultureInfo.InvariantCulture), "0.25");
+        Eq("and no 0.30000000000000004 in the file", WheelSettings.StepSize(0.25, +1).ToString(CultureInfo.InvariantCulture), "0.3");
+
+        var fresh = new WheelSettings();
+        Check("no last call before the first pick", fresh.LastCall == null);
+        var top = RadioWheel.Build(fresh);
+        var circleDoor = top.First(i => i.OpensSubWheel && i.Icon == WheelIcon.ThreatCircle);
+        fresh.Remember(circleDoor.Children![2], "Threat circle 40 NM");
+        Check("after one, it is that call - label, chat text, group",
+            fresh.LastCall is { Label: "Threat circle 40 NM", ChatText: "Threat circle 40", Group: WheelGroup.Tactical },
+            $"{fresh.LastCall}");
+        Check("a door is never remembered - Enter must send, not open", Remembers(top.First(i => i.OpensSubWheel)) == null);
+
+        var folder = Path.Combine(Path.GetTempPath(), "darkstar-wheel-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var path = Path.Combine(folder, "wheel.json");
+            fresh.Size = 0.65;
+            Check("it is saved", fresh.Save(path) == null);
+            var back = WheelSettings.Load(path, out _);
+            Check("and survives a restart, with the size", back.LastCall?.ChatText == "Threat circle 40" && Math.Abs(back.Size - 0.65) < 1e-9);
+
+            File.WriteAllText(path, "{ \"LastChatText\": \"Picture\\nBogey dope\", \"LastGroup\": 99 }");
+            var repaired = WheelSettings.Load(path, out _);
+            Check("a hand-edited one is repaired, not obeyed: one line, a known group",
+                repaired.LastChatText == "Picture Bogey dope" && repaired.LastGroup == WheelGroup.Tactical, repaired.LastChatText);
+
+            Section("What the server tells the wheel");
+
+            var full = new WheelState(Tactical: true, Airfield: false, ThreatCircle: true);
+            Eq("in the hook's words", full.Describe(), "tactical on, airfield off, threat circle on");
+            Check("read back the same", WheelState.Parse(full.Describe()) == full);
+            Check("also from the whole chat line", WheelState.Parse("» Overlord wheel: tactical on, airfield off, threat circle on") == full);
+            Check("a part that is missing counts as answered - a newer server never greys out by accident",
+                WheelState.Parse("tactical off") == new WheelState(false, true, false));
+            Check("\"offline\": the bot is not running there", WheelState.Parse("wheel: offline") is { Online: false });
+            Check("nonsense is no state", WheelState.Parse("hello") == null && WheelState.Parse("") == null && WheelState.Parse(null) == null);
+
+            var statePath = Path.Combine(folder, "State.txt");
+            File.WriteAllText(statePath, "wheel: tactical on, airfield off, threat circle off\n");
+            Check("the client hook's file is read", WheelState.Load(statePath, DateTime.UtcNow) is { Airfield: false });
+            Check("unless it is older than a mission can be",
+                WheelState.Load(statePath, DateTime.UtcNow + WheelState.MaxAge + TimeSpan.FromMinutes(1)) == null);
+            Check("no file, no state", WheelState.Load(Path.Combine(folder, "none.txt"), DateTime.UtcNow) == null);
+
+            var airfieldDoor = top.First(i => i.OpensSubWheel && i.Group == WheelGroup.Airfield);
+            var pictureSlice = top.First(i => i.ChatText == "Picture");
+            var radioCheck = top.First(i => i.Group == WheelGroup.Radio);
+            var off = circleDoor.Children!.Last();
+            var noAirfield = new WheelState(Tactical: true, Airfield: false, ThreatCircle: false);
+
+            Check("without a state, every slice works - as before", top.All(i => WheelState.Serves(null, i)) && WheelState.Serves(null, off));
+            Check("a server without airfield replies greys out the airfield wheel", !WheelState.Serves(noAirfield, airfieldDoor));
+            Check("but not the tactical calls", WheelState.Serves(noAirfield, pictureSlice));
+            Check("Off needs a circle to cancel", !WheelState.Serves(noAirfield, off) && WheelState.Serves(noAirfield with { ThreatCircle = true }, off));
+            Check("and the threat-circle door stays open for starting one", WheelState.Serves(noAirfield, circleDoor));
+            Check("the radio check always works", WheelState.Serves(new WheelState(false, false, false), radioCheck));
+            Check("a bot that is not running greys out nothing - the hub says so instead",
+                top.All(i => WheelState.Serves(new WheelState(false, false, false, Online: false), i)));
+            Eq("a grey slice says why", WheelState.WhyNot(noAirfield, airfieldDoor), "not on this server");
+            Eq("Off says there is none", WheelState.WhyNot(noAirfield, off), "none running");
+
+            Check("greyed out in place, never removed - every slice is drawn, each asked whether it works",
+                painter.Contains("var serves = items.Select(item => WheelState.Serves(picture.State, item)).ToArray();", StringComparison.Ordinal)
+                && painter.Contains("for (var i = 0; i < items.Count; i++)", StringComparison.Ordinal));
+            Check("and a greyed slice sends nothing", app.Contains("if (!_wheel.Serves(item))", StringComparison.Ordinal));
+            Check("the state is read at every opening", app.Contains("WheelState.Load(WheelState.FilePath, DateTime.UtcNow)", StringComparison.Ordinal));
+        }
+        finally
+        {
+            try { Directory.Delete(folder, recursive: true); } catch { /* best effort */ }
+        }
+
+        Section("The way there: bot, server hook, client hook");
+
+        Eq("the bot's file", ChatBridge.WheelStateContent(true, false, new[] { "Mobius 1-1", " ", "Mobius 1-1", "[ISAF] Viper" }),
+            "darkstar-wheel 1\ntactical=1\nairfield=0\ncircle=Mobius 1-1\ncircle=[ISAF] Viper\n");
+
+        var bot = ReadSource("src/Darkstar.Bot/BotService.cs");
+        Check("the bot writes it when it changes", bot.Contains("if (wheelState != lastWheelState)", StringComparison.Ordinal)
+            && bot.Contains("threatCircles?.PlayersWithCircle()", StringComparison.Ordinal));
+
+        var server = ReadSource("dcs/Scripts/Hooks/Darkstar-ChatBridge.lua");
+        Check("the server hook reads wheel.txt", server.Contains("local wheelFile = base .. '\\\\wheel.txt'", StringComparison.Ordinal)
+            && server.Contains("first ~= 'darkstar-wheel 1'", StringComparison.Ordinal));
+        Check("and writes the line in the words WheelState reads",
+            server.Contains("'%s %s wheel: tactical %s, airfield %s, threat circle %s'", StringComparison.Ordinal)
+            && new WheelState(true, true, true).Describe() == "tactical on, airfield on, threat circle on");
+        Check("only to the player, and only when it changed",
+            server.Contains("pcall(net.send_chat_to, line, id, serverId)", StringComparison.Ordinal) && server.Contains("if line ~= user.sent then", StringComparison.Ordinal));
+        Check("only to players who used the wheel", server.Contains("if trim(msg):sub(1, #MARKERS[1]) == MARKERS[1] then", StringComparison.Ordinal));
+        Check("and a state line typed by a player is hidden, not believed",
+            server.Contains("if text:lower():sub(1, 6) == 'wheel:' then return '' end", StringComparison.Ordinal));
+
+        var client = ReadSource("dcs/Scripts/Hooks/Darkstar-Wheel.lua");
+        Check("the client hook keeps the server's line for the wheel",
+            client.Contains("function cb.onChatMessage(message, from)", StringComparison.Ordinal) && client.Contains("State.txt", StringComparison.Ordinal));
+        Check("from the server only", client.Contains("from ~= serverId then return end", StringComparison.Ordinal));
+        Check("and forgets it between missions", client.Contains("function cb.onMissionLoadBegin() forgetState() end", StringComparison.Ordinal)
+            && client.Contains("function cb.onSimulationStop() forgetState() end", StringComparison.Ordinal));
+
+        Section("Look and speed");
+
+        Check("Bahnschrift, with Segoe UI where it is missing",
+            painter.Contains("\"Bahnschrift\"", StringComparison.Ordinal) && painter.Contains(": \"Segoe UI\";", StringComparison.Ordinal));
+        Check("labels shrink to fit, but not below readable", painter.Contains("var floor = px * 0.7f;", StringComparison.Ordinal));
+        Check("fonts are made once per size, not on every redraw", painter.Contains("if (_fontsFor == size) return;", StringComparison.Ordinal));
+        Check("the canvas is kept between redraws", window.Contains("if (_canvas == null || _canvas.Width != size)", StringComparison.Ordinal));
+        Check("an unchanged highlight is not redrawn", window.Contains("if (next == Highlighted) return;", StringComparison.Ordinal));
+        Check("a joystick button held at start is not a press",
+            app.Contains("if (!_buttonKnown)", StringComparison.Ordinal) && app.Contains("_buttonWasDown = down;\n            return;", StringComparison.Ordinal));
+
+        var program = ReadSource("src/Darkstar.Wheel/Program.cs");
+        Check("--wheel-png draws the wheel without DCS", program.Contains("\"--wheel-png\"", StringComparison.Ordinal)
+            && ReadSource("src/Darkstar.Wheel/WheelPreview.cs").Contains("painter.Draw(pg, Panel, panels[i].Picture);", StringComparison.Ordinal));
+    }
+
+    private static string? Remembers(WheelItem item)
+    {
+        var settings = new WheelSettings();
+        settings.Remember(item, item.Label);
+        return settings.LastCall?.ChatText;
     }
 }

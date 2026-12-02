@@ -1,0 +1,80 @@
+@namespace Darkstar.Gui.Pages
+@implements IDisposable
+@inject IVoicePlayer Player
+@inject ConfigStore Store
+@* A Listen button for one voice: plays a sample sentence through the PC's speakers in the engine
+   ExternalAudio uses, turns into Stop while it talks, and says beside itself when the voice is not
+   on this PC. One player for the whole editor, so starting another button stops this one. *@
+
+<span class="voice-listen">
+    @if (IsPlaying)
+    {
+        <button type="button" class="icon-btn accent" title="Stop" @onclick="Stop">
+            <BtnIcon Name="stop" Size="12" />
+            @if (Text != null)
+            {
+                <span>Stop</span>
+            }
+        </button>
+    }
+    else
+    {
+        <button type="button" class="icon-btn accent" title="@Tooltip" @onclick="PlayAsync">
+            <BtnIcon Name="listen" Size="12" />
+            @if (Text != null)
+            {
+                <span>@Text</span>
+            }
+        </button>
+    }
+    @if (_message != null)
+    {
+        <span class="listen-note">@_message</span>
+    }
+</span>
+
+@code {
+    /// <summary>The voice name as it would go into --voice. Empty = ExternalAudio's own choice.</summary>
+    [Parameter] public string? Voice { get; set; }
+
+    /// <summary>The callsign the sample sentence uses. Empty = the bot's global callsign.</summary>
+    [Parameter] public string? Callsign { get; set; }
+
+    /// <summary>True for the F10 read-back's pilot voice, which asks rather than answers.</summary>
+    [Parameter] public bool Pilot { get; set; }
+
+    /// <summary>Text after the icon, e.g. "Listen". Null = the icon alone, for a row of voices.</summary>
+    [Parameter] public string? Text { get; set; }
+
+    private string? _message;
+
+    private bool IsPlaying => ReferenceEquals(Player.Owner, this);
+
+    private string Tooltip => string.IsNullOrWhiteSpace(Voice)
+        ? "Listen to the voice ExternalAudio picks by itself"
+        : $"Listen to {Voice}";
+
+    protected override void OnInitialized() => Player.Changed += OnPlayerChanged;
+
+    private void OnPlayerChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task PlayAsync()
+    {
+        _message = null;
+
+        var callsign = string.IsNullOrWhiteSpace(Callsign) ? Store.Config.BotCallsign : Callsign;
+        var sample = Pilot ? VoicePreview.PilotSample(callsign) : VoicePreview.ControllerSample(callsign);
+        var text = VoicePreview.TextFor(Store.VoiceTestText, callsign, sample);
+        var extraArgs = Store.Config.ExternalAudioExtraArgs;
+        var (gender, culture) = VoicePreview.DefaultHints(extraArgs);
+
+        var result = await Player.PlayAsync(this, Voice, text, gender, culture);
+
+        _message = VoicePreview.Message(result, Voice, extraArgs);
+        StateHasChanged();
+    }
+
+    private void Stop() => Player.Stop();
+
+    public void Dispose() => Player.Changed -= OnPlayerChanged;
+}

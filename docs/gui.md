@@ -255,7 +255,7 @@ that profile holds — *Active: Training* against *Active: Training — config.j
 since*. That comparison is made on the settings rather than on the file text, so re-indenting a
 file, or a `config.json` that predates a setting an update added, does not read as a change.
 
-The editor's own memories — the chosen folder, the active profile and the colour theme — are
+The editor's own memories — the chosen folder, the active profile, the colour theme and the Listen buttons' test sentence — are
 kept in `%LOCALAPPDATA%\Darkstar\editor.json`, not in `config.json`. Keeping them in `config.json`
 would carry them into every profile, and activating a profile could then change where the editor
 looks.
@@ -353,6 +353,10 @@ time, because a generated tower per airfield can mean twenty radios on this page
 radio, so a click there would have no radio to write to. On CH5, where there is only one voice field, the chips do write
 into it.
 
+**Listening to a voice.** A speaker button sits beside every voice the editor shows — the chips on CH4 and CH5, each radio's VOICE field, the global voice and CH8's pilot voice. It plays a sample on the PC's speakers through System.Speech, the SAPI5 engine ExternalAudio itself speaks with, so playing here and working on the radio are the same question. A name SAPI does not know is reported as missing, not played in a substitute voice: that substitute is exactly what the radio would *not* do. An empty field plays ExternalAudio's own fallback (by gender and culture, female en-GB unless the extra arguments say otherwise); a radio without a voice plays the global one; the pilot voice plays what `PilotEcho.PickVoice` would choose.
+
+One player serves the whole editor (`IVoicePlayer`, registered once), so a second button stops the first, and every button shows *Stop* only while its own voice talks. The sentence is a picture call with the radio's callsign, or the one typed into CH5's **TEST SENTENCE FOR THE LISTEN BUTTONS**, kept in `editor.json`. Cloud voices cannot be previewed: they exist only at the provider.
+
 **Where do I get more voices?** is a collapsed block on both panels, from one shared component so
 the two can't drift. It is not a download button, because no link reliably produces a voice
 ExternalAudio can see: Windows installs OneCore voices, SAPI5 mostly cannot enumerate them, and a
@@ -416,7 +420,7 @@ Everything about hearing and answering:
 |---|---|
 | Engine | Which engine turns a transmission into text. Gemini by default; picking Whisper reveals the model path, the check button and the language, plus what changes with it: transcription stays on the machine and freely worded replies are off. Hidden entirely under Gemini rather than greyed out — it is a second engine's worth of fields and nobody on the default needs to scroll past them. |
 | Gemini | API key, primary and optional fallback model, retry count and delay. |
-| Voice | The global TTS voice, with the same **List available voices** button as CH4, clickable chips that write into the field (`let ExternalAudio pick` clears it), the **Where do I get more voices?** block, a note that a per-radio voice overrides it, and the Azure/Google credentials hint on the extra-arguments field. |
+| Voice | The global TTS voice, with the same **List available voices** button as CH4, a *Listen* button for the voice in the field, clickable chips that write into the field (`let ExternalAudio pick` clears it), each with its own speaker button, the test sentence for every Listen button, the **Where do I get more voices?** block, a note that a per-radio voice overrides it, and the Azure/Google credentials hint on the extra-arguments field. |
 | Detection | Pre-roll seconds, Vosk model folder, global wake word and its variants, silence frames to end a recording. |
 | Understanding requests | Three switches against misunderstandings: tell the transcriber which names to expect (`SpeechMissionHints`), ask back when a request was not clearly heard (`ConfirmUnclearRequests`, with the question, the reply to a no and the yes and no words), and read back what was understood (`ReadBackRequests`). See below. |
 | Standby acknowledgement | `AckEnabled` / `AckAfterSeconds` / `AckMessage`, with `{pilot}` and `{callsign}`. |

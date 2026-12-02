@@ -40,6 +40,13 @@ public sealed class EditorSettings
     /// </summary>
     public string? Theme { get; set; }
 
+    /// <summary>
+    /// The sentence the Listen buttons speak, as typed on CH5. Null means the built-in one - a
+    /// picture call for a controller voice, a bogey dope request for the pilot voice. Kept here and
+    /// not in config.json: the bot never says it, and a profile should not carry it.
+    /// </summary>
+    public string? VoiceTestText { get; set; }
+
     /// <summary>The value of <see cref="Theme"/> that means light.</summary>
     public const string LightTheme = "light";
 

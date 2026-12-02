@@ -642,7 +642,7 @@ The channels are grouped by what you are setting up rather than by their number 
 |---|---|
 | **CH1 Connection** | Config folder, SRS host/port, client name, EAM password, the `DCS-SR-ExternalAudio.exe` path with a **Detect SRS installation** button, coalition, coalition restriction. |
 | **CH4 Radios** | The radios as a list, one line each — frequency, callsign, own wake word and voice, and what it answers (Tactical / Airfield / Positions, lit when answered) — that opens into its form: frequency, modulation, callsign, wake word, accepted wake-word spellings, voice with **Pick a voice**, the three role switches. **Add radio** at the top; generated towers listed separately. Below, as sections that open on demand and show in their head whether they are on: the voices on this machine, calls on the wrong frequency, one tower per airfield, announcing the frequencies in game, the tune-in greeting, the legacy single-radio fields. |
-| **CH5 Speech** | Gemini key/model/retries, the global TTS voice with **List available voices**, pre-roll, Vosk model folder, global wake word and its accepted spellings, silence frames, the standby acknowledgement, the per-pilot rate limit, the wake-word accuracy card with recording retention, and the placeholder detector's settings. |
+| **CH5 Speech** | Gemini key/model/retries, the global TTS voice with **List available voices** and a 🔊 *Listen* button, the test sentence for every Listen button, pre-roll, Vosk model folder, global wake word and its accepted spellings, silence frames, the standby acknowledgement, the per-pilot rate limit, the wake-word accuracy card with recording retention, and the placeholder detector's settings. |
 | **CH6 Phrases** | The trigger/answer table plus `RestrictToKnownPhrases`, the fallback reply, and the radio-check card. |
 | **CH7 Vocabulary** | The hint word list as chips, with anything that is also a trigger phrase marked in red; below it your corrections (`corrections.json`) and the bot's list of what it heard and did not understand, from which a correction is one click. |
 | **CH9 Discord** | Master switch and webhook URL. |
@@ -994,6 +994,10 @@ A name that isn't available fails **silently** — the transmission simply doesn
 
 **Assigning one without typing it:** press **Pick a voice** on the radio in question and click a name — or click the VOICE field itself, which drops the same list down. Both write the exact spelling, which matters because a voice name is matched literally and a typo fails the silent way described above. On CH5 the chips under the global voice field do the same for the default.
 
+**Listening before choosing:** the speaker button 🔊 beside every voice — in *Voices on this machine* and *Pick a voice* on CH4, next to each radio's VOICE field (*Listen*), under the global voice on CH5 and beside the PILOT VOICE on CH8 — speaks a sample sentence on **this PC's speakers**. It uses the same Windows voices ExternalAudio speaks with, so a voice that plays there works on the radio; one that is missing says so instead of playing another voice. Pressed again, it stops.
+
+What it says is a picture call with the radio's callsign, or for the pilot voice a bogey dope request. **TEST SENTENCE FOR THE LISTEN BUTTONS** on CH5 replaces that with a sentence of your own (`{callsign}` is filled in); it is kept in the editor's `editor.json`, not in `config.json`. An empty voice field plays what ExternalAudio picks by itself (female, en-GB, unless `--gender`/`--culture` in the extra arguments say otherwise). Cloud voices (Azure, Google) cannot be played here — only over SRS — and the radio's own sound effects are not part of the preview.
+
 #### Getting more SAPI5 voices
 
 There is no download link for this. Windows has been installing OneCore voices for years, ExternalAudio reads the SAPI5 list, and the two barely overlap — so the honest answer is three routes, cheapest first. After every one of them, press **List available voices** and believe that list rather than the Windows settings.
@@ -1343,7 +1347,7 @@ Doing the same by hand:
 
 **Everybody else sees nothing; the pilot who typed it sees their own line.** The hook hides the message from all other players, but DCS shows a player's own chat on their screen before the server is asked, and no hook can take that back. That is why the request is meant to be readable — its author is going to read it. A line that does *not* start with a marker and a callsign is never touched.
 
-**When the bot is not running, nothing is hidden.** The bot rewrites `callsigns.txt` in that folder every ten seconds; once it is more than a minute old, the hook lets every message through. A request nobody will answer is better shown than swallowed. The same file is how the hook knows which callsigns count, so renaming a radio needs no change to the hook.
+**When the bot is not running, nothing is hidden.** The bot rewrites `callsigns.txt` in that folder every ten seconds; once it is more than a minute old, the hook lets every message through. A request nobody will answer is better shown than swallowed. The same file is how the hook knows which callsigns count, so renaming a radio needs no change to the hook. Beside it the bot keeps `wheel.txt` — whether any radio answers tactical and airfield calls, and who has a threat circle running — from which the hook tells radio wheels what to grey out ([8.8](#88-the-radio-wheel-for-the-pilots-pc)).
 
 **The folder is not guessed**, because the bot cannot tell which of several Saved Games folders belongs to the server that is running, and a wrong guess fails silently: the hook writes into one folder, the bot reads another. The bot warns at startup when the hook is not two levels above `ChatBridgeFolder`, where it would have to be — the editor shows the same warning, but it may be running on a different PC from the server.
 
@@ -1351,7 +1355,7 @@ The same rules as on the radio apply: `RestrictToOwnCoalition`, the rate limit, 
 
 ### 8.8 The radio wheel, for the pilot's PC
 
-The radio wheel is a small program on the **pilot's** PC. It shows the bot's calls as a wheel over DCS; a pick goes out exactly like a request typed into the chat ([8.7](#87-requests-typed-into-the-chat)), so the chat bridge has to be running on the server first. Nothing about the wheel touches the server.
+The radio wheel is a small program on the **pilot's** PC. It shows the bot's calls as a wheel over DCS; a pick goes out exactly like a request typed into the chat ([8.7](#87-requests-typed-into-the-chat)), so the chat bridge has to be running on the server first. The server only needs `Darkstar-ChatBridge.lua` from 8.7; it also tells each wheel what the bot answers right now, so the wheel can grey out what would go unanswered.
 
 **Setting it up on a pilot's PC:**
 
@@ -1367,12 +1371,18 @@ DCS has to run **windowed or borderless** (the default). An exclusive full-scree
 | Wheel key or wheel button | Opens the wheel. Pressed again: sends the highlighted slice, or closes the wheel when none is highlighted. |
 | `1`–`7` (top row or numpad) | Picks that slice at once: sends it, or opens its sub-wheel. |
 | Hat, or ← / → | Highlights a slice — the hat by direction, slice 1 at the top. `Enter` or the wheel button picks it. In a sub-wheel the hat has to return to the centre first, so the push that opened it does not pick as well. |
+| `Enter` with nothing highlighted, or `0` | Sends the last call again — the hub shows which one next to an *ENTER* key. Kept across restarts. |
+| `+` / `-` (main keyboard or numpad) | Makes the open wheel a step bigger or smaller; the size is kept for next time. |
 | `Backspace`, or the wheel button with nothing highlighted in a sub-wheel | Back to the top level. |
 | `Esc` | Closes the wheel. |
 
-Seven slices, always in the same place so a thumb finds them without looking, each with a hat direction of its own: *Bogey dope*, *Threat check*, *Picture*, *Alpha check*, *Threat circle ▸*, *Airfield ▸*, *Radio check*. The two with ▸ open a sub-wheel: *Threat circle* offers the radii from `ThreatCircleRadii` (20, 30, 40, 60, 80 NM) and *Off*; *Airfield* offers *Runway in use*, *ATIS* and *Divert*. Tactical slices are amber, airfield slices blue, the radio check grey; the hub shows the highlighted line as it will be typed and what the pilot voice will say. Keys only reach the wheel while DCS is in front and the wheel is open — everywhere else they type normally.
+Seven slices, always in the same place so a thumb finds them without looking, each with a hat direction of its own: *Bogey dope*, *Threat check*, *Picture*, *Alpha check*, *Threat circle ▸*, *Airfield ▸*, *Radio check*. The two with ▸ open a sub-wheel: *Threat circle* offers the radii from `ThreatCircleRadii` (20, 30, 40, 60, 80 NM) and *Off*; *Airfield* offers *Runway in use*, *ATIS* and *Divert*. Tactical slices are amber, airfield slices blue, the radio check grey; the hub shows the highlighted line as it will be typed and what the pilot voice will say. Long labels shrink to fit their slice; the font is Bahnschrift where Windows has it. Keys only reach the wheel while DCS is in front and the wheel is open — everywhere else they type normally.
 
-**What the pilot sees:** the request in their own chat, as `» Overlord: Picture` — nobody else sees it, as in 8.7. When a pick was not sent, a notification from the tray icon says so within three seconds: DCS has to be in a multiplayer mission, **connected to a server as a client**, with the hook installed. A pilot hosting the mission is the server and cannot use the wheel that way.
+**Greyed-out slices.** A slice the bot would not answer stays where it is — the hat still finds it blind — but is drawn dim, with the reason underneath: *not answered on this server* when no radio answers tactical or airfield calls, *no threat circle running* for *Off*. Picking it only shows that reason; nothing is sent. *Radio check* is never greyed. When the bot is not running at all, the hub says *Darkstar is not running on this server* and nothing is greyed, so a pick still goes out as before.
+
+Where that comes from: after a pilot's first pick from the wheel, the server hook sends that pilot — only them — a line such as `» Overlord wheel: tactical on, airfield off, threat circle off`, again whenever it changes. Their client hook hands it to the wheel. Before the first pick, or with an older server hook, the wheel greys nothing. A typed line of that form is hidden and ignored, so nobody can grey out another pilot's wheel.
+
+**What the pilot sees:** the request in their own chat, as `» Overlord: Picture` — nobody else sees it, as in 8.7 — and the server's `» Overlord wheel: …` line when the state changes. When a pick was not sent, a notification from the tray icon says so within three seconds: DCS has to be in a multiplayer mission, **connected to a server as a client**, with the hook installed. A pilot hosting the mission is the server and cannot use the wheel that way.
 
 | Setting in `wheel.json` | Default | What it decides |
 |---|---|---|
@@ -1381,10 +1391,13 @@ Seven slices, always in the same place so a thumb finds them without looking, ea
 | `KeyCode`, `KeyName` | Scroll Lock | The wheel key. Set by *Learn…*. |
 | `JoystickId`, `JoystickButton` | none | The wheel button. Set by *Learn…*. |
 | `UseHat` | `true` | Whether that joystick's first hat picks a slice. A hat DCS also uses moves in DCS as well. |
-| `Size` | `0.5` | The wheel's size as a share of the DCS window's height. |
+| `Size` | `0.5` | The wheel's size as a share of the DCS window's height, 0.25–0.95. `+` and `-` change it in steps of 0.05. |
+| `LastLabel`, `LastChatText`, `LastSpoken`, `LastGroup` | empty | The last call sent, for `Enter` and `0`. Written by the wheel; empty means there is nothing to repeat yet. |
 | `ThreatCircleRadii` | `[20, 30, 40, 60, 80]` | The radii the threat circle's sub-wheel offers, in NM. At most six, each 1–150; anything else is dropped, an empty list gives the defaults. |
 
-The file is `%LOCALAPPDATA%\Darkstar\wheel.json` on the pilot's PC. The joystick is read through Windows' own game controller interface, which sees the first 32 buttons and the first hat of a device.
+The file is `%LOCALAPPDATA%\Darkstar\wheel.json` on the pilot's PC. The joystick is read through Windows' own game controller interface, which sees the first 32 buttons and the first hat of a device. A button already held when the wheel starts (a switch left on) does not open it; only the next press does.
+
+**A picture of the wheel**, without DCS: `Darkstar.Wheel.exe --wheel-png wheel.png` draws three views (top level, a greyed slice, the threat-circle sub-wheel) with the pilot's own `wheel.json` into one PNG and exits — handy for a squadron briefing or a bug report. A running wheel is not disturbed.
 
 **Building it for a squadron:** `build-installer.ps1` builds `installer\output\DARKSTAR-Wheel-Setup-<version>.exe` next to the server installer — the one file to hand to the pilots. Updating is running the newer setup; it closes a running wheel first and keeps `wheel.json`. Uninstalling removes the hooks it wrote, but not `wheel.json`. Without the setup: copy the wheel's folder and `dcs\Scripts\Hooks\Darkstar-Wheel.lua` by hand. See [building the installer](building-the-installer.md#the-radio-wheels-setup).
 
@@ -1574,6 +1587,7 @@ A reconnect does **not** produce a burst of tune-in greetings: the bot still kno
 | **Transmission to a remote SRS server doesn't arrive** | `DCS-SR-ExternalAudio.exe` is currently called without a server parameter, so it transmits to `127.0.0.1`. With a remote SRS server the replies stay local. Check `--help` for the right parameter name and ask for it to be wired in. |
 | **Radio wheel: a notification says *"Picture" was not sent*** | DCS is not connected to a server as a client (single player, or hosting the mission yourself), or the hook is missing from the DCS being flown. Run the wheel setup again and tick that DCS, then restart DCS. |
 | **Radio wheel: the request shows in my chat, but no answer comes** | The server side: `ChatBridgeEnabled` off, `ChatBridgeFolder` wrong, or the server hook not in place — the server log shows a `[Chat]` line for every request it got. Also check that `Callsign` in `wheel.json` is one of the bot's callsigns. |
+| **Radio wheel: a slice is greyed out** | The bot has no radio that answers that kind of call (CH4: *Tactical*, *Airfield*), or for *Off*, no threat circle of yours is running. The reason is under the slice. If the server's state looks wrong, a pick from another slice makes the server send it again. |
 | **Radio wheel does not open** | It only reacts while DCS is in front, and DCS has to run windowed or borderless. Check that the tray icon is there (autostart is a choice in the setup) and which key or button it has learnt. |
 
 Still stuck? The log file plus the `[STT]` lines around the failure usually explain it, and are what to include in a bug report (with `GeminiApiKey`, `DiscordWebhookUrl` and `DcsGrpcApiKey` redacted).

@@ -22,6 +22,14 @@
 --
 -- Request files: <Saved Games>\Darkstar\ChatBridge\In\*.txt, written as .tmp and renamed, so
 -- Darkstar never reads half a file. Format: first line "darkstar-chat 1", then key=value lines.
+--
+-- Radio wheels: a player whose request came from the wheel (it starts with "»") is sent one chat
+-- line - to them only, and again only when it changes - saying what their wheel should grey out:
+--
+--     » Overlord wheel: tactical on, airfield off, threat circle off
+--
+-- Darkstar writes what it answers into wheel.txt beside callsigns.txt; the player's client hook
+-- (Darkstar-Wheel.lua) hands the line to the wheel. A player who never used the wheel gets nothing.
 
 local lfs = require('lfs')
 
@@ -29,6 +37,7 @@ local root = lfs.writedir() .. 'Darkstar'                    -- '\\' is required
 local base = root .. '\\ChatBridge'
 local inDir = base .. '\\In'
 local callsignFile = base .. '\\callsigns.txt'
+local wheelFile = base .. '\\wheel.txt'
 
 local STALE_AFTER = 60      -- seconds without a heartbeat before the bot counts as not running
 local RECHECK_EVERY = 5     -- seconds between two looks at callsigns.txt
@@ -36,9 +45,15 @@ local RECHECK_EVERY = 5     -- seconds between two looks at callsigns.txt
 -- '\194\187' is "»" in UTF-8, spelled as bytes so the file's own encoding cannot break it.
 local MARKERS = { '\194\187', '>>', '@' }
 
+local WHEEL_EVERY = 1       -- seconds between two looks at wheel.txt while somebody uses a wheel
+
 local callsigns = {}
 local checkedAt = -RECHECK_EVERY
 local filed = 0
+
+-- Players whose requests came from a radio wheel: id -> { callsign = ..., sent = last line sent }.
+local wheelUsers = {}
+local wheelAt = -WHEEL_EVERY
 
 local function note(text)
   pcall(function() log.write('DARKSTAR-CHAT', log.INFO, text) end)
@@ -151,6 +166,69 @@ local function file(id, callsign, text, to)
   return os.rename(path .. '.tmp', path .. '.txt') and true or false
 end
 
+-- What Darkstar answers, from wheel.txt: { tactical = bool, airfield = bool, circles = { [name] = true } }.
+-- Nil when the file is missing or not in this format; a part that is missing counts as answered.
+local function readWheelState()
+  local h = io.open(wheelFile, 'r')
+  if not h then return nil end
+
+  local first = h:read('*l')
+  if first ~= 'darkstar-wheel 1' then
+    h:close()
+    return nil
+  end
+
+  local state = { tactical = true, airfield = true, circles = {} }
+  for line in h:lines() do
+    local key, value = line:match('^(%a+)=(.*)$')
+    if key == 'tactical' then state.tactical = (value == '1')
+    elseif key == 'airfield' then state.airfield = (value == '1')
+    elseif key == 'circle' and value ~= '' then state.circles[value] = true end
+  end
+  h:close()
+  return state
+end
+
+local function onOff(value) return value and 'on' or 'off' end
+
+-- The line one player's wheel gets. With the bot not running, "offline": the wheel then says so
+-- instead of greying anything out.
+local function wheelLine(callsign, name, state)
+  if not state then return MARKERS[1] .. ' ' .. callsign .. ' wheel: offline' end
+  return string.format('%s %s wheel: tactical %s, airfield %s, threat circle %s', MARKERS[1], callsign,
+    onOff(state.tactical), onOff(state.airfield), onOff(state.circles[name] == true))
+end
+
+-- Sends every wheel user their line when it has changed. Once a second at most, and not at all
+-- while nobody has used a wheel - which is every server that never sees one.
+local function updateWheels()
+  if next(wheelUsers) == nil then return end
+
+  local now = os.time()
+  if now - wheelAt < WHEEL_EVERY then return end
+  wheelAt = now
+
+  refresh()
+  local state = nil
+  if #callsigns > 0 then state = readWheelState() end
+
+  local serverId = 1
+  pcall(function() serverId = net.get_server_id() end)
+
+  for id, user in pairs(wheelUsers) do
+    local info = net.get_player_info(id)
+    if not info then
+      wheelUsers[id] = nil
+    else
+      local line = wheelLine(user.callsign, tostring(info.name or ''), state)
+      if line ~= user.sent then
+        local ok, err = pcall(net.send_chat_to, line, id, serverId)
+        if ok then user.sent = line else note('could not tell player ' .. tostring(id) .. ' their wheel state: ' .. tostring(err)) end
+      end
+    end
+  end
+end
+
 local cb = {}
 
 function cb.onPlayerTrySendChat(id, msg, to)
@@ -165,13 +243,38 @@ function cb.onPlayerTrySendChat(id, msg, to)
   local callsign, text = addressed(trim(msg))
   if not callsign then return end
 
+  -- A wheel-state line typed by a player is neither a request nor anything the others' wheels
+  -- should believe: hidden, and not filed.
+  if text:lower():sub(1, 6) == 'wheel:' then return '' end
+
   local ok, written = pcall(file, id, callsign, text, to)
   if not ok or not written then
     note('could not file a request, letting it through: ' .. tostring(written))
     return
   end
 
+  -- From the wheel: from now on this player is told what their wheel should grey out.
+  if trim(msg):sub(1, #MARKERS[1]) == MARKERS[1] then
+    local user = wheelUsers[id] or {}
+    user.callsign = callsign
+    wheelUsers[id] = user
+    wheelAt = -WHEEL_EVERY
+  end
+
   return ''   -- hidden from everybody else; the sender keeps their own line
+end
+
+function cb.onSimulationFrame()
+  local okServer, isServer = pcall(DCS.isServer)
+  if okServer and isServer then updateWheels() end
+end
+
+function cb.onPlayerDisconnect(id)
+  wheelUsers[id] = nil
+end
+
+function cb.onSimulationStop()
+  wheelUsers = {}
 end
 
 DCS.setUserCallbacks(cb)

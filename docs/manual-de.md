@@ -643,7 +643,7 @@ Die Kanäle sind danach gruppiert, was man gerade einrichtet, nicht nach ihrer N
 |---|---|
 | **CH1 Connection** | Konfigurationsordner, SRS-Host/-Port, Clientname, EAM-Passwort, der Pfad zu `DCS-SR-ExternalAudio.exe` samt Knopf **Detect SRS installation**, Koalition, Koalitionsbeschränkung. |
 | **CH4 Radios** | Die Radios als Liste, eine Zeile je Radio — Frequenz, Rufzeichen, eigenes Hotword und Stimme und was es beantwortet (Tactical / Airfield / Positions, hell, wenn beantwortet) —, die sich zum Formular aufklappt: Frequenz, Modulation, Rufzeichen, Hotword, akzeptierte Hotword-Schreibweisen, Stimme mit **Pick a voice**, die drei Rollenschalter. **Add radio** steht oben; generierte Tower werden getrennt gelistet. Darunter, als Abschnitte zum Aufklappen, die im Kopf zeigen, ob sie an sind: die Stimmen auf diesem Rechner, Anrufe auf der falschen Frequenz, ein Tower pro Flugplatz, Frequenzen im Spiel ansagen, die Begrüßung beim Aufschalten, die alten Einzelradio-Felder. |
-| **CH5 Speech** | Gemini-Key/-Modell/-Wiederholungen, die globale TTS-Stimme samt **List available voices**, Pre-Roll, Vosk-Modellordner, globales Hotword und seine akzeptierten Schreibweisen, Stille-Frames, die Zwischenansage, das Rate-Limit pro Pilot, die Karte zur Hotword-Genauigkeit samt Aufnahmen-Aufräumgrenzen und die Werte des Platzhalter-Detektors. |
+| **CH5 Speech** | Gemini-Key/-Modell/-Wiederholungen, die globale TTS-Stimme samt **List available voices** und 🔊-*Listen*-Knopf, der Testsatz für alle Listen-Knöpfe, Pre-Roll, Vosk-Modellordner, globales Hotword und seine akzeptierten Schreibweisen, Stille-Frames, die Zwischenansage, das Rate-Limit pro Pilot, die Karte zur Hotword-Genauigkeit samt Aufnahmen-Aufräumgrenzen und die Werte des Platzhalter-Detektors. |
 | **CH6 Phrases** | Die Trigger-/Antworttabelle plus `RestrictToKnownPhrases`, die Fallback-Antwort und die Radio-Check-Karte. |
 | **CH7 Vocabulary** | Die Hinweiswortliste als Chips, wobei alles, was auch eine Triggerphrase ist, rot markiert wird; darunter deine Korrekturen (`corrections.json`) und die Liste dessen, was der Bot gehört und nicht verstanden hat — daraus wird mit einem Klick eine Korrektur. |
 | **CH9 Discord** | Hauptschalter und Webhook-URL. |
@@ -997,6 +997,10 @@ Ein nicht vorhandener Name schlägt **stumm** fehl — die Aussendung passiert e
 
 **Zuweisen, ohne zu tippen:** bei dem betreffenden Radio **Pick a voice** drücken und einen Namen anklicken — oder das VOICE-Feld selbst anklicken, das dieselbe Liste aufklappt. Beides schreibt die exakte Schreibweise, und darauf kommt es an: Ein Stimmenname wird wörtlich verglichen, ein Tippfehler schlägt auf die oben beschriebene stumme Art fehl. Auf CH5 tun die Chips unter dem globalen Stimmenfeld dasselbe für den Standard.
 
+**Anhören, bevor man wählt:** Der Lautsprecher-Knopf 🔊 neben jeder Stimme — in *Voices on this machine* und *Pick a voice* auf CH4, neben dem VOICE-Feld jedes Radios (*Listen*), unter der globalen Stimme auf CH5 und neben der PILOT VOICE auf CH8 — spricht einen Beispielsatz über **die Lautsprecher dieses PCs**. Er nutzt dieselben Windows-Stimmen, mit denen ExternalAudio spricht: Was dort spielt, funktioniert auch auf Funk; eine fehlende Stimme meldet sich als fehlend, statt in einer anderen zu sprechen. Nochmal gedrückt, hört er auf.
+
+Gesagt wird ein Picture-Call mit dem Rufzeichen des Radios, bei der Pilotenstimme eine Bogey-Dope-Anfrage. **TEST SENTENCE FOR THE LISTEN BUTTONS** auf CH5 ersetzt das durch einen eigenen Satz (`{callsign}` wird eingesetzt); er liegt in der `editor.json` des Editors, nicht in der `config.json`. Ein leeres Stimmenfeld spielt, was ExternalAudio selbst wählt (weiblich, en-GB, sofern `--gender`/`--culture` in den Zusatzargumenten nichts anderes sagen). Cloud-Stimmen (Azure, Google) lassen sich hier nicht abspielen — nur über SRS —, und der Funkklang gehört nicht zur Vorschau.
+
 #### Mehr SAPI5-Stimmen bekommen
 
 Dafür gibt es keinen Download-Link. Windows installiert seit Jahren OneCore-Stimmen, ExternalAudio liest die SAPI5-Liste, und die beiden überschneiden sich kaum — die ehrliche Antwort sind daher drei Wege, der günstigste zuerst. Nach jedem davon **List available voices** drücken und dieser Liste glauben, nicht den Windows-Einstellungen.
@@ -1346,7 +1350,7 @@ Dasselbe von Hand:
 
 **Alle anderen sehen nichts, der Absender sieht seine eigene Zeile.** Der Hook versteckt die Nachricht vor allen anderen Spielern. DCS zeigt den eigenen Chat aber auf dem eigenen Bildschirm an, bevor der Server gefragt wird, und das kann kein Hook zurücknehmen. Deshalb ist die Anfrage lesbar gedacht — ihr Absender liest sie. Eine Zeile, die *nicht* mit Zeichen und Rufzeichen beginnt, bleibt immer unangetastet.
 
-**Läuft der Bot nicht, wird nichts versteckt.** Der Bot schreibt `callsigns.txt` in diesem Ordner alle zehn Sekunden neu; ist die Datei älter als eine Minute, lässt der Hook jede Nachricht durch. Eine Anfrage, die niemand beantwortet, ist besser sichtbar als verschluckt. Über dieselbe Datei weiß der Hook, welche Rufzeichen zählen — ein umbenanntes Funkgerät braucht also keine Änderung am Hook.
+**Läuft der Bot nicht, wird nichts versteckt.** Der Bot schreibt `callsigns.txt` in diesem Ordner alle zehn Sekunden neu; ist die Datei älter als eine Minute, lässt der Hook jede Nachricht durch. Eine Anfrage, die niemand beantwortet, ist besser sichtbar als verschluckt. Über dieselbe Datei weiß der Hook, welche Rufzeichen zählen — ein umbenanntes Funkgerät braucht also keine Änderung am Hook. Daneben hält der Bot `wheel.txt` aktuell — ob ein Funkgerät taktische und Platz-Calls beantwortet und wer einen Threat Circle laufen hat —, daraus sagt der Hook den Funkrädern, was sie ausgrauen ([8.8](#88-das-funkrad-für-den-pc-des-piloten)).
 
 **Der Ordner wird nicht geraten**, weil der Bot nicht erkennen kann, welcher von mehreren Saved-Games-Ordnern zum laufenden Server gehört, und ein falscher Tipp still scheitert: Der Hook schreibt in den einen Ordner, der Bot liest den anderen. Beim Start warnt der Bot, wenn der Hook nicht zwei Ebenen über `ChatBridgeFolder` liegt, wo er sein müsste. Der Editor zeigt dieselbe Warnung, läuft aber womöglich auf einem anderen PC als der Server.
 
@@ -1354,7 +1358,7 @@ Es gelten dieselben Regeln wie über Funk: `RestrictToOwnCoalition`, das Ratenli
 
 ### 8.8 Das Funkrad, für den PC des Piloten
 
-Das Funkrad ist ein kleines Programm auf dem PC des **Piloten**. Es zeigt die Calls des Bots als Rad über DCS; eine Auswahl geht genau so raus wie eine Anfrage, die in den Chat getippt wird ([8.7](#87-anfragen-über-den-chat)). Auf dem Server muss also zuerst die Chat-Brücke laufen. Am Server selbst ändert das Funkrad nichts.
+Das Funkrad ist ein kleines Programm auf dem PC des **Piloten**. Es zeigt die Calls des Bots als Rad über DCS; eine Auswahl geht genau so raus wie eine Anfrage, die in den Chat getippt wird ([8.7](#87-anfragen-über-den-chat)). Auf dem Server muss also zuerst die Chat-Brücke laufen. Der Server braucht nur `Darkstar-ChatBridge.lua` aus 8.7; sie sagt jedem Rad auch, was der Bot gerade beantwortet, damit das Rad ausgrauen kann, was unbeantwortet bliebe.
 
 **Einrichten auf dem PC eines Piloten:**
 
@@ -1370,12 +1374,18 @@ DCS muss **im Fenster oder randlos** laufen (Standard). Ein exklusives Vollbild-
 | Rad-Taste oder Rad-Knopf | Öffnet das Rad. Nochmal gedrückt: sendet das markierte Segment oder schließt das Rad, wenn keines markiert ist. |
 | `1`–`7` (Zahlenreihe oder Ziffernblock) | Wählt dieses Segment sofort: sendet es oder öffnet sein Unterrad. |
 | Coolie-Hat oder ← / → | Markiert ein Segment — der Hat nach Richtung, Segment 1 oben. `Enter` oder der Rad-Knopf wählt es. Im Unterrad muss der Hat erst in die Mitte zurück, damit der Druck, der es geöffnet hat, nicht gleich mitwählt. |
+| `Enter` ohne Markierung oder `0` | Sendet den letzten Call noch einmal — welchen, zeigt die Mitte neben einer *ENTER*-Taste. Bleibt über Neustarts erhalten. |
+| `+` / `-` (Haupttastatur oder Ziffernblock) | Macht das offene Rad eine Stufe größer oder kleiner; die Größe bleibt für das nächste Mal. |
 | `Backspace` oder der Rad-Knopf ohne Markierung im Unterrad | Zurück zur obersten Ebene. |
 | `Esc` | Schließt das Rad. |
 
-Sieben Segmente, immer an derselben Stelle, damit der Daumen sie ohne Hinsehen findet, jedes mit eigener Hat-Richtung: *Bogey dope*, *Threat check*, *Picture*, *Alpha check*, *Threat circle ▸*, *Airfield ▸*, *Radio check*. Die beiden mit ▸ öffnen ein Unterrad: *Threat circle* bietet die Radien aus `ThreatCircleRadii` (20, 30, 40, 60, 80 NM) und *Off*; *Airfield* bietet *Runway in use*, *ATIS* und *Divert*. Taktische Segmente sind bernsteinfarben, Platz-Segmente blau, der Radio Check grau; die Mitte zeigt die markierte Zeile, wie sie getippt wird, und was die Pilotenstimme sagt. Tasten erreichen das Rad nur bei DCS im Vordergrund und offenem Rad — sonst tippen sie normal.
+Sieben Segmente, immer an derselben Stelle, damit der Daumen sie ohne Hinsehen findet, jedes mit eigener Hat-Richtung: *Bogey dope*, *Threat check*, *Picture*, *Alpha check*, *Threat circle ▸*, *Airfield ▸*, *Radio check*. Die beiden mit ▸ öffnen ein Unterrad: *Threat circle* bietet die Radien aus `ThreatCircleRadii` (20, 30, 40, 60, 80 NM) und *Off*; *Airfield* bietet *Runway in use*, *ATIS* und *Divert*. Taktische Segmente sind bernsteinfarben, Platz-Segmente blau, der Radio Check grau; die Mitte zeigt die markierte Zeile, wie sie getippt wird, und was die Pilotenstimme sagt. Lange Beschriftungen werden kleiner, bis sie ins Segment passen; die Schrift ist Bahnschrift, wo Windows sie hat. Tasten erreichen das Rad nur bei DCS im Vordergrund und offenem Rad — sonst tippen sie normal.
 
-**Was der Pilot sieht:** die Anfrage im eigenen Chat, als `» Overlord: Picture` — sonst sieht sie niemand, wie in 8.7. Wurde eine Auswahl nicht gesendet, meldet das Symbol im Infobereich das innerhalb von drei Sekunden: DCS muss in einer Mehrspielermission sein, **als Client mit einem Server verbunden**, und der Hook muss installiert sein. Wer die Mission selbst hostet, ist der Server und kann das Rad so nicht nutzen.
+**Ausgegraute Segmente.** Ein Segment, das der Bot nicht beantworten würde, bleibt an seinem Platz — der Hat findet es weiter blind —, wird aber blass gezeichnet, mit dem Grund darunter: *not answered on this server*, wenn kein Funkgerät taktische bzw. Platz-Calls beantwortet, *no threat circle running* bei *Off*. Wählen zeigt nur diesen Grund; gesendet wird nichts. *Radio check* wird nie ausgegraut. Läuft der Bot gar nicht, sagt die Mitte *Darkstar is not running on this server*, und nichts wird ausgegraut — eine Auswahl geht also wie bisher raus.
+
+Woher das kommt: Nach der ersten Auswahl eines Piloten aus dem Rad schickt der Server-Hook diesem Piloten — nur ihm — eine Zeile wie `» Overlord wheel: tactical on, airfield off, threat circle off`, und wieder, sobald sie sich ändert. Sein Client-Hook reicht sie an das Rad weiter. Vor der ersten Auswahl oder mit einem älteren Server-Hook graut das Rad nichts aus. Eine getippte Zeile dieser Form wird versteckt und ignoriert; niemand kann so das Rad eines anderen Piloten ausgrauen.
+
+**Was der Pilot sieht:** die Anfrage im eigenen Chat, als `» Overlord: Picture` — sonst sieht sie niemand, wie in 8.7 — und die Zeile `» Overlord wheel: …` des Servers, wenn sich der Zustand ändert. Wurde eine Auswahl nicht gesendet, meldet das Symbol im Infobereich das innerhalb von drei Sekunden: DCS muss in einer Mehrspielermission sein, **als Client mit einem Server verbunden**, und der Hook muss installiert sein. Wer die Mission selbst hostet, ist der Server und kann das Rad so nicht nutzen.
 
 | Einstellung in `wheel.json` | Standard | Was sie entscheidet |
 |---|---|---|
@@ -1384,10 +1394,13 @@ Sieben Segmente, immer an derselben Stelle, damit der Daumen sie ohne Hinsehen f
 | `KeyCode`, `KeyName` | Rollen | Die Rad-Taste. Wird von *Learn…* gesetzt. |
 | `JoystickId`, `JoystickButton` | keiner | Der Rad-Knopf. Wird von *Learn…* gesetzt. |
 | `UseHat` | `true` | Ob der erste Hat dieses Joysticks ein Segment wählt. Ein Hat, den auch DCS benutzt, bewegt dort ebenfalls etwas. |
-| `Size` | `0.5` | Größe des Rads als Anteil der Höhe des DCS-Fensters. |
+| `Size` | `0.5` | Größe des Rads als Anteil der Höhe des DCS-Fensters, 0.25–0.95. `+` und `-` ändern sie in Schritten von 0.05. |
+| `LastLabel`, `LastChatText`, `LastSpoken`, `LastGroup` | leer | Der zuletzt gesendete Call, für `Enter` und `0`. Schreibt das Rad selbst; leer heißt, es gibt noch nichts zu wiederholen. |
 | `ThreatCircleRadii` | `[20, 30, 40, 60, 80]` | Die Radien im Unterrad des Threat Circle, in NM. Höchstens sechs, je 1–150; alles andere fällt weg, eine leere Liste ergibt die Vorgaben. |
 
-Die Datei liegt auf dem PC des Piloten unter `%LOCALAPPDATA%\Darkstar\wheel.json`. Der Joystick wird über die Gamecontroller-Schnittstelle von Windows gelesen; sie sieht die ersten 32 Knöpfe und den ersten Hat eines Geräts.
+Die Datei liegt auf dem PC des Piloten unter `%LOCALAPPDATA%\Darkstar\wheel.json`. Der Joystick wird über die Gamecontroller-Schnittstelle von Windows gelesen; sie sieht die ersten 32 Knöpfe und den ersten Hat eines Geräts. Ein Knopf, der beim Start des Rads schon gedrückt ist (ein eingeschalteter Schalter), öffnet es nicht; erst der nächste Druck.
+
+**Ein Bild des Rads**, ohne DCS: `Darkstar.Wheel.exe --wheel-png wheel.png` zeichnet drei Ansichten (oberste Ebene, ein ausgegrautes Segment, das Unterrad des Threat Circle) mit der eigenen `wheel.json` in ein PNG und beendet sich — praktisch für ein Staffel-Briefing oder eine Fehlermeldung. Ein laufendes Rad wird nicht gestört.
 
 **Für die Staffel bauen:** `build-installer.ps1` baut `installer\output\DARKSTAR-Wheel-Setup-<Version>.exe` neben dem Server-Installer — die eine Datei für die Piloten. Aktualisieren heißt, das neuere Setup ausführen; es beendet ein laufendes Rad vorher und behält `wheel.json`. Die Deinstallation entfernt die Hooks, die es geschrieben hat, aber nicht `wheel.json`. Ohne Setup: den Ordner des Rads und `dcs\Scripts\Hooks\Darkstar-Wheel.lua` von Hand kopieren. Siehe [Installer bauen](building-the-installer.md#the-radio-wheels-setup).
 
@@ -1578,6 +1591,7 @@ Ein Reconnect löst **keine** Welle von Begrüßungen aus: der Bot weiß weiterh
 | **Aussendung an einen entfernten SRS-Server kommt nicht an** | `DCS-SR-ExternalAudio.exe` wird derzeit ohne Serverparameter aufgerufen und sendet damit an `127.0.0.1`. Bei entferntem SRS-Server bleiben die Antworten lokal. Den richtigen Parameternamen in `--help` nachsehen und einbauen lassen. |
 | **Funkrad: eine Meldung sagt *"Picture" was not sent*** | DCS ist nicht als Client mit einem Server verbunden (Einzelspieler, oder die Mission selbst gehostet), oder dem geflogenen DCS fehlt der Hook. Das Funkrad-Setup erneut ausführen, dieses DCS anhaken, DCS neu starten. |
 | **Funkrad: die Anfrage steht in meinem Chat, aber es kommt keine Antwort** | Die Serverseite: `ChatBridgeEnabled` aus, `ChatBridgeFolder` falsch oder der Server-Hook fehlt — das Server-Log zeigt für jede angekommene Anfrage eine `[Chat]`-Zeile. Außerdem prüfen, ob `Callsign` in `wheel.json` eines der Rufzeichen des Bots ist. |
+| **Funkrad: ein Segment ist ausgegraut** | Der Bot hat kein Funkgerät, das diese Art Call beantwortet (CH4: *Tactical*, *Airfield*), oder bei *Off* läuft kein eigener Threat Circle. Der Grund steht unter dem Segment. |
 | **Funkrad öffnet sich nicht** | Es reagiert nur, solange DCS im Vordergrund ist, und DCS muss im Fenster oder randlos laufen. Prüfen, ob das Symbol im Infobereich da ist (Autostart ist eine Wahl im Setup) und welche Taste oder welcher Knopf angelernt ist. |
 
 Kommst du nicht weiter: Die Logdatei samt den `[STT]`-Zeilen rund um den Fehler erklärt das meiste — und genau das gehört in einen Fehlerbericht (mit geschwärztem `GeminiApiKey`, `DiscordWebhookUrl` und `DcsGrpcApiKey`).
