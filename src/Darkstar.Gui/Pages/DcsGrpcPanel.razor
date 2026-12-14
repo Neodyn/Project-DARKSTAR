@@ -33,6 +33,21 @@
     <input type="password" @bind="Store.Config.DcsGrpcApiKey" disabled="@(!Store.Config.DcsGrpcEnabled)" />
 </div>
 
+@* Where DCS is installed on the bot's machine: the taxi networks are files under its Mods\terrains,
+   which DCS-gRPC does not offer. Empty = found automatically (DcsInstall.Find). *@
+<div class="field">
+    <label>DCS INSTALLATION FOLDER (for the taxi networks, empty = automatic)</label>
+    <div class="path-row">
+        <input type="text" @bind="Store.Config.DcsInstallFolder" @bind:after="ForgetDcsLookup" placeholder="@DcsPlaceholder" />
+        <button class="browse" @onclick="BrowseDcsInstallFolder">Browse...</button>
+    </div>
+    <div class="hint">
+        Found: @DcsFoundText. The bot looks on <em>its own</em> machine: the folder the chat bridge hook reports, then the
+        registry, Steam and the usual folders. Check what it makes of the taxi networks with
+        <code>Darkstar.exe --taxi-check</code> while a mission runs.
+    </div>
+</div>
+
 <div class="actions">
     <button class="btn primary" @onclick="RunTest" disabled="@(_testing || !Store.Config.DcsGrpcEnabled)">
         <BtnIcon Name="test" Busy="@_testing" />
@@ -1312,6 +1327,26 @@ else
     {
         try { return ChatBridge.ResolveFolder(Store.Config.ChatBridgeFolder); }
         catch { return ""; }
+    }
+
+    // Looking for DCS reads the registry and probes every drive, so it is done once and again
+    // only after the field changed - not on every render.
+    private (DcsInstall.Found? Found, List<string> Looked)? _dcsLookup;
+
+    private DcsInstall.Found? FoundDcs => (_dcsLookup ??= DcsInstall.Find(Store.Config)).Found;
+
+    private string DcsFoundText => FoundDcs is { } found ? $"{found.Folder} ({found.How})" : "nothing on this PC";
+
+    private string DcsPlaceholder => FoundDcs?.Folder ?? @"C:\Program Files\Eagle Dynamics\DCS World Server";
+
+    private void ForgetDcsLookup() => _dcsLookup = null;
+
+    private void BrowseDcsInstallFolder()
+    {
+        var picked = Picker.PickFolder("Select the DCS installation folder (the one with bin\\DCS.exe)", Store.Config.DcsInstallFolder);
+        if (picked == null) return;
+        Store.Config.DcsInstallFolder = picked;
+        _dcsLookup = null;
     }
 
     private void BrowseChatBridgeFolder()

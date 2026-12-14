@@ -64,6 +64,7 @@ The bot (`src/Darkstar.Bot/`):
 | `SrsConnection.cs`, `SrsModels.cs`, `SrsAudioPacket.cs` | SRS external-AWACS protocol: TCP JSON sync, UDP voice packets. |
 | `OpusCodec.cs` | Opus decode, one decoder per sender GUID (decoder state is per stream and not thread-safe). |
 | `HotwordDetector.cs`, `VoskHotwordDetector.cs` | The detector interface, the Vosk implementation, and the energy-threshold fallback. |
+| `TaxiCheckRunner.cs` | `--taxi-check [airfield]`: loads the running mission's airfields and the map's taxi networks and writes the HTML report (`TaxiCheck`). Reads only. |
 | `HotwordTestRunner.cs` | `--test-hotword`: replays recordings through the real detector, compares audio paths, proposes wake-word variants. |
 | `GeminiClient.cs` | Transcription + reply in one call, retries, fallback model, the prompt itself. |
 | `ExternalAudioSender.cs` | Runs `DCS-SR-ExternalAudio.exe` to transmit, with the per-radio voice. |
@@ -94,6 +95,14 @@ The bot (`src/Darkstar.Bot/`):
 | `TowerPlan.cs` | Turning a mission's airfields into one tower radio each. Pure; the GUI applies the result. |
 | `FrequencyAnnouncer.cs` | F10 markers and the startup message that tell pilots the generated frequencies. |
 | `TuneInGreeting.cs` | Greeting a pilot who tunes onto a frequency — and, mostly, deciding when not to. |
+| `TaxiNetwork.cs` | One airfield's taxi network from DCS's `.rn4` file — the reader follows DCS-ATC's reverse engineering of the undocumented format (Rollnetz.cs, GPL-3.0) — plus snapping to it and Dijkstra routing along usable edges. Lines may be stored either way; "along" always counts from a line's first point. |
+| `TaxiAirfield.cs` | Runways, stands and airfields in map coordinates (x north, z east, as DCS and the `.rn4` files use), the Eval query that reads them, and matching networks to airfields by content. |
+| `TaxiPlanner.cs` | Routes without names: the holding point drawn on the hold line nearest the start of the runway, the route there or to the nearest free stand, the turns at junctions and every runway crossed with where to hold short. Runway edges are never part of a route. |
+| `DcsInstall.cs` | Finding the DCS installation (config, chat bridge hook, registry incl. other users' profiles, Steam, usual folders) and a map's folder under `Mods\terrains` (via `entry.lua` when the names differ). |
+| `DcsTaxiService.cs` | Map, airfields and declination from DCS-gRPC plus the map's networks, in one snapshot. |
+| `TaxiCheck.cs` | The `--taxi-check` report: per airfield the match, sample routes with the clearance text, and an SVG drawing. |
+| `TowerCalls.cs` | The tower that notices takeoffs and landings: which radio is that airbase's tower, whether SRS shows the pilot on it, the sentences, and the state that keeps touch-and-goes, bounces and duplicates quiet. |
+| `DcsFlightEvents.cs` | Takeoff and land events from DCS-gRPC's event stream, in their own subscription, turned into `TowerCalls.FlightEvent`. |
 | `VersionInfo.cs` | Which build this is: the version and build time the installer script stamped in. |
 | `WindowsServiceManager.cs` | Install/start/stop/remove the service, via PowerShell rather than parsing localized `sc.exe` output. |
 
@@ -158,6 +167,8 @@ One command, a readable transcript, exit code 0 when every assertion held. No SR
 | `PilotNameTests.cs` | Matching an SRS name to a DCS pilot, rule by rule, including the cases it must refuse. |
 | `AirfieldTests.cs` | Runway selection, ATIS units, the radio roles and the handoff. |
 | `TranscriptCorrectionTests.cs` | The spelling table held to spelling only, the operator's corrections and their limits, near-miss callsigns (and that request words never become names), flight numbers said as one number, both files on disk, the list of misses, and where it is all wired in. |
+| `TaxiNetworkTests.cs` | A small airfield built in the test and written as a `.rn4` file in the layout the reader expects (no real file is ever in the repo): reading, lines stored either way, holding points, routes with turns and crossings, parking, matching, the report, finding DCS. |
+| `TowerCallsTests.cs` | Which tower speaks for which airbase (named, single, FARP, ambiguous), who counts as listening, the sentences, touch-and-go, bounce and repeat rules, the conversion from the DCS event, and the wiring. |
 | `PiperTests.cs` | Piper names and the catalogue (pinned revision, licences), the folder rules and what counts as a downloaded voice, the command line, WAV reading and the Ogg stream (closed, no sample short), zip entries kept inside their folder, and the fallback to a spoken reply. |
 | `VoicePreviewTests.cs` | The Listen buttons: the sample sentences, `{callsign}` and the length limit, the stand-in for an empty voice, the failure lines, and that the editor plays through one registered player that never throws. |
 | `SpeechUnderstandingTests.cs` | The hint list (order, tags off, no request phrase from the mission, the cap), Whisper's prompt, Gemini's instruction and schema, reading its answer, every case of asking back, the yes/no words against the request phrases, the read-back, and that the bot asks before anything reaches the mission data. |

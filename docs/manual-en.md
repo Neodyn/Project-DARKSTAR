@@ -286,6 +286,9 @@ The bot reads three JSON files next to its executable. All three are created wit
 | `TuneInGreetingEnabled` | `false` | Say hello when a pilot tunes onto one of the bot's frequencies. Off by default — SRS has no unicast, so it is heard by everybody on that frequency. |
 | `TuneInGreetingText` | `"{pilot}, {callsign}. {tactical} Say my callsign to be heard."` | What to say. `{pilot}`, `{callsign}` and `{tactical}` are filled in; an empty one leaves no gap behind. |
 | `TuneInGreetingGapSeconds` | `90` | Minimum seconds between greetings on one frequency, so a flight checking in together hears one. |
+| `TowerCallsEnabled` | `false` | The tower speaks up by itself after a takeoff ("airborne", handoff to the tactical radio) and a landing ("welcome back"). Needs DCS-gRPC; only to human pilots SRS shows on the tower's frequency. See [7 → The tower notices](#the-tower-notices-takeoffs-and-landings). |
+| `TowerDepartureText` | `"{pilot}, {tower}, airborne. {handoff} Good day."` | Said after takeoff. `{handoff}` = "Contact Overlord on …" when exactly one radio answers tactical requests. Empty = no call. |
+| `TowerArrivalText` | `"{pilot}, {tower}, welcome back. Vacate the runway when able, taxi to parking."` | Said a few seconds after landing, not after a touch-and-go. Empty = no call. |
 | `FrequencyHz` | `251000000` | Legacy single radio in Hz, only used while `Radios` is empty. |
 | `Modulation` | `"AM"` | Legacy single radio modulation. |
 
@@ -447,6 +450,7 @@ The bot never talks over a pilot: if the time expires while they are still trans
 | `DcsGrpcEnabled` | `false` | Master switch for everything that reads live mission data. |
 | `DcsGrpcAddress` | `"http://127.0.0.1:50051"` | Address of the DCS-gRPC server, including the scheme. |
 | `DcsGrpcApiKey` | `""` | DCS-gRPC 0.7.x has no authentication of its own — leave this empty unless you run it behind a proxy that requires a key. |
+| `DcsInstallFolder` | `""` | The DCS installation on the bot's machine, for the taxi networks under `Mods\terrains`. Empty = found automatically (chat bridge hook, registry, Steam, usual folders). See [7 → Taxi networks](#taxi-networks-preparing-taxi-instructions). |
 
 #### Tactical replies
 
@@ -642,7 +646,7 @@ The channels are grouped by what you are setting up rather than by their number 
 | Channel | Contents |
 |---|---|
 | **CH1 Connection** | Config folder, SRS host/port, client name, EAM password, the `DCS-SR-ExternalAudio.exe` path with a **Detect SRS installation** button, coalition, coalition restriction. |
-| **CH4 Radios** | The radios as a list, one line each — frequency, callsign, own wake word and voice, and what it answers (Tactical / Airfield / Positions, lit when answered) — that opens into its form: frequency, modulation, callsign, wake word, accepted wake-word spellings, voice with **Pick a voice**, the three role switches. **Add radio** at the top; generated towers listed separately. Below, as sections that open on demand and show in their head whether they are on: the voices on this machine, calls on the wrong frequency, one tower per airfield, announcing the frequencies in game, the tune-in greeting, the legacy single-radio fields. |
+| **CH4 Radios** | The radios as a list, one line each — frequency, callsign, own wake word and voice, and what it answers (Tactical / Airfield / Positions, lit when answered) — that opens into its form: frequency, modulation, callsign, wake word, accepted wake-word spellings, voice with **Pick a voice**, the three role switches. **Add radio** at the top; generated towers listed separately. Below, as sections that open on demand and show in their head whether they are on: the voices on this machine, calls on the wrong frequency, one tower per airfield, announcing the frequencies in game, the tune-in greeting, tower calls on takeoff and landing, the legacy single-radio fields. |
 | **CH5 Speech** | Gemini key/model/retries, the global TTS voice with **List available voices** and a 🔊 *Listen* button, the test sentence for every Listen button, the **Piper voices** card (download, listen, assign), pre-roll, Vosk model folder, global wake word and its accepted spellings, silence frames, the standby acknowledgement, the per-pilot rate limit, the wake-word accuracy card with recording retention, and the placeholder detector's settings. |
 | **CH6 Phrases** | The trigger/answer table plus `RestrictToKnownPhrases`, the fallback reply, and the radio-check card. |
 | **CH7 Vocabulary** | The hint word list as chips, with anything that is also a trigger phrase marked in red; below it your corrections (`corrections.json`) and the bot's list of what it heard and did not understand, from which a correction is one click. |
@@ -1111,6 +1115,42 @@ It is **off by default** (`TuneInGreetingEnabled`), and that is the important pa
 
 Switch it on while the generated tower frequencies are new to your pilots. Switch it off once they know them — at that point it is one more voice on a busy frequency.
 
+### The tower notices takeoffs and landings
+
+A tower that only answers when asked misses the two moments a real one never misses. So, optionally, it speaks up by itself:
+
+> *"Mobius 1-1, Batumi Tower, airborne. Contact Overlord on two five one decimal zero. Good day."*
+>
+> *"Mobius 1-1, Batumi Tower, welcome back. Vacate the runway when able, taxi to parking."*
+
+DCS raises a takeoff and a landing event for every aircraft, with the airbase it happened at; DCS-gRPC streams them, the same stream the F10 menu reads. So this needs **DCS-gRPC** and a radio that answers airfield requests, and nothing on the pilots' PCs.
+
+**Which tower speaks:** the one named after the airfield — *Batumi Tower* for Batumi, the way the tower generator above names them (a hand-built radio with that callsign counts too). With no such radio, a single airfield radio speaks for every airfield, but not at a FARP or on a ship. With several and none named for the field, nobody does.
+
+It is **off by default** (`TowerCallsEnabled`, CH4 → *Tower calls on takeoff and landing*), for the reason the greeting is: SRS has no unicast. The rules that keep it quiet:
+
+- **Human pilots only** — an AI flight taking off is nobody's business on the radio.
+- **Only when SRS shows the pilot on the tower's frequency.** A call to somebody already on the AWACS frequency is heard by everybody but them. A pilot whose SRS name cannot be matched to their DCS name counts as not tuned (either half of `CALLSIGN | handle` is enough).
+- **No welcome for a touch-and-go:** it waits a few seconds after the landing and is dropped if the pilot is airborne again; the takeoff right after a landing is not called either.
+- **Once per pilot and kind within a minute** — a bounced landing raises several landing events.
+- Not for the other coalition when the bot keeps to its own; queued behind whatever the radio is saying, like any reply.
+
+`{handoff}` names the tactical radio only when exactly one exists; otherwise the sentence does without it. Both texts are editable, and an empty one switches that call off. Everything is logged as `[Tower]`.
+
+### Taxi networks: preparing taxi instructions
+
+Taxi instructions are being built in stages. This first stage teaches the bot to read DCS's own taxi networks — pilots cannot ask for taxi yet, but you can check what the bot makes of your map:
+
+```
+Darkstar.exe --taxi-check
+```
+
+Run it on the server while a mission is running (DCS-gRPC with `evalEnabled = true`, as for the runway in use). It writes `taxi-check\taxi-check-<map>.html` next to `Darkstar.exe`: for every airfield whether a network was found, sample routes from three stands to the holding point of every runway direction and back to a free stand — in the words the tower will use — and a drawing of the field with the route in blue. `Darkstar.exe --taxi-check Batumi` checks one airfield.
+
+**Where the networks come from:** every map ships one file per airfield, `Mods\terrains\<map>\AirfieldsTaxiways\*.rn4`, which DCS uses to taxi AI aircraft. The bot reads them from the DCS installation **on its own machine** and never copies them anywhere. Their format is not documented; the reader follows the work of DCS-ATC, whose author worked it out. They contain no taxiway names, so instructions will name distances and turns, not *via Alpha, Bravo*.
+
+**Finding DCS:** `DcsInstallFolder` (CH8), or automatically — the folder the chat bridge hook reports (update the hook on CH8 to get this; it writes `dcs-folder.txt` into the bridge folder), the registry, Steam and the usual folders. A bot running as a Windows service sees none of your registry, which is what the hook is for. The report lists every place it looked.
+
 ### Giving a frequency a job
 
 By default every radio answers everything. Splitting the jobs is how you get a tower: on **CH4 Radios**, each radio has a three-way switch for **tactical requests** (bogey dope, picture, threat check, threat circle) and for **airfield requests** (runway in use, ATIS).
@@ -1555,6 +1595,7 @@ Each line is tagged with the part of the bot it came from. A startup line says w
 | `[Rate limit]` | A pilot went over the limit, and when they transmitted again while still over it | The second case is logged but **not** answered — that is the "spoken once, then silent" rule. |
 | `[Ack]` | The standby acknowledgement was armed, sent, or could not be sent | |
 | `[Greeting]` | A pilot tuned in and was greeted, with the running count | |
+| `[Tower]` | A takeoff or landing call was sent; at startup, whether tower calls are active or why not | With debug logging also the events that stayed silent and why — pilot not on the tower frequency, no tower for that airbase. |
 | `[Announce]` | How many F10 markers were placed, or why none were | |
 | `[Reply]` | The exact sentence that went out | Together with `[STT]` this is the whole conversation. |
 | `[ExternalAudio]` | `DCS-SR-ExternalAudio.exe` exited with an error code | The first place to look when the bot answers in the log but not on the radio. |
@@ -1589,6 +1630,7 @@ A reconnect does **not** produce a burst of tune-in greetings: the bot still kno
 | **Reply is generated but never heard** | `ExternalAudioExePath` wrong, or TTS voice not installed. Press **Detect SRS installation** on CH1, then test transmitting manually (see [chapter 4](#4-first-start)). The log names the detected path when the configured one doesn't exist. |
 | **Bot answers its own replies** | Should be impossible — the radio is self-muted while transmitting. If it happens anyway, please report it with the log. |
 | **Numbers are rattled off / hard to understand** | Switch `DcsIntelSlowSpeech` on (GUI: CH8 → **Replies** → *Slow, clearly spoken numbers*). If the voice itself is too fast overall, try a different `VoiceName`, or a speaking-rate flag via `ExternalAudioExtraArgs` if your SRS version supports one. |
+| **The tower says nothing after takeoff or landing** | Check the startup line `[Tower] Tower calls active` — otherwise DCS-gRPC or an airfield radio is missing. With debug logging, `[Tower]` says why each event stayed silent: usually the pilot was not on the tower's frequency in SRS, or the airbase has no tower named after it while several airfield radios exist. |
 | **A Piper voice speaks in the Windows voice instead** | The `[Piper]` line says why: Piper or the voice not downloaded, or Piper failed. Download on CH5 → Piper voices, in the editor that works on the bot's own folder — Piper is looked for only in its `piper\` subfolder. |
 | **A radio went silent after a voice was set** | The voice name isn't one this machine has. Press **List available voices** on CH4 and use a name from that list — Windows' "natural" voices are usually not among them. The startup log names each radio's voice, and `[ExternalAudio:ERR]` lines show the tool's own complaint. |
 | **"Where is X" is answered with "say again, which aircraft?"** | The name has to follow the trigger phrase: *"where is Springfield 2-1"*, not *"Springfield 2-1, where is he"*. See [7 → Where is somebody](#where-is-somebody). |

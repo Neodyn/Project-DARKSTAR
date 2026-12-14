@@ -170,6 +170,14 @@ public sealed class AppConfig
     /// <summary>Address of the DCS-gRPC server, e.g. "http://127.0.0.1:50051". Must include the http:// scheme.</summary>
     public string DcsGrpcAddress { get; set; } = "http://127.0.0.1:50051";
 
+    /// <summary>
+    /// The DCS installation on this machine, for the taxi networks DCS keeps under
+    /// Mods\terrains\&lt;map&gt;\AirfieldsTaxiways (see TaxiNetwork). Empty = found automatically: what
+    /// the chat bridge hook reported, then the registry, Steam and the usual folders (DcsInstall).
+    /// Set it when the bot runs as a service and finds nothing, or to pick one of several copies.
+    /// </summary>
+    public string DcsInstallFolder { get; set; } = "";
+
     /// <summary>Only needed if DCS-gRPC has authentication enabled on the server (GRPC.authorization_required). Leave empty otherwise.</summary>
     public string DcsGrpcApiKey { get; set; } = "";
 
@@ -537,6 +545,33 @@ public sealed class AppConfig
     /// together hears one and not four.
     /// </summary>
     public double TuneInGreetingGapSeconds { get; set; } = 90;
+
+    // ----- Tower calls on takeoff and landing ---------------------------------------------------
+
+    /// <summary>
+    /// Whether the tower speaks up by itself when a pilot takes off or lands at its airfield:
+    /// "airborne, contact Overlord" and "welcome back". Needs DCS-gRPC (the takeoff and landing
+    /// events come from there) and a radio answering airfield requests - see TowerCalls for which
+    /// tower speaks and the rules that keep it quiet (human pilots only, only when SRS shows them
+    /// on the tower's frequency, no welcome for a touch-and-go).
+    ///
+    /// Off by default for the same reason as the tune-in greeting: SRS has no unicast, and this is
+    /// the bot talking without being asked.
+    /// </summary>
+    public bool TowerCallsEnabled { get; set; } = false;
+
+    /// <summary>
+    /// What the tower says when a pilot is airborne. <c>{pilot}</c>, <c>{tower}</c>, and
+    /// <c>{handoff}</c> - "Contact Overlord on two five one decimal zero." when exactly one radio
+    /// answers tactical requests, nothing otherwise. Empty = no departure calls.
+    /// </summary>
+    public string TowerDepartureText { get; set; } = "{pilot}, {tower}, airborne. {handoff} Good day.";
+
+    /// <summary>
+    /// What the tower says a few seconds after a pilot has landed (not after a touch-and-go).
+    /// <c>{pilot}</c> and <c>{tower}</c>. Empty = no welcome.
+    /// </summary>
+    public string TowerArrivalText { get; set; } = "{pilot}, {tower}, welcome back. Vacate the runway when able, taxi to parking.";
 
     // ----- Rate limiting --------------------------------------------------------------------
 
@@ -1412,6 +1447,18 @@ public sealed class AppConfig
                     Warn($"  {hint}");
             }
         }
+
+        // A folder named by hand that holds no DCS: the taxi networks would silently be missing.
+        if (!string.IsNullOrWhiteSpace(config.DcsInstallFolder) && !DcsInstall.LooksLikeDcs(config.DcsInstallFolder) &&
+            !DcsInstall.LooksLikeDcs(Path.GetDirectoryName(config.DcsInstallFolder.Trim().TrimEnd('\\', '/'))))
+            Warn($"DcsInstallFolder ('{config.DcsInstallFolder}') holds no DCS (no bin\\DCS.exe or bin\\DCS_server.exe) - " +
+                 "the taxi networks cannot be read. Leave it empty to have it found automatically.");
+
+        if (config.PiperLengthScale is < PiperVoices.MinLengthScale or > PiperVoices.MaxLengthScale)
+            Warn($"PiperLengthScale ({config.PiperLengthScale}) is outside {PiperVoices.MinLengthScale}-{PiperVoices.MaxLengthScale} and will be clamped.");
+
+        if (config.TowerCallsEnabled && !config.DcsGrpcEnabled)
+            Warn("TowerCallsEnabled is on, but DcsGrpcEnabled is off - takeoffs and landings come from DCS-gRPC, so the tower will stay silent.");
 
         if (config.HotwordEnergyThreshold is < 0 or > 32767)
             Warn($"HotwordEnergyThreshold ({config.HotwordEnergyThreshold}) should be between 0 and 32767.");

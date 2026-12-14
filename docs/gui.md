@@ -309,7 +309,7 @@ the new radio's form; with only one radio, that one is open from the start.
 
 **The rest of the page** is a column of sections that open on a click and say in their head
 whether they are on: *Voices on this machine*, *Calls on the wrong frequency*, *One tower per
-airfield*, *Announce the frequencies in game*, *Greet a pilot who tunes in* and *Legacy
+airfield*, *Announce the frequencies in game*, *Greet a pilot who tunes in*, *Tower calls on takeoff and landing* and *Legacy
 single-radio fields* (open by itself when there are no radios). The long explanations behind a
 field are folded under a **+** line next to it. Search opens whatever section or radio its hit is
 in.
@@ -412,6 +412,14 @@ feature's most important documentation. SRS has no unicast, so the greeting is h
 on the frequency rather than by the pilot who caused it, which is why it ships switched off. The
 card says what the throttles guarantee (once per client per frequency for the whole session; one
 greeting for a flight of four checking in together) and when to switch it off again.
+
+### Tower calls on takeoff and landing
+
+A toggle and the two sentences — after takeoff (`{pilot}`, `{tower}`, `{handoff}`) and after landing
+(`{pilot}`, `{tower}`); an empty one switches that call off. Like the greeting card it ships off and
+carries a warning card, here saying which tower speaks (the one named after the airfield, else a
+single airfield radio, never at a FARP or on a ship) and when it stays silent: AI traffic, a pilot
+SRS does not show on the tower's frequency, a repeat within a minute, the other coalition.
 
 If the radio list is empty, a notice explains that the bot falls back to the legacy single-radio
 fields, editable in their own card below.
@@ -522,7 +530,9 @@ settings nothing can reach.
 ### Server & test
 
 A toggle for `DcsGrpcEnabled`, the server address and optional API key (both disabled while the
-toggle is off), and a **Test connection** button.
+toggle is off), the DCS installation folder for the taxi networks (empty = automatic; the hint
+shows what `DcsInstall.Find` found and how, looked up once and again after the field changes),
+and a **Test connection** button.
 
 The test calls `DcsGrpcTester.TestConnectionAsync` against `MissionService.GetScenarioCurrentTime`
 — which confirms both that a DCS-gRPC server is reachable and that it is receiving data from a

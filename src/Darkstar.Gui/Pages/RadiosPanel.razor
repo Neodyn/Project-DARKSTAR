@@ -369,6 +369,61 @@
     </div>
 </details>
 
+@* The tower that notices takeoffs and landings - TowerCalls in Core, the rules in its summary. *@
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Tower calls on takeoff and landing</span>
+        <span class="badge @(Store.Config.TowerCallsEnabled ? "" : "muted")">@(Store.Config.TowerCallsEnabled ? "on" : "off")</span>
+    </summary>
+
+    <div class="section-body">
+        <div class="toggle-row">
+            <div>
+                <div>Tower speaks up by itself</div>
+                <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                    After a takeoff the airfield's tower says "airborne" and hands the pilot to the tactical radio;
+                    after a landing it welcomes them back. Needs DCS-gRPC and a radio answering airfield requests.
+                </div>
+            </div>
+            <button class="toggle @(Store.Config.TowerCallsEnabled ? "on" : "")"
+                    @onclick="() => Store.Config.TowerCallsEnabled = !Store.Config.TowerCallsEnabled">
+                <span class="knob"></span>
+            </button>
+        </div>
+
+        <div style="opacity:@(Store.Config.TowerCallsEnabled ? "1" : "0.5")">
+            <div class="field">
+                <label>AFTER TAKEOFF</label>
+                <input type="text" @bind="Store.Config.TowerDepartureText" />
+                <div class="hint">
+                    <code>{pilot}</code> the pilot, <code>{tower}</code> the tower's callsign, <code>{handoff}</code>
+                    "Contact Overlord on two five one decimal zero." — when exactly one radio answers tactical
+                    requests. Empty = no call after takeoff.
+                </div>
+            </div>
+
+            <div class="field" style="margin-bottom:0">
+                <label>AFTER LANDING</label>
+                <input type="text" @bind="Store.Config.TowerArrivalText" />
+                <div class="hint">
+                    <code>{pilot}</code> and <code>{tower}</code>. Said a few seconds after touchdown, and not at all
+                    after a touch-and-go. Empty = no welcome.
+                </div>
+            </div>
+        </div>
+
+        <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:10px 0 0">
+            <div style="font-size:11.5px;color:var(--accent)">
+                <strong>Which tower, and when it stays silent.</strong> The tower named after the airfield speaks
+                (<em>Batumi Tower</em> for Batumi, as the generator above names them); a single airfield radio speaks for
+                every airfield, but not at a FARP or on a ship. Only human pilots, only when SRS shows them on the tower's
+                frequency, never twice within a minute, and nothing for the other coalition when the bot keeps to its own.
+            </div>
+        </div>
+    </div>
+</details>
+
 <details class="card section" open="@(Store.Config.Radios.Count == 0)">
     <summary>
         <span class="chev" aria-hidden="true">›</span>

@@ -286,6 +286,9 @@ Der Bot liest drei JSON-Dateien neben seiner EXE. Alle drei werden bei Bedarf mi
 | `TuneInGreetingEnabled` | `false` | Begrüßt einen Piloten, der eine der Frequenzen des Bots einstellt. Standardmäßig aus — SRS kennt kein Unicast, es hören also alle auf dieser Frequenz mit. |
 | `TuneInGreetingText` | `"{pilot}, {callsign}. {tactical} Say my callsign to be heard."` | Was gesagt wird. `{pilot}`, `{callsign}` und `{tactical}` werden eingesetzt; ein leerer Platzhalter hinterlässt keine Lücke. |
 | `TuneInGreetingGapSeconds` | `90` | Mindestabstand zwischen zwei Begrüßungen auf einer Frequenz, damit ein gemeinsam einbuchender Flight eine hört. |
+| `TowerCallsEnabled` | `false` | Der Tower meldet sich von selbst nach einem Start („airborne“, Übergabe ans taktische Radio) und einer Landung („welcome back“). Braucht DCS-gRPC; nur an menschliche Piloten, die SRS auf der Tower-Frequenz zeigt. Siehe [7 → Der Tower bemerkt](#der-tower-bemerkt-starts-und-landungen). |
+| `TowerDepartureText` | `"{pilot}, {tower}, airborne. {handoff} Good day."` | Nach dem Start gesagt. `{handoff}` = „Contact Overlord on …“, wenn genau ein Radio taktische Anfragen beantwortet. Leer = kein Ruf. |
+| `TowerArrivalText` | `"{pilot}, {tower}, welcome back. Vacate the runway when able, taxi to parking."` | Ein paar Sekunden nach der Landung gesagt, nicht nach einem Touch-and-go. Leer = kein Ruf. |
 | `FrequencyHz` | `251000000` | Altes Einzelradio in Hz, nur verwendet solange `Radios` leer ist. |
 | `Modulation` | `"AM"` | Modulation des alten Einzelradios. |
 
@@ -448,6 +451,7 @@ Der Bot funkt nie dazwischen: Läuft die Zeit ab, während der Pilot noch sendet
 | `DcsGrpcEnabled` | `false` | Hauptschalter für alles, was Live-Missionsdaten liest. |
 | `DcsGrpcAddress` | `"http://127.0.0.1:50051"` | Adresse des DCS-gRPC-Servers, inklusive Schema. |
 | `DcsGrpcApiKey` | `""` | DCS-gRPC 0.7.x hat keine eigene Authentifizierung — leer lassen, außer du betreibst es hinter einem Proxy, der einen Schlüssel verlangt. |
+| `DcsInstallFolder` | `""` | Die DCS-Installation auf dem Rechner des Bots, für die Rollnetze unter `Mods\terrains`. Leer = automatisch gefunden (Chat-Bridge-Hook, Registry, Steam, übliche Ordner). Siehe [7 → Rollnetze](#rollnetze-rollanweisungen-vorbereiten). |
 
 #### Taktische Antworten
 
@@ -643,7 +647,7 @@ Die Kanäle sind danach gruppiert, was man gerade einrichtet, nicht nach ihrer N
 | Kanal | Inhalt |
 |---|---|
 | **CH1 Connection** | Konfigurationsordner, SRS-Host/-Port, Clientname, EAM-Passwort, der Pfad zu `DCS-SR-ExternalAudio.exe` samt Knopf **Detect SRS installation**, Koalition, Koalitionsbeschränkung. |
-| **CH4 Radios** | Die Radios als Liste, eine Zeile je Radio — Frequenz, Rufzeichen, eigenes Hotword und Stimme und was es beantwortet (Tactical / Airfield / Positions, hell, wenn beantwortet) —, die sich zum Formular aufklappt: Frequenz, Modulation, Rufzeichen, Hotword, akzeptierte Hotword-Schreibweisen, Stimme mit **Pick a voice**, die drei Rollenschalter. **Add radio** steht oben; generierte Tower werden getrennt gelistet. Darunter, als Abschnitte zum Aufklappen, die im Kopf zeigen, ob sie an sind: die Stimmen auf diesem Rechner, Anrufe auf der falschen Frequenz, ein Tower pro Flugplatz, Frequenzen im Spiel ansagen, die Begrüßung beim Aufschalten, die alten Einzelradio-Felder. |
+| **CH4 Radios** | Die Radios als Liste, eine Zeile je Radio — Frequenz, Rufzeichen, eigenes Hotword und Stimme und was es beantwortet (Tactical / Airfield / Positions, hell, wenn beantwortet) —, die sich zum Formular aufklappt: Frequenz, Modulation, Rufzeichen, Hotword, akzeptierte Hotword-Schreibweisen, Stimme mit **Pick a voice**, die drei Rollenschalter. **Add radio** steht oben; generierte Tower werden getrennt gelistet. Darunter, als Abschnitte zum Aufklappen, die im Kopf zeigen, ob sie an sind: die Stimmen auf diesem Rechner, Anrufe auf der falschen Frequenz, ein Tower pro Flugplatz, Frequenzen im Spiel ansagen, die Begrüßung beim Aufschalten, Tower-Rufe bei Start und Landung, die alten Einzelradio-Felder. |
 | **CH5 Speech** | Gemini-Key/-Modell/-Wiederholungen, die globale TTS-Stimme samt **List available voices** und 🔊-*Listen*-Knopf, der Testsatz für alle Listen-Knöpfe, die Karte **Piper voices** (laden, anhören, zuweisen), Pre-Roll, Vosk-Modellordner, globales Hotword und seine akzeptierten Schreibweisen, Stille-Frames, die Zwischenansage, das Rate-Limit pro Pilot, die Karte zur Hotword-Genauigkeit samt Aufnahmen-Aufräumgrenzen und die Werte des Platzhalter-Detektors. |
 | **CH6 Phrases** | Die Trigger-/Antworttabelle plus `RestrictToKnownPhrases`, die Fallback-Antwort und die Radio-Check-Karte. |
 | **CH7 Vocabulary** | Die Hinweiswortliste als Chips, wobei alles, was auch eine Triggerphrase ist, rot markiert wird; darunter deine Korrekturen (`corrections.json`) und die Liste dessen, was der Bot gehört und nicht verstanden hat — daraus wird mit einem Klick eine Korrektur. |
@@ -1114,6 +1118,42 @@ Die Funktion ist **standardmäßig aus** (`TuneInGreetingEnabled`), und das ist 
 
 Schalten Sie die Funktion ein, solange die erzeugten Tower-Frequenzen für Ihre Piloten neu sind. Schalten Sie sie aus, sobald sie sie kennen — ab dann ist sie nur eine Stimme mehr auf einer belegten Frequenz.
 
+### Der Tower bemerkt Starts und Landungen
+
+Ein Tower, der nur auf Anfrage antwortet, verpasst die zwei Momente, die ein echter nie verpasst. Deshalb meldet er sich auf Wunsch von selbst:
+
+> *„Mobius 1-1, Batumi Tower, airborne. Contact Overlord on two five one decimal zero. Good day."*
+>
+> *„Mobius 1-1, Batumi Tower, welcome back. Vacate the runway when able, taxi to parking."*
+
+DCS löst für jedes Luftfahrzeug ein Start- und ein Landeereignis aus, mit dem Flugplatz, an dem es geschah; DCS-gRPC streamt sie, derselbe Stream, den das F10-Menü liest. Nötig sind also **DCS-gRPC** und ein Radio, das Platzanfragen beantwortet — auf den PCs der Piloten nichts.
+
+**Welcher Tower spricht:** der, der nach dem Flugplatz benannt ist — *Batumi Tower* für Batumi, so wie der Tower-Generator oben sie benennt (ein von Hand angelegtes Radio mit diesem Rufzeichen zählt auch). Gibt es keins, spricht ein einzelnes Platz-Radio für alle Flugplätze, aber nicht an einem FARP oder auf einem Schiff. Bei mehreren, und keins nach dem Platz benannt, spricht keins.
+
+Die Funktion ist **standardmäßig aus** (`TowerCallsEnabled`, CH4 → *Tower calls on takeoff and landing*), aus demselben Grund wie die Begrüßung: SRS kennt kein Unicast. Die Regeln, die sie leise halten:
+
+- **Nur menschliche Piloten** — ein startender KI-Flight geht den Funk nichts an.
+- **Nur wenn SRS den Piloten auf der Frequenz des Towers zeigt.** Ein Ruf an jemanden, der schon auf der AWACS-Frequenz ist, hören alle außer ihm. Ein Pilot, dessen SRS-Name nicht zu seinem DCS-Namen passt, gilt als nicht aufgeschaltet (eine Hälfte von `CALLSIGN | Handle` genügt).
+- **Kein Willkommen nach einem Touch-and-go:** Es wartet ein paar Sekunden nach der Landung und entfällt, wenn der Pilot wieder in der Luft ist; der Start direkt nach einer Landung wird auch nicht angesagt.
+- **Einmal pro Pilot und Art innerhalb einer Minute** — eine gesprungene Landung löst mehrere Landeereignisse aus.
+- Nicht für die andere Koalition, wenn der Bot bei seiner eigenen bleibt; wartet hinter dem, was das Radio gerade sagt, wie jede Antwort.
+
+`{handoff}` nennt das taktische Radio nur, wenn es genau eines gibt; sonst kommt der Satz ohne aus. Beide Texte sind änderbar, ein leerer schaltet diesen Ruf ab. Alles wird als `[Tower]` geloggt.
+
+### Rollnetze: Rollanweisungen vorbereiten
+
+Rollanweisungen entstehen in Stufen. Diese erste Stufe bringt dem Bot bei, die Rollnetze von DCS selbst zu lesen — Piloten können noch nicht nach Taxi fragen, aber Sie können prüfen, was der Bot aus Ihrer Karte macht:
+
+```
+Darkstar.exe --taxi-check
+```
+
+Auf dem Server ausführen, während eine Mission läuft (DCS-gRPC mit `evalEnabled = true`, wie für die Bahn in Benutzung). Es schreibt `taxi-check\taxi-check-<Karte>.html` neben `Darkstar.exe`: für jeden Flugplatz, ob ein Netz gefunden wurde, Beispielrouten von drei Ständen zum Haltepunkt jeder Bahnrichtung und zurück zu einem freien Stand — in den Worten, die der Tower verwenden wird — und eine Zeichnung des Platzes mit der Route in Blau. `Darkstar.exe --taxi-check Batumi` prüft einen Flugplatz.
+
+**Woher die Netze kommen:** Jede Karte bringt pro Flugplatz eine Datei mit, `Mods\terrains\<Karte>\AirfieldsTaxiways\*.rn4`, mit der DCS KI-Flugzeuge rollen lässt. Der Bot liest sie aus der DCS-Installation **auf seinem eigenen Rechner** und kopiert sie nirgendwohin. Das Format ist nicht dokumentiert; der Leser folgt der Arbeit von DCS-ATC, dessen Autor es entschlüsselt hat. Rollwegnamen stehen nicht darin, die Anweisungen werden also Entfernungen und Abbiegungen nennen, nicht *via Alpha, Bravo*.
+
+**DCS finden:** `DcsInstallFolder` (CH8), oder automatisch — der Ordner, den der Chat-Bridge-Hook meldet (dafür den Hook auf CH8 aktualisieren; er schreibt `dcs-folder.txt` in den Bridge-Ordner), die Registry, Steam und die üblichen Ordner. Ein Bot, der als Windows-Dienst läuft, sieht Ihre Registry nicht, dafür ist der Hook da. Der Bericht listet jede Stelle, an der gesucht wurde.
+
 ### Einer Frequenz eine Aufgabe geben
 
 Standardmäßig beantwortet jedes Radio alles. Die Aufteilung ist der Weg zu einem Tower: auf **CH4 Radios** hat jedes Radio einen Dreifachschalter für **taktische Anfragen** (Bogey Dope, Picture, Threat Check, Threat Circle) und für **Flugplatz-Anfragen** (Bahn in Benutzung, ATIS).
@@ -1559,6 +1599,7 @@ Jede Zeile trägt das Kennzeichen des Teils, aus dem sie stammt. Eine Startzeile
 | `[Rate limit]` | Ein Pilot ist über dem Limit, und wenn er erneut sendet, während er noch darüber ist | Der zweite Fall wird protokolliert, aber **nicht** beantwortet — das ist die Regel „einmal gesagt, dann still". |
 | `[Ack]` | Die Standby-Zwischenmeldung wurde scharf geschaltet, gesendet oder konnte nicht gesendet werden | |
 | `[Greeting]` | Ein Pilot hat sich aufgeschaltet und wurde begrüßt, mit laufender Zählung | |
+| `[Tower]` | Ein Start- oder Landeruf wurde gesendet; beim Start, ob die Tower-Rufe aktiv sind oder warum nicht | Mit Debug-Logging auch die Ereignisse, die still blieben, und warum — Pilot nicht auf der Tower-Frequenz, kein Tower für diesen Platz. |
 | `[Announce]` | Wie viele F10-Marker gesetzt wurden, oder warum keine | |
 | `[Reply]` | Der genaue Satz, der rausgegangen ist | Zusammen mit `[STT]` ist das das ganze Gespräch. |
 | `[ExternalAudio]` | `DCS-SR-ExternalAudio.exe` hat sich mit einem Fehlercode beendet | Die erste Stelle, wenn der Bot im Log antwortet, aber nicht auf dem Funk. |
@@ -1593,6 +1634,7 @@ Ein Reconnect löst **keine** Welle von Begrüßungen aus: der Bot weiß weiterh
 | **Antwort wird erzeugt, aber nie gehört** | `ExternalAudioExePath` falsch oder TTS-Stimme nicht installiert. Auf CH1 **Detect SRS installation** drücken, dann eine Aussendung manuell testen (siehe [Kapitel 4](#4-erster-start)). Das Log nennt den gefundenen Pfad, wenn der eingetragene nicht existiert. |
 | **Bot antwortet auf seine eigenen Antworten** | Sollte unmöglich sein — das Radio ist währenddessen selbst stummgeschaltet. Falls doch, bitte mit Log melden. |
 | **Zahlen werden heruntergerattert / sind schwer verständlich** | `DcsIntelSlowSpeech` einschalten (GUI: CH8 → **Replies** → *Slow, clearly spoken numbers*). Ist die Stimme insgesamt zu schnell, eine andere `VoiceName` probieren oder — falls deine SRS-Version das kann — einen Tempo-Parameter über `ExternalAudioExtraArgs` setzen. |
+| **Der Tower sagt nach Start oder Landung nichts** | Die Startzeile `[Tower] Tower calls active` prüfen — sonst fehlt DCS-gRPC oder ein Platz-Radio. Mit Debug-Logging sagt `[Tower]`, warum ein Ereignis still blieb: meist war der Pilot in SRS nicht auf der Tower-Frequenz, oder der Platz hat keinen nach ihm benannten Tower, während es mehrere Platz-Radios gibt. |
 | **Eine Piper-Stimme spricht stattdessen mit der Windows-Stimme** | Die `[Piper]`-Zeile nennt den Grund: Piper oder die Stimme nicht geladen, oder Piper ist gescheitert. Auf CH5 → Piper voices laden, in dem Editor, der mit dem Ordner des Bots arbeitet — Piper wird nur in dessen Unterordner `piper\` gesucht. |
 | **Ein Radio ist nach dem Setzen einer Stimme verstummt** | Den Stimmennamen hat dieser Rechner nicht. **List available voices** auf CH4 drücken und einen Namen aus dieser Liste verwenden — die „natürlichen“ Windows-Stimmen sind meist nicht dabei. Das Startup-Log nennt die Stimme jedes Radios, `[ExternalAudio:ERR]`-Zeilen zeigen die Beschwerde des Tools. |
 | **„Where is X" wird mit „say again, which aircraft?" beantwortet** | Der Name muss hinter der Triggerphrase stehen: *„where is Springfield 2-1"*, nicht *„Springfield 2-1, where is he"*. Siehe [7 → Wo ist jemand](#wo-ist-jemand). |

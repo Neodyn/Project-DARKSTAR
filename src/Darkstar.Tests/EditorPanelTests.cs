@@ -77,6 +77,8 @@ internal static class EditorPanelTests
         // CH5: a Whisper model is one .bin file; a Vosk model is a folder of four subfolders.
         ("Store.Config.WhisperModelPath", "PickFile", "Store.Config.WhisperModelPath = picked"),
         ("Store.Config.VoskModelPath", "PickFolder", "Store.Config.VoskModelPath = picked"),
+        // CH8: the DCS installation, for the taxi networks under Mods\terrains.
+        ("Store.Config.DcsInstallFolder", "PickFolder", "Store.Config.DcsInstallFolder = picked"),
 
         // CH2: which executable to register as the service.
         ("_exePath", "PickFile", "_exePath = picked"),
@@ -297,6 +299,7 @@ internal static class EditorPanelTests
 
         CheckThemes(css);
         CheckButtons(css);
+        CheckSystemIo();
     }
 
     /// <summary>
@@ -305,6 +308,32 @@ internal static class EditorPanelTests
     /// Now there are three kinds of button, teal means "clickable" and nothing else, and every
     /// button has a visible keyboard focus.
     /// </summary>
+    /// <summary>
+    /// The editor is a WPF project, and with UseWPF the SDK leaves System.IO out of the implicit
+    /// usings (WPF has a Path of its own, System.Windows.Shapes.Path). A .cs file there that uses
+    /// Path, File or Directory without "using System.IO;" builds nowhere but on Windows with the
+    /// WPF SDK - the offline harness never notices. So it is checked here, by reading.
+    /// </summary>
+    private static void CheckSystemIo()
+    {
+        Section("Editor code that touches files says using System.IO");
+
+        var folder = Path.Combine(Root, "src", "Darkstar.Gui");
+        var missing = Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                        && !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .Where(f =>
+            {
+                var code = string.Join("\n", File.ReadAllLines(f).Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+                return Regex.IsMatch(code, @"(?<![\w.])(Path|File|Directory)\.[A-Z]")
+                       && !code.Contains("using System.IO;", StringComparison.Ordinal);
+            })
+            .Select(Path.GetFileName)
+            .ToList();
+
+        Check("every one of them", missing.Count == 0, string.Join(", ", missing));
+    }
+
     private static void CheckButtons(string css)
     {
         Section("Buttons look like buttons");

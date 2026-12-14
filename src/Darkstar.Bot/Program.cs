@@ -42,6 +42,11 @@ if (!VersionInfo.IsRelease)
 if (HotwordTestRunner.IsRequested(args))
     return HotwordTestRunner.Run(args);
 
+// "--taxi-check" reads the taxi networks of the map that is running and writes a report with a
+// drawing per airfield (TaxiCheck). Reads only; safe to run beside the live service.
+if (TaxiCheckRunner.IsRequested(args))
+    return TaxiCheckRunner.Run(args);
+
 var builder = Host.CreateApplicationBuilder(args);
 
 // Makes the exact same .exe runnable both as a normal console app (double-click / `dotnet run`,

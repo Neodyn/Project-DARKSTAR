@@ -1,0 +1,109 @@
+using Grpc.Core;
+using Grpc.Net.Client;
+using RurouniJones.Dcs.Grpc.V0.Custom;
+using RurouniJones.Dcs.Grpc.V0.World;
+
+namespace Darkstar;
+
+/// <summary>
+/// Everything taxiing needs from a running mission and this machine, in one place: which map is
+/// loaded (DCS-gRPC), the airfields with runways and stands (one Eval call), the DCS installation
+/// and that map's .rn4 files, matched to the airfields.
+/// </summary>
+public static class DcsTaxiService
+{
+    /// <summary>What was loaded, and what went wrong on the way - the check report prints all of it.</summary>
+    public sealed class Snapshot
+    {
+        public string Theatre { get; init; } = "";
+        public double Declination { get; init; }
+        public List<TaxiAirfield> Airfields { get; init; } = new();
+        public DcsInstall.Found? Dcs { get; init; }
+        public List<string> DcsLooked { get; init; } = new();
+        public string? TaxiwayFolder { get; init; }
+        public int NetworkFiles { get; init; }
+        public int UnreadableFiles { get; init; }
+        public List<string> Problems { get; init; } = new();
+    }
+
+    public static async Task<Snapshot> LoadAsync(AppConfig config, TimeSpan timeout, CancellationToken token)
+    {
+        var problems = new List<string>();
+        var channel = DcsGrpcChannels.For(config.DcsGrpcAddress);
+        var headers = DcsGrpcChannels.HeadersFor(config.DcsGrpcApiKey);
+        DateTime Deadline() => DateTime.UtcNow + timeout;
+
+        var theatre = "";
+        try
+        {
+            theatre = (await new WorldService.WorldServiceClient(channel)
+                .GetTheatreAsync(new GetTheatreRequest(), headers, Deadline(), token)).Theatre ?? "";
+        }
+        catch (RpcException ex)
+        {
+            problems.Add($"DCS-gRPC did not say which map is loaded: {ex.Status.Detail} ({ex.StatusCode}). Is a mission running?");
+        }
+
+        var airfields = new List<TaxiAirfield>();
+        try
+        {
+            var response = await new CustomService.CustomServiceClient(channel)
+                .EvalAsync(new EvalRequest { Lua = TaxiData.Query() }, headers, Deadline(), token);
+            airfields = TaxiData.Parse(response.Json);
+            if (airfields.Count == 0) problems.Add("The mission reported no airbases.");
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.PermissionDenied)
+        {
+            problems.Add("DCS-gRPC refuses Eval. Set \"evalEnabled = true\" in its configuration and restart the mission - " +
+                         "runways and parking spots come from there.");
+        }
+        catch (RpcException ex)
+        {
+            problems.Add($"Reading the airbases failed: {ex.Status.Detail} ({ex.StatusCode}).");
+        }
+
+        double declination = 0;
+        if (airfields.FirstOrDefault(a => a.Lat != 0 || a.Lon != 0) is { } anyField)
+        {
+            try
+            {
+                declination = (await new CustomService.CustomServiceClient(channel).GetMagneticDeclinationAsync(
+                    new GetMagneticDeclinationRequest { Lat = anyField.Lat, Lon = anyField.Lon, Alt = 0 }, headers, Deadline(), token)).Declination;
+            }
+            catch (RpcException) { /* true headings then; the designators may be off by one */ }
+        }
+
+        var (dcs, looked) = DcsInstall.Find(config);
+        string? folder = null;
+        int files = 0, unreadable = 0;
+
+        if (dcs == null)
+            problems.Add("No DCS installation found on this machine. Set DcsInstallFolder (CH8), or update the chat bridge hook so it reports the folder.");
+        else if (theatre.Length > 0)
+        {
+            folder = DcsInstall.TaxiwayFolder(dcs.Folder, theatre);
+            if (folder == null)
+                problems.Add($"No AirfieldsTaxiways folder for the map \"{theatre}\" under {Path.Combine(dcs.Folder, "Mods", "terrains")}.");
+            else
+            {
+                var (networks, bad) = TaxiData.ReadFolder(folder);
+                files = networks.Count + bad;
+                unreadable = bad;
+                TaxiData.Attach(airfields, networks);
+            }
+        }
+
+        return new Snapshot
+        {
+            Theatre = theatre,
+            Declination = declination,
+            Airfields = airfields,
+            Dcs = dcs,
+            DcsLooked = looked,
+            TaxiwayFolder = folder,
+            NetworkFiles = files,
+            UnreadableFiles = unreadable,
+            Problems = problems,
+        };
+    }
+}

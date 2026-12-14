@@ -5,6 +5,15 @@ All notable changes to this project are documented here. Format loosely follows 
 ## [Unreleased]
 
 ### Added
+- **Taxi networks, first stage of taxi instructions** — pilots cannot ask for taxi yet; this reads and checks the data:
+  - `Darkstar.exe --taxi-check [airfield]` writes `taxi-check\taxi-check-<map>.html`: per airfield the network found, sample routes from three stands to the holding point of every runway direction and back to a free stand, with the clearance text, and an SVG drawing.
+  - Networks are DCS's own `Mods\terrains\<map>\AirfieldsTaxiways\*.rn4`, read from the installation on the bot's machine and never copied; the reader follows DCS-ATC's reverse engineering of the format (GPL-3.0). No taxiway names in them: routes are distances, turns and runways to hold short of.
+  - New setting `DcsInstallFolder` (CH8, empty = automatic). The chat bridge hook now writes the DCS folder into `dcs-folder.txt`, so a bot running as a service finds it too.
+  - `TaxiNetwork`, `TaxiAirfield`, `TaxiPlanner`, `DcsInstall`, `DcsTaxiService`, `TaxiCheck` in Core, tested by `TaxiNetworkTests` on a synthetic field; the routing was also simulated in Python against the same field.
+- **A tower that notices takeoffs and landings** (CH4 → *Tower calls on takeoff and landing*, off by default): after takeoff *"Mobius 1-1, Batumi Tower, airborne. Contact Overlord on two five one decimal zero. Good day."*, after landing *"…welcome back. Vacate the runway when able, taxi to parking."*
+  - From DCS-gRPC's takeoff and land events, in their own subscription beside the F10 menu's. The airfield's own tower speaks (*Batumi Tower*, as the generator names them), else a single airfield radio — never at a FARP or on a ship.
+  - Quiet by design: human pilots only, only when SRS shows them on the tower's frequency, no welcome after a touch-and-go (it waits 8 s and is dropped if the pilot is airborne again), once per pilot and kind per minute, not for the other coalition.
+  - New settings `TowerCallsEnabled`, `TowerDepartureText` (`{pilot}`, `{tower}`, `{handoff}`), `TowerArrivalText`; log tag `[Tower]`. `TowerCalls` and `DcsFlightEvents` in Core, tested by `TowerCallsTests`.
 - **Piper: natural neural voices, made on the bot's PC** — optional, SAPI stays the default:
   - A voice named `piper:…` (e.g. `piper:en_US-joe-medium`) — global, per radio or as the pilot voice — is spoken by Piper. Darkstar turns the WAV into Ogg Vorbis (`OggVorbisEncoder`, pure .NET, no ffmpeg) and `DCS-SR-ExternalAudio.exe --file` sends it, so SRS still only ever sees the official tool. About half a second more per reply.
   - **CH5 → Piper voices**: download Piper (release 2023.11.14-2, the last with a Windows program) and any of fifteen voices, each with its licence from the model card (non-commercial ones marked), then listen, *Use as TTS voice* or delete. Downloaded voices appear in every voice list and the autocomplete. One download at a time, cancellable, never a half file.

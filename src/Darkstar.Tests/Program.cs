@@ -127,6 +127,14 @@ Console.WriteLine("======== Piper voices ========");
 PiperTests.Run();
 
 Console.WriteLine();
+Console.WriteLine("======== Tower calls on takeoff and landing ========");
+TowerCallsTests.Run();
+
+Console.WriteLine();
+Console.WriteLine("======== Taxi networks ========");
+TaxiNetworkTests.Run();
+
+Console.WriteLine();
 Console.WriteLine("======== Backup and restore ========");
 BackupTests.Run();
 

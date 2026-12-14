@@ -94,6 +94,9 @@ Generating is additive, so a map change needs the old towers removed first. `Tow
 | `TuneInGreetingEnabled` | `false` | Say hello when a pilot tunes onto one of the bot's frequencies. |
 | `TuneInGreetingText` | `"{pilot}, {callsign}. {tactical} Say my callsign to be heard."` | What to say. `{pilot}` the caller, `{callsign}` the channel they reached, `{tactical}` the radios that answer tactical requests. |
 | `TuneInGreetingGapSeconds` | `90` | Minimum seconds between greetings on the same frequency. Clamped to 5 at startup. |
+| `TowerCallsEnabled` | `false` | The tower speaks up by itself after a takeoff and after a landing. Needs `DcsGrpcEnabled` and a radio answering airfield requests. See [Tower calls](#tower-calls-on-takeoff-and-landing) below. |
+| `TowerDepartureText` | `"{pilot}, {tower}, airborne. {handoff} Good day."` | Said after takeoff. `{pilot}` the pilot, `{tower}` the tower's callsign, `{handoff}` "Contact Overlord on two five one decimal zero." when exactly one radio answers tactical requests, empty otherwise. Empty text = no departure calls. |
+| `TowerArrivalText` | `"{pilot}, {tower}, welcome back. Vacate the runway when able, taxi to parking."` | Said 8 seconds after landing, unless the pilot is airborne again (touch-and-go). Empty text = no welcome. |
 
 The data this runs on was already arriving and being thrown away: every SRS client reports its radios in the sync and in each radio update, so the bot knows which frequencies somebody has tuned without asking DCS anything. A player's tuned frequency is client-side and is exposed nowhere in the DCS scripting environment or in DCS-gRPC — SRS is the only place it exists.
 
@@ -109,6 +112,16 @@ Everything about this feature is a brake, and the reason is one protocol fact: *
 `{tactical}` never names the channel the pilot is already listening on, and the greeting is skipped for the opposing coalition exactly like a request would be (`RestrictToOwnCoalition`). Clients are forgotten when they disconnect, so a session that runs for weeks does not grow forever. Everything is logged as `[Greeting]`, including a running count.
 
 It defaults to **off** because an unprompted transmission to everybody on a frequency is the kind of help that costs somebody else their BRAA call. Switch it on while the generated tower frequencies are new to your pilots; switch it off once they know them.
+
+### Tower calls on takeoff and landing
+
+The takeoff and land events come from DCS-gRPC's `MissionService.StreamEvents`, in a subscription of their own. What decides a call (`TowerCalls` in Core):
+
+- **The tower:** a radio answering airfield requests whose callsign is the airfield's, compared the way `TowerPlan.CallsignFor` builds it with `TowerPlanCallsignSuffix` ("Senaki-Kolkhi" → `Senaki Tower`). Failing that, the only airfield radio — but only at an airdrome, never at a FARP or on a ship. Several and none named: none.
+- **The pilot:** a human (the unit has a player name), of the bot's coalition when `RestrictToOwnCoalition` is on, and **tuned to that tower's frequency in SRS** — matched by name, either half of `CALLSIGN | handle` (`PlayerNameCallsignSeparator`) enough. Not found = silent.
+- **Timing:** the welcome waits 8 seconds and is dropped if the pilot took off again; a takeoff within 90 seconds of a landing is a touch-and-go and not called; the same call to the same pilot within 60 seconds is a duplicate.
+
+Off by default for the same reason as the greeting.
 
 ### Bot identity & callsign parsing
 
@@ -284,6 +297,7 @@ The acknowledgement is per radio and uses that radio's own callsign, so a tanker
 | `DcsGrpcEnabled` | `false` | Master switch for the DCS-gRPC connection — required for the tactical replies below, the GUI's connectivity test and the mission data explorer. |
 | `DcsGrpcAddress` | `"http://127.0.0.1:50051"` | Address of the DCS-gRPC server. Must include the scheme. |
 | `DcsGrpcApiKey` | `""` | DCS-gRPC 0.7.x has no authentication of its own — leave empty unless you run it behind a proxy that requires a key. |
+| `DcsInstallFolder` | `""` | The DCS installation on the bot's machine (the folder with `bin\DCS.exe` or `bin\DCS_server.exe`), for the taxi networks under `Mods\terrains\<map>\AirfieldsTaxiways`. Empty = `DcsInstall.Find`: the folder the chat bridge hook wrote into `dcs-folder.txt`, the Eagle Dynamics registry keys (also of other loaded user profiles, for a service), Steam libraries, the usual folders on every fixed drive. A folder holding no DCS is warned about at startup. |
 
 Setting up the DCS-gRPC server itself is described in the [manual](manual-en.md#8-live-mission-data-via-dcs-grpc).
 
@@ -468,7 +482,7 @@ The same calls once more, typed into the DCS chat: `@Overlord picture`. Needs th
 | `ChatBridgeFolder` | `""` | The folder the hook and the bot share: `<Saved Games of the server>\Darkstar\ChatBridge`, for a dedicated server without `-w` usually `…\Saved Games\DCS.dcs_serverrelease\Darkstar\ChatBridge`. The server's Saved Games folder, its `Scripts` or `Scripts\Hooks` folder and its `Darkstar` folder are accepted too and turned into that folder. Not guessed — a wrong guess fails silently. The bot warns at startup when the hook is not two levels above it, in `Scripts\Hooks`. |
 | `ChatBridgeMaxAgeSeconds` | `15` | A request older than this when the bot gets to it is dropped instead of answered, so a bot restarted after a crash does not answer a minute of old requests in one burst. Measured on the server's clock, never a pilot's. Below 2 is raised to 2. |
 
-The bot rewrites `callsigns.txt` in that folder every ten seconds. The hook only hides a message while that file is less than a minute old, so a stopped bot means nothing is hidden — and the file is also how the hook learns which callsigns count.
+The hook also writes `dcs-folder.txt` there once at load: the folder DCS runs from, so the bot finds the DCS installation for the taxi networks even as a service. The bot rewrites `callsigns.txt` in that folder every ten seconds. The hook only hides a message while that file is less than a minute old, so a stopped bot means nothing is hidden — and the file is also how the hook learns which callsigns count.
 
 ### Threat circle (standing watch)
 

@@ -277,5 +277,23 @@ function cb.onSimulationStop()
   wheelUsers = {}
 end
 
+-- Tells the bot where DCS itself is installed: the taxi networks it reads live under
+-- Mods\terrains in that folder, and a bot running as a Windows service cannot find it in the
+-- registry. lfs.currentdir() is the folder DCS was started from. Written once, at load.
+local function reportDcsFolder()
+  local ok, folder = pcall(lfs.currentdir)
+  if not ok or not folder or folder == '' then return end
+  lfs.mkdir(root)
+  lfs.mkdir(base)
+  local target = base .. '\\dcs-folder.txt'
+  local h = io.open(target .. '.tmp', 'w')
+  if not h then return end
+  h:write(folder)
+  h:close()
+  os.remove(target)
+  os.rename(target .. '.tmp', target)
+end
+
 DCS.setUserCallbacks(cb)
+pcall(reportDcsFolder)
 note('loaded, request folder ' .. inDir)

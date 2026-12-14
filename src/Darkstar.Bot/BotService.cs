@@ -2058,6 +2058,115 @@ public sealed class BotService : BackgroundService
                        $"at most one every {config.TuneInGreetingGapSeconds:0} seconds per frequency.");
         }
 
+        // The tower that notices takeoffs and landings (TowerCalls). Who is tuned to what comes from
+        // SRS, the events from DCS-gRPC. The SRS half is subscribed here, before connecting, for the
+        // same reason as the greeting: the first SYNC lists everybody who is already on.
+        var towerRadios = sessions.Values
+            .Select(s => new TowerCalls.Radio(s.FrequencyHz, s.Callsign, s.AnswersAirfield, s.AnswersTactical))
+            .ToList();
+        var towerCallsOn = config.TowerCallsEnabled && config.DcsGrpcEnabled && towerRadios.Any(r => r.Airfield);
+
+        if (config.TowerCallsEnabled && !towerCallsOn)
+            Logger.Log(config.DcsGrpcEnabled
+                ? "[Tower] TowerCallsEnabled is true, but no radio answers airfield requests - there is no tower to speak."
+                : "[Tower] TowerCallsEnabled is true, but DcsGrpcEnabled is false - takeoffs and landings come from DCS-gRPC.");
+
+        if (towerCallsOn)
+        {
+            var srsClients = new System.Collections.Concurrent.ConcurrentDictionary<string, TuneInGreeting.ClientRadios>(StringComparer.Ordinal);
+            srs.OnClientRadiosChanged += client => srsClients[client.ClientGuid] = client;
+            srs.OnClientDisconnected += guid => srsClients.TryRemove(guid, out _);
+
+            var towerState = new TowerCalls.State();
+
+            // Says one call, if the pilot is listening. The check is made now, not when the event
+            // arrived: for a landing that is the moment after the delay, when it matters.
+            async Task TowerCallAsync(TowerCalls.FlightEvent flight, TowerCalls.Radio tower, CancellationToken token)
+            {
+                if (!sessions.TryGetValue((long)Math.Round(tower.FrequencyHz), out var session)) return;
+
+                if (!TowerCalls.IsTunedTo(srsClients.Values, flight.PlayerName, tower.FrequencyHz,
+                        config.PlayerNameCallsignSeparator))
+                {
+                    Logger.Debug($"[Tower] \"{flight.PlayerName}\" {(flight.Kind == TowerCalls.Kind.Departure ? "took off from" : "landed at")} " +
+                                 $"{flight.AirbaseName}, but is not on {tower.Callsign}'s frequency in SRS - nothing said.");
+                    return;
+                }
+
+                var handoff = flight.Kind == TowerCalls.Kind.Departure
+                    ? RadioRoles.FindHandoff(radioRoles, tower.FrequencyHz, RadioCapability.Tactical)
+                    : null;
+                var text = TowerCalls.Build(flight.Kind,
+                    PilotNames.DisplayCallsign(flight.PlayerName, config.PlayerNameCallsignSeparator),
+                    session.Callsign, handoff, config);
+                if (string.IsNullOrWhiteSpace(text)) return;
+
+                Logger.Log($"[Tower] {tower.FrequencyHz / 1_000_000:0.000} MHz: \"{flight.PlayerName}\" " +
+                           $"{(flight.Kind == TowerCalls.Kind.Departure ? "took off from" : "landed at")} {flight.AirbaseName} - call sent.");
+
+                // The same transmit path as a reply: it queues behind whatever that radio is saying.
+                await TransmitAsync(session, text, token);
+            }
+
+            _ = Task.Run(async () =>
+            {
+                while (!stoppingToken.IsCancellationRequested)
+                {
+                    try
+                    {
+                        var channel = DcsGrpcChannels.For(config.DcsGrpcAddress);
+                        var headers = DcsGrpcChannels.HeadersFor(config.DcsGrpcApiKey);
+
+                        await foreach (var flight in DcsFlightEvents.StreamAsync(channel, headers, stoppingToken))
+                        {
+                            // AI traffic, and the other side when the bot keeps to its own.
+                            if (flight.PlayerName.Length == 0) continue;
+                            if (config.RestrictToOwnCoalition && flight.Coalition != 0 &&
+                                flight.Coalition != config.Coalition) continue;
+
+                            var tower = TowerCalls.TowerFor(flight.AirbaseName, flight.AirbaseDisplayName,
+                                flight.IsAirdrome, towerRadios, config.TowerPlanCallsignSuffix);
+                            if (tower == null)
+                            {
+                                Logger.Debug($"[Tower] No tower for {flight.AirbaseName} - nothing said to \"{flight.PlayerName}\".");
+                                continue;
+                            }
+
+                            var key = TowerCalls.PilotKey(flight.PlayerName);
+                            var seen = flight;
+
+                            if (flight.Kind == TowerCalls.Kind.Departure)
+                            {
+                                if (!towerState.ShouldCallDeparture(key, DateTime.UtcNow)) continue;
+                                _ = Task.Run(() => TowerCallAsync(seen, tower, stoppingToken), stoppingToken);
+                            }
+                            else
+                            {
+                                // The welcome waits, so a touch-and-go can still cancel it.
+                                var landedAt = towerState.Landed(key, DateTime.UtcNow);
+                                _ = Task.Run(async () =>
+                                {
+                                    await Task.Delay(TowerCalls.ArrivalDelay, stoppingToken);
+                                    if (towerState.ShouldWelcome(key, landedAt, DateTime.UtcNow))
+                                        await TowerCallAsync(seen, tower, stoppingToken);
+                                }, stoppingToken);
+                            }
+                        }
+                    }
+                    catch (OperationCanceledException) { break; }
+                    catch (Exception ex)
+                    {
+                        Logger.Debug($"[Tower] Event stream dropped, reconnecting: {ex.Message}");
+                        try { await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); }
+                        catch (OperationCanceledException) { break; }
+                    }
+                }
+            }, stoppingToken);
+
+            Logger.Log($"[Tower] Tower calls active on {towerRadios.Count(r => r.Airfield)} airfield radio(s): " +
+                       "after takeoff and landing, to human pilots tuned to the tower.");
+        }
+
         await srs.ConnectAsync(stoppingToken);
         Logger.Log("Connected. Waiting for hotword...");
 
