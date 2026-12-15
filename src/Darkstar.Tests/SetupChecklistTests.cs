@@ -100,7 +100,7 @@ internal static class SetupChecklistTests
             bridge.ChatBridgeEnabled = true;
             var bridgeStep = Step(SetupChecklist.Evaluate(bridge, folder, facts), "chatbridge");
             Check("a chat bridge switched on without its hook is a problem",
-                bridgeStep.State == StepState.Problem && bridgeStep.Page == "dcsgrpc" && bridgeStep.Section == "replies");
+                bridgeStep.State == StepState.Problem && bridgeStep.Page == "dcsgrpc" && bridgeStep.Section == "menus");
 
             var savedGames = Path.Combine(folder, "DCS.dcs_serverrelease");
             ChatBridgeSetup.Install(savedGames);

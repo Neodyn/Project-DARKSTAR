@@ -227,24 +227,28 @@
     <div class="name">ATIS</div>
     <div class="what">Wind, Temperatur, Druck und Bahn, als Durchsage.</div>
     <div class="say">"Overlord, Kobuleti ATIS."</div>
-    <div class="reply">Kobuleti information, wind two one zero at eight knots, temperature one five,
-      QNH one zero one three, altimeter two niner niner two, runway in use two five.</div>
+    <div class="reply">Kobuleti information, wind two one zero at eight knots, temperature one five, … runway in use two five.</div>
   </div>
 
   <div class="call">
     <div class="name">DIVERT</div>
     <div class="what">Wo man landen kann. Kein TACAN, keine Towerfrequenz.</div>
     <div class="say">"Overlord, vector to nearest."</div>
-    <div class="reply">Divert options: Kutaisi, bearing two, four, five, thirty eight miles, field
-      elevation 150 feet. Senaki, bearing three, zero, zero, fifty two miles.</div>
+    <div class="reply">Divert options: Kutaisi, bearing two, four, five, thirty eight miles, field elevation 150 feet.</div>
+  </div>
+
+  <div class="call">
+    <div class="name">TAXI</div>
+    <div class="what">Am Boden auf einem Platz. Ohne Rollwegnamen: Strecke, erste Kurve, Halt vor Bahnen.</div>
+    <div class="say">"Overlord, request taxi."<br>"Overlord, taxi to parking." &nbsp;/&nbsp; "…say again taxi."</div>
+    <div class="reply">Punch 1-1, taxi to holding point runway two seven, 1350 meters, first turn left in 150 meters.</div>
   </div>
 
   <h2 class="section">GEHT IMMER <span class="need">— ohne Missionsdaten, antwortet auf jeder Frequenz</span></h2>
 
   <div class="call">
     <div class="name">RADIO CHECK</div>
-    <div class="what">Ist der Bot da, und hat er dich auf dem Schirm? Damit anfangen, wenn etwas
-      nicht stimmt.</div>
+    <div class="what">Ist der Bot da, und hat er dich auf dem Schirm? Im Zweifel damit anfangen.</div>
     <div class="say">"Overlord, radio check."</div>
     <div class="reply">Loud and clear, contact. &nbsp;/&nbsp; Loud and clear, but no radar contact on you.</div>
   </div>
@@ -254,14 +258,9 @@
     <b>"say again"</b><span>Das Letzte noch einmal. Jede Antwort, nicht nur eine taktische.</span>
     <b>"checking in"</b><span>Punch 1-1, radar contact, cleared into the area.</span>
     <b>"checking out"</b><span>Radar service terminated. Beendet auch deinen Threat Circle.</span>
+    <b>Smalltalk</b><span>"status", "request weather", "request RTB" — Beispiele, die dein Admin ändern kann.</span>
   </div>
 
-  <h2 class="section">SMALLTALK, DEN ER BEANTWORTET <span class="need">— Beispiele, die dein Admin ändern kann</span></h2>
-  <div class="kv" style="font-size:14px;margin-top:6px">
-    <b>"status"</b><span>All systems nominal.</span>
-    <b>"request weather"</b><span>Weather is clear, visibility unrestricted. <i>(liefert das echte ATIS, wenn die Flugplatz-Antworten an sind)</i></span>
-    <b>"request RTB"</b><span>Copy, cleared to RTB.</span>
-  </div>
 
   <div class="foot">
     <span>D.A.R.K.S.T.A.R. — Kneeboard für Piloten</span>

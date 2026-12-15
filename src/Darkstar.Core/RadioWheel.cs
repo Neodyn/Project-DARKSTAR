@@ -184,6 +184,9 @@ public enum WheelIcon
     Turn,
     Radio,
     Off,
+    Taxi,
+    Parking,
+    Repeat,
 }
 
 /// <summary>One slice of the wheel: a request, or a door to a sub-wheel.</summary>
@@ -253,6 +256,9 @@ public static class RadioWheel
             Call("runway_in_use", WheelGroup.Airfield, WheelIcon.Runway),
             Call("atis", WheelGroup.Airfield, WheelIcon.Windsock),
             Call("divert", WheelGroup.Airfield, WheelIcon.Turn),
+            Call("request_taxi", WheelGroup.Airfield, WheelIcon.Taxi),
+            Call("taxi_to_parking", WheelGroup.Airfield, WheelIcon.Parking),
+            Call("say_again_taxi", WheelGroup.Airfield, WheelIcon.Repeat),
         };
 
         return new List<WheelItem>

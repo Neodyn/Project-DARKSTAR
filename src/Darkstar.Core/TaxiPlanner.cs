@@ -30,8 +30,30 @@ public static class TaxiPlanner
     /// <summary>A turn on the way, <paramref name="At"/> metres from the start.</summary>
     public sealed record Turn(double At, bool Left, double Degrees);
 
-    /// <summary>A runway on the way: hold short <paramref name="HoldAt"/> metres from the start.</summary>
-    public sealed record Crossing(TaxiRunway Runway, double HoldAt);
+    /// <summary>
+    /// A runway on the way: hold short <paramref name="HoldAt"/> metres from the start. Where the
+    /// route then runs along the runway instead of straight across - an island field without a
+    /// parallel taxiway - <paramref name="Travel"/> says how far, signed along the strip's
+    /// <see cref="TaxiRunway.TrueHeading"/>, and <paramref name="OffAt"/> where it is clear of the
+    /// hold line again. That is a backtrack, said as one, not as two hold shorts.
+    /// </summary>
+    public sealed record Crossing(TaxiRunway Runway, double HoldAt, double OffAt = 0, double Travel = 0)
+    {
+        /// <summary>Along the runway rather than across it.</summary>
+        public bool AlongRunway => Math.Abs(Travel) >= BacktrackMinimum;
+
+        /// <summary>The direction travelled on the runway, degrees true.</summary>
+        public double TravelHeading => DcsIntelService.NormalizeBearing(Travel >= 0 ? Runway.TrueHeading : Runway.TrueHeading + 180);
+    }
+
+    /// <summary>How far along a runway a route has to run before it is a backtrack, not a crossing.</summary>
+    public const double BacktrackMinimum = 200;
+
+    /// <summary>
+    /// Two visits to one runway this close together (metres of route between leaving it and
+    /// getting on again) are one backtrack - a route that steps off onto a turn pad and back.
+    /// </summary>
+    public const double BacktrackJoin = 300;
 
     /// <summary>A route and everything said about it.</summary>
     public sealed record Plan(List<MapPoint> Line, double Length, List<Turn> Turns, List<Crossing> Crossings,
@@ -40,6 +62,9 @@ public static class TaxiPlanner
         public bool Ok => Problem == null;
         public static Plan Failed(string problem) => new(new List<MapPoint>(), 0, new List<Turn>(), new List<Crossing>(), default, problem);
     }
+
+    /// <summary>What using a runway line costs a route on top of its length, in metres.</summary>
+    public const double RunwaySurcharge = 2000;
 
     /// <summary>How far past its painted ends a runway line in DCS's network may run (overruns, turn pads).</summary>
     public const double Overrun = 600;
@@ -83,8 +108,9 @@ public static class TaxiPlanner
     /// <summary>
     /// The runway lines and zones of a network. A line is runway when all of it lies on the strip
     /// (within 10 m of its edge) and it overlaps the runway's length - or when it lies on the
-    /// extended centreline and joins such a line, which is how the overruns come in. Cached per
-    /// network and runway list.
+    /// extended centreline past the painted ends and joins such a line, which is how the overruns
+    /// come in. Cached per network and runway list. Runway lines are not forbidden to a route, only
+    /// expensive (<see cref="RunwaySurcharge"/>).
     /// </summary>
     public static Layout LayoutOf(TaxiNetwork network, IReadOnlyList<TaxiRunway> runways)
     {
@@ -96,6 +122,10 @@ public static class TaxiPlanner
         {
             bool OnCentreline(TaxiNetwork.Edge e) => e.Line.All(p =>
                 runway.Across(p) <= runway.Width / 2 + 10 && Math.Abs(runway.Along(p)) <= runway.Length / 2 + Overrun);
+            // Grows only past the painted ends: a short piece inside the strip that joins the runway
+            // line (a side connector, the first metres of a crossing) is a way onto or across it,
+            // not more runway.
+            bool BeyondTheEnds(TaxiNetwork.Edge e) => e.Line.All(p => Math.Abs(runway.Along(p)) >= runway.Length / 2 - 5);
             bool Overlaps(TaxiNetwork.Edge e)
             {
                 double lo = e.Line.Min(p => runway.Along(p)), hi = e.Line.Max(p => runway.Along(p));
@@ -110,7 +140,7 @@ public static class TaxiPlanner
                 grew = false;
                 var nodes = owned.SelectMany(e => new[] { e.A, e.B }).ToHashSet();
                 foreach (var e in network.Edges)
-                    if (!owned.Contains(e) && (nodes.Contains(e.A) || nodes.Contains(e.B)) && OnCentreline(e))
+                    if (!owned.Contains(e) && (nodes.Contains(e.A) || nodes.Contains(e.B)) && OnCentreline(e) && BeyondTheEnds(e))
                         grew |= owned.Add(e);
             }
 
@@ -256,12 +286,15 @@ public static class TaxiPlanner
         if (field.Network is not { } network) return Plan.Failed("no taxi network for this airfield");
 
         var layout = LayoutOf(network, field.Runways);
-        bool Usable(TaxiNetwork.Edge e) => !layout.RunwayEdges.Contains(e);
+        bool NotRunway(TaxiNetwork.Edge e) => !layout.RunwayEdges.Contains(e);
 
-        var start = network.SnapTo(aircraft, SnapRadius, Usable);
+        var start = network.SnapTo(aircraft, SnapRadius, NotRunway);
         if (start == null) return Plan.Failed($"the aircraft is more than {SnapRadius:0} m from any taxiway");
 
-        var way = network.Route(start, goal, Usable);
+        // Runways are not forbidden, only expensive: where the only way across is over the runway's
+        // end (Kobuleti's two aprons) or along it, the route takes it - and Crossings says where to
+        // hold short. Everywhere else a taxiway wins.
+        var way = network.Route(start, goal, surcharge: e => NotRunway(e) ? 0 : RunwaySurcharge);
         if (way == null) return Plan.Failed("no connection on the taxiways");
 
         var line = way.Line;
@@ -312,8 +345,10 @@ public static class TaxiPlanner
         var (points, alongs) = Densify(line, 5);
         foreach (var zone in zones)
         {
-            var hold = zone.Runway.HoldDistance;
+            var runway = zone.Runway;
+            var hold = runway.HoldDistance;
             var d = points.Select(p => zone.DistanceTo(p)).ToArray();
+            var found = new List<Crossing>();
             var inside = zone.Contains(points[0]);
             var armed = !inside;
             for (var i = 1; i < points.Count; i++)
@@ -322,13 +357,54 @@ public static class TaxiPlanner
                 var nowInside = zone.Contains(points[i]);
                 if (nowInside && !inside && armed)
                 {
-                    crossings.Add(new Crossing(zone.Runway, HoldLineBefore(alongs, d, i, hold)));
+                    // On the runway: follow it until clear of the hold line again, noting how far
+                    // along the strip it went while on it.
+                    var holdAt = HoldLineBefore(alongs, d, i, hold);
+                    var enteredAt = runway.Along(points[i]);
+                    var lastOn = enteredAt;
+                    var offAt = alongs[^1];
+                    var j = i;
+                    for (; j < points.Count; j++)
+                    {
+                        if (d[j] >= hold)
+                        {
+                            offAt = Cross(alongs, d, j, j - 1, hold);
+                            break;
+                        }
+                        if (zone.Contains(points[j])) lastOn = runway.Along(points[j]);
+                    }
+                    found.Add(new Crossing(runway, holdAt, offAt, lastOn - enteredAt));
                     armed = false;
+
+                    // Carry on from the last sample still inside the hold line (j is at least i + 1:
+                    // a sample on the runway is always inside it).
+                    i = j - 1;
+                    nowInside = zone.Contains(points[i]);
                 }
                 inside = nowInside;
             }
+            crossings.AddRange(JoinBacktracks(found));
         }
         return crossings.OrderBy(c => c.HoldAt).ToList();
+    }
+
+    /// <summary>
+    /// One runway visited twice in quick succession, with a run along it in between, is one
+    /// backtrack: the second hold short would tell the pilot to stop on a runway they were just
+    /// cleared onto. Two plain crossings stay two crossings.
+    /// </summary>
+    internal static List<Crossing> JoinBacktracks(List<Crossing> found)
+    {
+        var joined = new List<Crossing>();
+        foreach (var crossing in found.OrderBy(c => c.HoldAt))
+        {
+            if (joined.Count > 0 && joined[^1] is var last && crossing.HoldAt - last.OffAt <= BacktrackJoin &&
+                (last.AlongRunway || crossing.AlongRunway || Math.Abs(last.Travel + crossing.Travel) >= BacktrackMinimum))
+                joined[^1] = last with { OffAt = crossing.OffAt, Travel = last.Travel + crossing.Travel };
+            else
+                joined.Add(crossing);
+        }
+        return joined;
     }
 
     /// <summary>

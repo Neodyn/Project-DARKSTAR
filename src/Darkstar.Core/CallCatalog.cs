@@ -28,6 +28,9 @@ public enum CallKind
     RunwayInUse,
     Atis,
     Divert,
+    TaxiRequest,
+    TaxiToParking,
+    SayAgainTaxi,
     CheckIn,
     CheckOut,
     SayAgain,
@@ -133,6 +136,10 @@ public static class CallCatalog
         new(CallKind.RunwayInUse,        "runway_in_use",        "Runway in use",     RadioCapability.Airfield, "Overlord, runway in use",                                "runway in use"),
         new(CallKind.Atis,               "atis",                 "ATIS",              RadioCapability.Airfield, "Overlord, ATIS",                                         "ATIS"),
         new(CallKind.Divert,             "divert",               "Divert",            RadioCapability.Airfield, "Overlord, vector to nearest",                            "vector to nearest"),
+        new(CallKind.TaxiRequest,        "request_taxi",         "Request taxi",      RadioCapability.Airfield, "Overlord, request taxi",                                 "request taxi"),
+        new(CallKind.TaxiToParking,      "taxi_to_parking",      "Taxi to parking",   RadioCapability.Airfield, "Overlord, taxi to parking",                              "taxi to parking"),
+        new(CallKind.SayAgainTaxi,       "say_again_taxi",       "Say again taxi",    RadioCapability.Airfield, "Overlord, say again taxi",                               "say again taxi"),
+        // ^ Only offered at an airfield (IsOffered): from the air, every one of them is a refusal.
         new(CallKind.CheckIn,            "check_in",             "Check in",          RadioCapability.Tactical, "Overlord, Punch one one checking in",                    "checking in"),
         new(CallKind.CheckOut,           "check_out",            "Check out",         RadioCapability.Tactical, "Overlord, Punch one one checking out",                   "checking out"),
         new(CallKind.SayAgain,           "say_again",            "Say again",         null,                     "Overlord, say again",                                    "say again"),
@@ -215,6 +222,9 @@ public static class CallCatalog
             // entries whose only possible outcome is a refusal read out on a shared frequency.
             CallKind.ThreatCircleStart => context.ThreatCircleSupported && !context.ThreatCircleActive,
             CallKind.ThreatCircleCancel => context.ThreatCircleSupported && context.ThreatCircleActive,
+
+            // Taxiing is on the ground at a field; anywhere else the answer is "negative".
+            CallKind.TaxiRequest or CallKind.TaxiToParking or CallKind.SayAgainTaxi => context.NearAirfield,
             _ => true,
         };
     }
@@ -229,6 +239,9 @@ public static class CallCatalog
         // a bogey dope from the ramp is noise.
         CallKind.RunwayInUse when context.NearAirfield => 10,
         CallKind.Atis when context.NearAirfield => 20,
+        CallKind.TaxiRequest when context.NearAirfield => 30,
+        CallKind.TaxiToParking when context.NearAirfield => 40,
+        CallKind.SayAgainTaxi when context.NearAirfield => 50,
 
         // Airborne with something hostile in range: the tactical calls move up, in the order a
         // controller would expect them.
@@ -250,6 +263,9 @@ public static class CallCatalog
         CallKind.RunwayInUse => 200,
         CallKind.Atis => 210,
         CallKind.Divert => 220,
+        CallKind.TaxiRequest => 230,
+        CallKind.TaxiToParking => 240,
+        CallKind.SayAgainTaxi => 250,
         CallKind.CheckIn => 300,
         CallKind.CheckOut => 310,
 

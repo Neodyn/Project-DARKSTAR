@@ -224,12 +224,12 @@ public static class SetupChecklist
         if (!config.ChatBridgeEnabled)
             return new SetupStep("chatbridge", title, StepState.Off,
                 "Off. With it, pilots can type requests into the chat or use the radio wheel.",
-                "dcsgrpc", "replies", Required: false);
+                "dcsgrpc", "menus", Required: false);
 
         if (string.IsNullOrWhiteSpace(config.ChatBridgeFolder))
             return new SetupStep("chatbridge", title, StepState.Problem,
                 "On, but the server hook is not set up. Set up the server hook does both halves.",
-                "dcsgrpc", "replies", Required: false);
+                "dcsgrpc", "menus", Required: false);
 
         string? problem;
         try { problem = ChatBridge.FolderProblem(config.ChatBridgeFolder); }
@@ -237,10 +237,10 @@ public static class SetupChecklist
 
         return problem == null
             ? new SetupStep("chatbridge", title, StepState.Done,
-                $"Hook in place for {ChatBridge.ResolveFolder(config.ChatBridgeFolder)}", "dcsgrpc", "replies", Required: false)
+                $"Hook in place for {ChatBridge.ResolveFolder(config.ChatBridgeFolder)}", "dcsgrpc", "menus", Required: false)
             : new SetupStep("chatbridge", title, StepState.Problem,
                 problem + " (Checked from this PC - on another one the bot checks again at startup.)",
-                "dcsgrpc", "replies", Required: false);
+                "dcsgrpc", "menus", Required: false);
     }
 
     private static SetupStep Service(SetupFacts facts) => facts.ServiceInstalled switch

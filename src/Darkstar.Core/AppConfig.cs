@@ -777,6 +777,45 @@ public sealed class AppConfig
     public string DcsAirfieldUnavailableReply { get; set; } = "Negative, no airfield data available at this time.";
 
     /// <summary>
+    /// Answer taxi requests: "request taxi" to the holding point of the runway in use, "taxi to
+    /// parking" to the nearest free stand, "say again taxi" for the last instruction once more.
+    /// Rides on <see cref="DcsAirfieldEnabled"/> and the airfield role of a radio, like the runway
+    /// call. The route comes from DCS's own taxiway networks (the .rn4 files of the map, read on
+    /// this machine); without them the instruction is still given, without the route.
+    /// </summary>
+    public bool DcsTaxiEnabled { get; set; } = true;
+
+    /// <summary>Phrases that ask for taxi to the runway. Checked after the parking and say-again phrases.</summary>
+    public List<string> DcsTaxiRequestTriggers { get; set; } = new()
+    {
+        "request taxi", "ready to taxi", "taxi to runway", "taxi clearance"
+    };
+
+    /// <summary>Phrases that ask for the way to a stand after landing.</summary>
+    public List<string> DcsTaxiParkingTriggers { get; set; } = new()
+    {
+        "taxi to parking", "taxi to the ramp", "taxi to ramp", "request parking"
+    };
+
+    /// <summary>
+    /// Phrases that ask for the last taxi instruction again. Checked before the general "say again",
+    /// which repeats whatever was said last - possibly something else entirely.
+    /// </summary>
+    public List<string> DcsTaxiSayAgainTriggers { get; set; } = new()
+    {
+        "say again taxi", "repeat taxi"
+    };
+
+    /// <summary>Reply when a taxi request comes from an aircraft in the air, or on the ground away from any airfield.</summary>
+    public string DcsTaxiNotOnFieldReply { get; set; } = "Negative, taxi instructions are for aircraft on the ground at an airfield.";
+
+    /// <summary>Reply when the requesting aircraft could not be found, so there is nowhere to taxi from.</summary>
+    public string DcsTaxiNoAircraftReply { get; set; } = "Unable to find your aircraft, say your callsign.";
+
+    /// <summary>Reply to "say again taxi" with nothing on file for that pilot.</summary>
+    public string DcsTaxiNothingToRepeatReply { get; set; } = "Negative, no taxi instructions on file for you.";
+
+    /// <summary>
     /// Offer the bot's calls in the DCS F10 menu as well as over the radio. Needs
     /// <see cref="DcsGrpcEnabled"/>; nothing is installed on any pilot's machine.
     ///
@@ -1301,6 +1340,9 @@ public sealed class AppConfig
         Add(config.DcsIntelAlphaCheckTriggers);
         Add(config.DcsAirfieldRunwayTriggers);
         Add(config.DcsAirfieldAtisTriggers);
+        Add(config.DcsTaxiRequestTriggers);
+        Add(config.DcsTaxiParkingTriggers);
+        Add(config.DcsTaxiSayAgainTriggers);
         Add(config.RadioCheckTriggers);
         Add(config.DcsIntelFriendlyPositionTriggers);
 

@@ -1276,13 +1276,40 @@ internal static class HousekeepingTests
         Console.WriteLine();
         Console.WriteLine("Inno Setup is found where it is really installed");
 
-        Check("the registry is consulted first - winget can install it per user",
-            buildScript.Contains(@"Uninstall\Inno Setup 6_is1", StringComparison.Ordinal) &&
-            buildScript.Contains("HKCU:", StringComparison.Ordinal));
+        Check("the registry is consulted first - every Inno Setup entry, also per user (winget installs that way)",
+            buildScript.Contains("-like \"Inno Setup*_is1\"", StringComparison.Ordinal) &&
+            buildScript.Contains("HKCU:", StringComparison.Ordinal) &&
+            buildScript.Contains("WOW6432Node", StringComparison.Ordinal));
         Check("the per-user program folder is searched too",
             buildScript.Contains(@"$env:LOCALAPPDATA\Programs", StringComparison.Ordinal));
         Check("and the folder match is wildcarded, so a future version is still found",
             buildScript.Contains("-Filter \"Inno Setup*\"", StringComparison.Ordinal));
+
+        Console.WriteLine();
+        Console.WriteLine("Inno Setup 7");
+
+        // Both scripts build 64-bit installers (SetupArchitecture, new in 7). Inno Setup 6 may stay
+        // installed next to 7, so the build script must pick 7 by the compiler's own version - not
+        // the first ISCC.exe it comes across - and install 7, not 6, when there is none.
+        Check("the build script asks every ISCC.exe for its version and needs 7 or newer",
+            buildScript.Contains("$MinInnoMajor = 7", StringComparison.Ordinal) &&
+            buildScript.Contains("Get-IsccVersion", StringComparison.Ordinal) &&
+            buildScript.Contains("$_.Version.Major -ge $MinInnoMajor", StringComparison.Ordinal));
+        Check("and installs Inno Setup 7 when it has to, not 6",
+            buildScript.Contains("winget install --id JRSoftware.InnoSetup.7", StringComparison.Ordinal) &&
+            !buildScript.Contains("--id JRSoftware.InnoSetup -e", StringComparison.Ordinal));
+        foreach (var script in new[] { "installer/Setup.iss", "installer/Wheel.iss" })
+        {
+            var text = ReadSource(script);
+            Check($"{script}: stops on Inno Setup 6 with a message saying so",
+                text.Contains("#if Ver < EncodeVer(7, 0, 0)", StringComparison.Ordinal) && text.Contains("#error This script needs Inno Setup 7", StringComparison.Ordinal));
+            Check($"{script}: a 64-bit Setup.exe that refuses anything but x64",
+                text.Contains("SetupArchitecture=x64", StringComparison.Ordinal) &&
+                text.Contains("ArchitecturesAllowed=x64compatible", StringComparison.Ordinal) &&
+                text.Contains("ArchitecturesInstallIn64BitMode=x64compatible", StringComparison.Ordinal));
+            Check($"{script}: no directive Inno Setup 7 removed",
+                !text.Contains("EnableFsRedirection", StringComparison.Ordinal));
+        }
 
         // --- one tower per airfield -----------------------------------------------------------------
 
@@ -1951,9 +1978,9 @@ internal static class HousekeepingTests
         Check("no panel sends the operator to the channel they are already on",
             selfReferences.Count == 0, string.Join("; ", selfReferences));
 
-        Section("CH8's three entries and its three sections are the same three");
+        Section("CH8's five entries and its five sections are the same five");
 
-        // CH8 is one component shown in three pieces. The sidebar names a section, the panel decides
+        // CH8 is one component shown in five pieces. The sidebar names a section, the panel decides
         // what to render from it - and a section named in one place and not the other fails silently:
         // an entry that shows a blank page, or a block of settings nothing can reach any more.
         var grpc = ReadSource("src/Darkstar.Gui/Pages/DcsGrpcPanel.razor");
@@ -1977,7 +2004,7 @@ internal static class HousekeepingTests
             .OrderBy(n => n, StringComparer.Ordinal)
             .ToList();
 
-        Check("three sections are declared", declared.Count == 3, string.Join(", ", declared));
+        Check("five sections are declared", declared.Count == 5, string.Join(", ", declared));
         Check("each one guards a block of the panel", guarded.SequenceEqual(declared),
             $"declared [{string.Join(",", declared)}], guarded [{string.Join(",", guarded)}]");
         Check("and each one has an entry in the sidebar", referenced.SequenceEqual(declared),
@@ -1985,7 +2012,7 @@ internal static class HousekeepingTests
         Check("the sidebar names them by constant rather than by string, so a typo cannot compile",
             !System.Text.RegularExpressions.Regex.IsMatch(main, @"Section = ""\w+"""));
 
-        // Markup left outside the three blocks would appear on all three pages - and the one place
+        // Markup left outside the five blocks would appear on all five pages - and the one place
         // that is easy to produce is the end of a block, by closing a brace one line too early.
         var markup = grpc[..grpc.IndexOf("@code {", StringComparison.Ordinal)].Split('\n');
         var depth = 0;
@@ -2004,7 +2031,7 @@ internal static class HousekeepingTests
                 orphans.Add($"line {i + 1}: {line.Trim()}");
         }
 
-        Check("no markup sits outside a section, which would show it on every one of the three pages",
+        Check("no markup sits outside a section, which would show it on every one of the five pages",
             orphans.Count == 0, orphans.Count == 0 ? "" : string.Join(" | ", orphans.Take(3)));
 
         Section("The sidebar's styling exists");
@@ -2373,6 +2400,9 @@ internal static class HousekeepingTests
             ("cancel threat circle", "cancel threat circle"),
             ("runway in use", "runway in use"),
             ("ATIS", "ATIS"),
+            ("request taxi", "request taxi"),
+            ("taxi to parking", "taxi to parking"),
+            ("say again taxi", "say again taxi"),
             ("radio check", "radio check"),
             ("bullseye", "bullseye"),
         };
@@ -2527,6 +2557,10 @@ internal static class HousekeepingTests
             ("radio check", "radio check", "radio check"),
             ("runway in use", "runway in use", "runway in use"),
             ("ATIS", "ATIS", "ATIS"),
+            ("taxi to the runway", "request taxi", "request taxi"),
+            ("taxi to parking", "taxi to parking", "taxi to parking"),
+            ("the taxi instructions again", "say again taxi", "say again taxi"),
+            ("a backtrack", "backtrack", "backtrack"),
             ("threat circle", "threat circle", "threat circle"),
             ("friendly position", "where is", "where is"),
             ("the standby acknowledgement", "standby", "standby"),

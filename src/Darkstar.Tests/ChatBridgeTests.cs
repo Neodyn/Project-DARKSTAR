@@ -74,6 +74,9 @@ internal static class ChatBridgeTests
         Means("divert", "divert");
         Means("vector to nearest", "divert");        // the spoken phrase
         Means("radio check", "radio_check");
+        Means("Request taxi", "request_taxi");       // the wheel's taxi slices
+        Means("Taxi to parking", "taxi_to_parking");
+        Means("say again taxi", "say_again_taxi");
 
         // Only what the F10 menu offers: everything else needs an argument or is keyed by SRS name.
         Means("spike", null);

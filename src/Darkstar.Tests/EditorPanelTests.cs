@@ -33,8 +33,8 @@ internal static class EditorPanelTests
     /// rejected - correctly, because the numbers are the index people navigate by and a channel
     /// selector counts upwards. The numbers are fixed again from here; what moved, moved once.
     ///
-    /// CH8 stays one group of three parts (connect, configure, inspect) with no numbers of its
-    /// own, because all three are CH8. Its position comes from its title.
+    /// CH8 stays one group of five parts (connect; tactical, airfield, and the ways in without the
+    /// radio; inspect) with no numbers of its own, because all five are CH8. Its position comes from its title.
     /// </summary>
     private static readonly string[] ExpectedSidebar =
     {
@@ -51,7 +51,9 @@ internal static class EditorPanelTests
 
         "MISSION DATA — CH8",
         "SERVER & TEST",
-        "REPLIES",
+        "TACTICAL REPLIES",
+        "AIRFIELD & TAXI",
+        "F10, CHAT & WHEEL",
         "MISSION EXPLORER",
 
         "MONITORING",

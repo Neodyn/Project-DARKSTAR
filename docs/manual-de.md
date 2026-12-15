@@ -451,7 +451,7 @@ Der Bot funkt nie dazwischen: Läuft die Zeit ab, während der Pilot noch sendet
 | `DcsGrpcEnabled` | `false` | Hauptschalter für alles, was Live-Missionsdaten liest. |
 | `DcsGrpcAddress` | `"http://127.0.0.1:50051"` | Adresse des DCS-gRPC-Servers, inklusive Schema. |
 | `DcsGrpcApiKey` | `""` | DCS-gRPC 0.7.x hat keine eigene Authentifizierung — leer lassen, außer du betreibst es hinter einem Proxy, der einen Schlüssel verlangt. |
-| `DcsInstallFolder` | `""` | Die DCS-Installation auf dem Rechner des Bots, für die Rollnetze unter `Mods\terrains`. Leer = automatisch gefunden (Chat-Bridge-Hook, Registry, Steam, übliche Ordner). Siehe [7 → Rollnetze](#rollnetze-rollanweisungen-vorbereiten). |
+| `DcsInstallFolder` | `""` | Die DCS-Installation auf dem Rechner des Bots, für die Rollnetze unter `Mods\terrains`. Leer = automatisch gefunden (Chat-Bridge-Hook, Registry, Steam, übliche Ordner). Siehe [7 → Rollnetze](#rollnetze-woher-die-wege-kommen). |
 
 #### Taktische Antworten
 
@@ -512,8 +512,15 @@ Der Bot funkt nie dazwischen: Läuft die Zeit ab, während der Pilot noch sendet
 | `DcsAirfieldVectorTriggers` | `["vector to nearest", "nearest airfield", "closest airfield", "divert", "vector home"]` | Irgendwo landen: Peilung, Entfernung und Platzhöhe. Wird **vor** den ATIS- und Bahn-Auslösern geprüft. |
 | `DcsAirfieldVectorCount` | `2` | Wie viele Plätze ein Divert-Call anbietet. |
 | `DcsAirfieldNoVectorReply` | `"Negative, no airfield in range."` | Der nächste Platz liegt jenseits von `DcsAirfieldMaxDistanceNm`. |
-| `DcsAirfieldUnknownReply` | `"Say again the airfield, unable to identify."` | Aus Position und Name ließ sich kein Platz ermitteln. |
+| `DcsAirfieldUnknownReply` | `"Say the airfield you want conditions for."` | Aus Position und Name ließ sich kein Platz ermitteln. |
 | `DcsAirfieldUnavailableReply` | `"Negative, no airfield data available at this time."` | Die Flugplatzdaten waren gar nicht lesbar — meist `evalEnabled = false` auf dem DCS-gRPC-Server, siehe [8.4](#84-bahn-in-benutzung-und-atis). |
+| `DcsTaxiEnabled` | `true` | Rollanfragen beantworten, zusammen mit `DcsAirfieldEnabled` — siehe [Rollanweisungen](#rollanweisungen). |
+| `DcsTaxiRequestTriggers` | `["request taxi", "ready to taxi", "taxi to runway", "taxi clearance"]` | Zum Rollhalteort der Bahn in Benutzung. |
+| `DcsTaxiParkingTriggers` | `["taxi to parking", "taxi to the ramp", "taxi to ramp", "request parking"]` | Zum nächsten freien Abstellplatz. Vor den Taxi-Phrasen geprüft. |
+| `DcsTaxiSayAgainTriggers` | `["say again taxi", "repeat taxi"]` | Die letzte Rollanweisung noch einmal. Vor allen anderen Flugplatz-Calls und vor dem allgemeinen *say again* geprüft. |
+| `DcsTaxiNotOnFieldReply` | `"Negative, taxi instructions are for aircraft on the ground at an airfield."` | Aus der Luft gefragt, oder fern jedes Platzes. |
+| `DcsTaxiNoAircraftReply` | `"Unable to find your aircraft, say your callsign."` | Das Flugzeug war nicht zu finden, es gibt also keinen Startpunkt. |
+| `DcsTaxiNothingToRepeatReply` | `"Negative, no taxi instructions on file for you."` | *Say again taxi* ohne Anweisung in den letzten zwanzig Minuten. |
 
 #### Threat Circle (stehende Überwachung)
 
@@ -642,7 +649,7 @@ Zum Ansehen muss der Bot nicht gestoppt werden; geänderte Einstellungen greifen
 
 **Setup-Checkliste:** der Eintrag über den Kanälen. Zehn Schritte in der Reihenfolge der Arbeit — SRS-Server, ExternalAudio, Sprachmodell, Transkription und Funkgeräte als die fünf nötigen; DCS-gRPC, Chat-Bridge, Windows-Dienst, ein Backup und Discord als optionale. Jeder wird gegen die Einstellungen im Editor und die Dateien auf der Platte geprüft, sagt, was er gefunden hat, und verlinkt die Seite, die ihn löst; darunter stehen alle Warnungen, die der Bot beim Start protokollieren würde. Der Editor öffnet mit der Checkliste, solange ein nötiger Schritt offen ist, danach wieder mit CH1. Die Zahl am Eintrag zählt die offenen nötigen Schritte.
 
-Die Kanäle sind danach gruppiert, was man gerade einrichtet, nicht nach ihrer Nummer — **SERVER** (CH1, CH2), **RADIO & SPEECH** (CH4–CH7), **MISSION DATA — CH8** (drei Einträge) und **MONITORING** (CH9, CH10). Die Nummer eines Panels ändert sich nie, alles was dieses Handbuch über CH4 oder CH10 sagt, zeigt also weiterhin an dieselbe Stelle. Ein Eintrag mit der Markierung *off* ist in der Konfiguration ausgeschaltet — das heißt nicht, dass etwas nicht erreichbar wäre.
+Die Kanäle sind danach gruppiert, was man gerade einrichtet, nicht nach ihrer Nummer — **SERVER** (CH1, CH2), **RADIO & SPEECH** (CH4–CH7), **MISSION DATA — CH8** (fünf Einträge) und **MONITORING** (CH9, CH10). Die Nummer eines Panels ändert sich nie, alles was dieses Handbuch über CH4 oder CH10 sagt, zeigt also weiterhin an dieselbe Stelle. Ein Eintrag mit der Markierung *off* ist in der Konfiguration ausgeschaltet — das heißt nicht, dass etwas nicht erreichbar wäre.
 
 | Kanal | Inhalt |
 |---|---|
@@ -653,7 +660,7 @@ Die Kanäle sind danach gruppiert, was man gerade einrichtet, nicht nach ihrer N
 | **CH7 Vocabulary** | Die Hinweiswortliste als Chips, wobei alles, was auch eine Triggerphrase ist, rot markiert wird; darunter deine Korrekturen (`corrections.json`) und die Liste dessen, was der Bot gehört und nicht verstanden hat — daraus wird mit einem Klick eine Korrektur. |
 | **CH9 Discord** | Hauptschalter und Webhook-URL. |
 | **CH10 Logging** | Log-Schalter, ermittelter Log-Ordner, Aufräumgrenzen für Logs und eine Live-Ansicht der neuesten Logzeilen. |
-| **CH8 DCS-gRPC** | Drei Einträge in der Seitenleiste: **Server & test** (Verbindung und Testknopf), **Replies** (taktische Antworten inklusive Alpha Check mit eigenem Testknopf, die Karte für Positionen von Freunden, der Threat Circle und die Flugplatz-Karte) und **Mission explorer**. |
+| **CH8 DCS-gRPC** | Fünf Einträge in der Seitenleiste: **Server & test** (Verbindung und Testknopf), **Tactical replies** (Bogey Dope bis Alpha Check mit eigenem Testknopf, Positionen von Freunden, der Threat Circle), **Airfield & taxi** (Bahn in Benutzung, ATIS, Divert, Rollanweisungen, mit Testknopf), **F10, chat & wheel** (das F10-Menü, Anfragen über den Chat, das Funkrad) und **Mission explorer**. |
 | **CH2 Service** | Windows-Dienst installieren, starten, stoppen und sauber entfernen. |
 | **CH3 Profiles & Backup** | Der Konfigurationsordner, benannte `config.json`-Profile und **Backup & Restore**: das ganze Setup als eine ZIP-Datei, und wieder zurück. Siehe Kapitel 10. |
 
@@ -703,7 +710,7 @@ zurückkommt, und was zu tun ist, wenn nichts kommt. Die Calls selbst bleiben au
 darauf hört der Bot.
 
 Erkannt wird über **enthaltenen Text**, *„Overlord, Punch 1-1, requesting a picture"* trifft also
-`picture`. Alle Listen sind änderbar: die Missionsdaten-Calls auf **CH8 → Replies**, der Radio Check
+`picture`. Alle Listen sind änderbar: die Missionsdaten-Calls auf **CH8 → Tactical replies** und **CH8 → Airfield & taxi**, der Radio Check
 auf **CH6 Phrases**, die festen Phrasen in `phrases.json`.
 
 **Missionsdaten — braucht DCS-gRPC und `DcsIntelEnabled`**
@@ -737,9 +744,12 @@ soll es nicht zweimal sagen müssen. Siehe
 | Runway in use | Die Bahn, die der Wind begünstigt, samt Wind. Für den Bahn-Teil braucht es `evalEnabled` auf dem DCS-gRPC-Server. | `runway in use`, `active runway`, `runway request`, `which runway` |
 | ATIS | Wind, Temperatur, Druck und Bahn in Benutzung als Informationsdurchsage. | `atis`, `weather`, `airfield information`, `field conditions` |
 | Divert | Irgendwo landen: Peilung, Entfernung und Platzhöhe zu den nächstgelegenen Plätzen. | `vector to nearest`, `nearest airfield`, `closest airfield`, `divert`, `vector home` |
+| Request taxi | Der Weg zum Rollhalteort der Bahn in Benutzung — Strecke, erste Kurve, jede Bahn, vor der zu halten oder auf der zurückzurollen ist — und das QNH. Am Boden auf einem Platz. | `request taxi`, `ready to taxi`, `taxi to runway`, `taxi clearance` |
+| Taxi to parking | Der Weg zum nächsten freien Abstellplatz, nach der Landung. | `taxi to parking`, `taxi to the ramp`, `taxi to ramp`, `request parking` |
+| Say again taxi | Deine letzte Rollanweisung noch einmal — nicht das, was zuletzt gesagt wurde. | `say again taxi`, `repeat taxi` |
 
 Mit Platznamen (*„Overlord, Batumi ATIS"*) wird nach diesem gefragt, ohne Namen nach dem Platz, der
-dem eigenen Flugzeug am nächsten liegt.
+dem eigenen Flugzeug am nächsten liegt. Rollen geht immer von dort, wo du stehst — siehe [Rollanweisungen](#rollanweisungen).
 
 **Immer verfügbar — ohne jede Missionsdaten**
 
@@ -908,7 +918,23 @@ Die dritte Antwort ist die wichtige: Ein Namensunterschied ist sonst unsichtbar 
 | *„Overlord, Kobuleti ATIS"* | *„Kobuleti information, wind two one zero at eight knots, temperature one five, QNH one zero one three, altimeter two niner niner two, runway in use two five."* |
 | *„Overlord, runway in use"* (ohne Platznamen) | Der Flugplatz, der deinem Flugzeug am nächsten liegt. |
 
-Die Bahn ist das Ende mit dem meisten Gegenwind, aus dem echten Missionswetter. Für den Bahn-Teil braucht es `evalEnabled = true` am DCS-gRPC-Server — siehe [Kapitel 8.4](#84-bahn-in-benutzung-und-atis). Rollanweisungen werden aus den Rollnetzen von DCS selbst vorbereitet — siehe [Rollnetze](#rollnetze-rollanweisungen-vorbereiten).
+Die Bahn ist das Ende mit dem meisten Gegenwind, aus dem echten Missionswetter. Für den Bahn-Teil braucht es `evalEnabled = true` am DCS-gRPC-Server — siehe [Kapitel 8.4](#84-bahn-in-benutzung-und-atis).
+
+### Rollanweisungen
+
+| Anfrage | Beispielantwort |
+|---|---|
+| *„Overlord, Punch 1-1, request taxi"* | *„Punch 1-1, taxi to holding point runway two seven, 1350 meters, first turn left in 150 meters, hold short runway three one in 600 meters, QNH one zero one three, altimeter two niner niner two."* |
+| *„Overlord, taxi to parking"* | *„Punch 1-1, taxi to parking, stand 12, 800 meters, first turn right in 200 meters."* |
+| *„Overlord, say again taxi"* | Die letzte Rollanweisung noch einmal. |
+
+Die Bahn ist die Bahn in Benutzung — die, die *runway in use* nennt, nach dem Wind gewählt — und der Rollhalteort der, der ihrem Anfang am nächsten liegt, damit die ganze Länge zur Verfügung steht. Die Rollnetze von DCS haben keine Namen, also wird der Weg so gesagt, wie es geht: die Strecke, die erste Kurve und jede Bahn unterwegs mit dem Punkt, vor dem zu halten ist, in Metern ab deinem Standort. Geparkt wird auf dem nächsten freien Platz für Flächenflugzeuge, nach Rollstrecke.
+
+Führt der einzige Weg **entlang** einer Bahn — ein Inselplatz ohne Parallelrollweg —, ist das ein **Backtrack**: *„backtrack runway two seven in 250 meters for 1000 meters"* heißt, nach 250 m die Bahn erreichen und dann 1000 m auf ihr entgegen der Richtung der 27 zu ihrer Schwelle rollen. In Betriebsrichtung heißt es *„taxi along runway two seven"*. Ein Stück entlang einer Bahn ist eine Anweisung, kein Halt an jedem Ende.
+
+Gerollt wird von dort, wo dein Flugzeug steht, egal welchen Platz du nennst: am Boden, innerhalb von `DcsAirfieldAtFieldNm` um einen Platz und höchstens 50 m darüber — sonst `DcsTaxiNotOnFieldReply`. Der Bot muss dein Flugzeug finden, dein SRS-Name muss also passen wie für BRAA, oder du nimmst das F10-Menü, das keinen Namen braucht. Zur Rollanfrage kommt das QNH, weil es vor dem Start eingestellt wird.
+
+Ohne Rollnetz für den Platz — keine DCS-Installation auf dem Rechner des Bots, eine Karte, die niemand geprüft hat — kommt die Anweisung trotzdem, nur ohne Weg: *„taxi to holding point runway two seven"*. *Say again taxi* wiederholt deine letzte Anweisung zwanzig Minuten lang; das allgemeine *say again* würde wiederholen, was zuletzt gesagt wurde. Im F10-Menü stehen die drei Calls am Boden in Platznähe, im Funkrad unter *Airfield*. Sie brauchen DCS-gRPC 0.7 oder neuer, das die Kartenposition des Flugzeugs meldet.
 
 ### Threat Circle: die stehende Überwachung
 
@@ -1140,21 +1166,25 @@ Die Funktion ist **standardmäßig aus** (`TowerCallsEnabled`, CH4 → *Tower ca
 
 `{handoff}` nennt das taktische Radio nur, wenn es genau eines gibt; sonst kommt der Satz ohne aus. Beide Texte sind änderbar, ein leerer schaltet diesen Ruf ab. Alles wird als `[Tower]` geloggt.
 
-### Rollnetze: Rollanweisungen vorbereiten
+### Rollnetze: woher die Wege kommen
 
-Rollanweisungen entstehen in Stufen. Diese erste Stufe bringt dem Bot bei, die Rollnetze von DCS selbst zu lesen — Piloten können noch nicht nach Taxi fragen, aber Sie können prüfen, was der Bot aus Ihrer Karte macht:
+Die Wege der [Rollanweisungen](#rollanweisungen) kommen aus den Rollnetzen von DCS selbst. Prüfen Sie, was der Bot aus Ihrer Karte macht:
 
 ```
 Darkstar.exe --taxi-check
 ```
 
-Auf dem Server ausführen, während eine Mission läuft (DCS-gRPC mit `evalEnabled = true` in `dcs-grpc.lua`, wie für die Bahn in Benutzung — siehe [8.4](#84-bahn-in-benutzung-und-atis)). Es schreibt `taxi-check\taxi-check-<Karte>.html` neben `Darkstar.exe`: für jeden Flugplatz, ob ein Netz gefunden wurde, Beispielrouten von drei Ständen zum Haltepunkt jeder Bahnrichtung und zurück zu einem freien Stand — in den Worten, die der Tower verwenden wird — und eine Zeichnung des Platzes: jede Route hellblau, eine davon kräftig, rote Punkte, wo vor einer Bahn zu halten ist, der Teil der Bahn über ihre gemalten Enden hinaus gestrichelt. `Darkstar.exe --taxi-check Batumi` prüft einen Flugplatz.
+Auf dem Server ausführen, während eine Mission läuft (DCS-gRPC mit `evalEnabled = true` in `dcs-grpc.lua`, wie für die Bahn in Benutzung — siehe [8.4](#84-bahn-in-benutzung-und-atis)). Es schreibt `taxi-check\taxi-check-<Karte>.html` neben `Darkstar.exe`: für jeden Flugplatz, ob ein Netz gefunden wurde, Beispielrouten von drei Ständen zum Haltepunkt jeder Bahnrichtung und zurück zu einem freien Stand — in den Worten, die der Tower verwendet — und eine Zeichnung des Platzes: jede Route hellblau, eine davon kräftig, rote Punkte, wo vor einer Bahn zu halten ist, der Teil der Bahn über ihre gemalten Enden hinaus gestrichelt, und Linien, die der Leser verwerfen musste, violett gestrichelt (im Text aufgelistet, mit dem, was an ihnen nicht stimmte).
 
-**Woher die Netze kommen:** Jede Karte bringt pro Flugplatz eine Datei mit, `Mods\terrains\<Karte>\AirfieldsTaxiways\*.rn4`, mit der DCS KI-Flugzeuge rollen lässt. Der Bot liest sie aus der DCS-Installation **auf seinem eigenen Rechner** und kopiert sie nirgendwohin. Das Format ist nicht dokumentiert; der Leser folgt der Arbeit von DCS-ATC, dessen Autor es entschlüsselt hat. Rollwegnamen stehen nicht darin, die Anweisungen werden also Entfernungen und Abbiegungen nennen, nicht *via Alpha, Bravo*.
+`Darkstar.exe --taxi-check Batumi` prüft einen Flugplatz. Die erste Zeile, in der Konsole und im Bericht, nennt, welche `Darkstar.exe` lief (Ihr Benutzerordner als `%USERPROFILE%` geschrieben, damit ein weitergegebener Bericht Ihren Windows-Benutzernamen nicht enthält), wann sie gebaut wurde und das Format der Rollnetz-Prüfung — sieht ein Bericht nach einem Update unverändert aus, lief eine ältere Kopie (die installierte, während die neue woanders gebaut wurde).
 
-**Eine Mission pro Karte:** Die Prüfung braucht eine laufende Mission auf der Karte, die sie liest, aber nichts darin. `dcs\Missions\TaxiCheck` neben `Darkstar.exe` enthält für jede Karte eine leere Mission — Caucasus, Nevada, Normandy, Persian Gulf, The Channel, Syria, Mariana Islands, South Atlantic, Sinai, Kola, Afghanistan, Iraq — ohne Einheiten, ohne Slots, ohne Skript. Nacheinander auf dem Server laden (WebGUI, oder in den `Missions`-Ordner des Servers kopieren), jedes Mal `Darkstar.exe --taxi-check` ausführen, und jede Karte bekommt ihre eigene `taxi-check-<Karte>.html`. Eine nicht installierte Karte lehnt DCS ab; einfach überspringen.
+**Woher die Netze kommen:** Jede Karte bringt pro Flugplatz eine Datei mit, `Mods\terrains\<Karte>\AirfieldsTaxiways\*.rn4`, mit der DCS KI-Flugzeuge rollen lässt. Der Bot liest sie aus der DCS-Installation **auf seinem eigenen Rechner** und kopiert sie nirgendwohin. Das Format ist nicht dokumentiert; der Leser folgt der Arbeit von DCS-ATC, dessen Autor es entschlüsselt hat. Rollwegnamen stehen nicht darin, die Anweisungen nennen also Entfernungen und Abbiegungen, nicht *via Alpha, Bravo*.
 
-DCS-gRPC muss von selbst starten (`autostart = true`, Kapitel 8.1), und die Mission darf nicht pausiert sein — ein Server, der ohne Clients pausiert, antwortet erst, wenn sie weiterläuft.
+**Eine Mission pro Karte:** Die Prüfung braucht eine laufende Mission auf der Karte, die sie liest, aber nichts darin. `dcs\Missions\TaxiCheck` neben `Darkstar.exe` enthält für jede Karte eine leere Mission — Caucasus, Nevada, Normandy, Persian Gulf, The Channel, Syria, Mariana Islands, South Atlantic, Sinai, Kola, Afghanistan, Iraq — ohne Einheiten, mit einem Beobachter-Slot pro Seite (ein Dedicated Server graut Missionen aus, denen niemand beitreten könnte) und einem Trigger, der beim Start DCS-gRPC lädt, wie es die Beispielmission von DCS-gRPC selbst tut.
+
+Nacheinander auf dem Server laden (WebGUI, oder in den `Missions`-Ordner des Servers kopieren), jedes Mal `Darkstar.exe --taxi-check` ausführen, und jede Karte bekommt ihre eigene `taxi-check-<Karte>.html`. Eine nicht installierte Karte lehnt DCS ab; einfach überspringen.
+
+Dieser Trigger ruft `GRPC.load()` in `pcall` auf: Startet `autostart = true` (Kapitel 8.1) DCS-gRPC schon, scheitert der zweite Start harmlos und `dcs.log` bekommt eine Zeile, `Darkstar taxi check: GRPC.load: …`. Die Mission darf nicht pausiert sein — ein Server, der ohne Clients pausiert, antwortet erst, wenn sie weiterläuft. Graut das WebGUI eine Mission trotzdem aus, sagen die Zeilen um `unsupported mission` in `dcs.log`, warum.
 
 **DCS finden:** `DcsInstallFolder` (CH8), oder automatisch — der Ordner, den der Chat-Bridge-Hook meldet (dafür den Hook auf CH8 aktualisieren; er schreibt `dcs-folder.txt` in den Bridge-Ordner), die Registry, Steam und die üblichen Ordner. Ein Bot, der als Windows-Dienst läuft, sieht Ihre Registry nicht, dafür ist der Hook da. Der Bericht listet jede Stelle, an der gesucht wurde.
 
@@ -1235,7 +1265,7 @@ Nach der [offiziellen Dokumentation](https://github.com/DCS-gRPC/rust-server):
 
 ### 8.3 Taktische Antworten aktivieren
 
-Ebenfalls auf CH8, jetzt unter **Replies**:
+Ebenfalls auf CH8, jetzt unter **Tactical replies**:
 
 - **Answer tactical requests from mission data** einschalten.
 - **Contact source** und **AWACS unit name:** zusammen bestimmen sie, woher die Kontakte kommen dürfen — siehe unten.
@@ -1269,7 +1299,7 @@ Welche Quelle tatsächlich verwendet wurde, steht in jeder `[Intel]`-Logzeile (`
 
 ### 8.4 Bahn in Benutzung und ATIS
 
-Weiter auf CH8 → **Replies**, unter **Answer "runway in use" and ATIS calls**. Sobald es an ist, kann ein Pilot fragen:
+Auf CH8 → **Airfield & taxi**, unter **Answer "runway in use" and ATIS calls**. Sobald es an ist, kann ein Pilot fragen:
 
 > *„Overlord, Batumi, runway in use."*
 > *„Batumi, runway in use one three, wind one three zero at one niner knots."*
@@ -1311,9 +1341,9 @@ DCS-gRPC liest die Datei beim Start, also danach die Mission (oder DCS) neu star
 
 Weil `Eval` beliebiges Lua ausführt, lohnt es zu wissen, was der Bot damit tatsächlich tut:
 
-- Das Lua ist eine **Konstante im Quellcode** — `DcsAirfieldService.RunwayQueryLua` für die Bahn in Benutzung, `TaxiData.QueryLua` für die Rollnetz-Prüfung (Bahnen und Abstellplätze aller Flugplätze). Nichts, was ein Pilot sagt, und nichts aus einem Konfigurationsfeld wird je hineingeschrieben — der Schnipsel fragt *alle* Flugplätze auf einmal ab, genau damit kein Platzname eingesetzt werden muss.
+- Das Lua ist eine **Konstante im Quellcode** — `DcsAirfieldService.RunwayQueryLua` für die Bahn in Benutzung, `TaxiData.QueryLua` für Rollanfragen und die Rollnetz-Prüfung (Bahnen und Abstellplätze aller Flugplätze). Nichts, was ein Pilot sagt, und nichts aus einem Konfigurationsfeld wird je hineingeschrieben — der Schnipsel fragt *alle* Flugplätze auf einmal ab, genau damit kein Platzname eingesetzt werden muss.
 - Er **liest nur**. Keine Einheit wird erzeugt, kein Flag gesetzt, keine Nachricht gesendet.
-- Er läuft **einmal pro Mission**. Bahnen bewegen sich nicht, das Ergebnis wird bis zum Wechsel der DCS-Sitzung zwischengespeichert.
+- Die Bahn-Abfrage läuft **einmal pro Mission**: Bahnen bewegen sich nicht, das Ergebnis wird bis zum Wechsel der DCS-Sitzung zwischengespeichert. Die Platz-Abfrage der Rollanfragen läuft höchstens alle 30 Sekunden und nur, solange Piloten nach Taxi fragen — Abstellplätze füllen und leeren sich während einer Mission.
 
 Ein Test prüft diese Eigenschaften bei jedem Build.
 
@@ -1335,7 +1365,7 @@ Peilungen folgen `DcsIntelMagneticBearings` wie überall sonst: der von DCS geme
 
 #### Was nicht möglich ist
 
-**Rollwege.** DCS gibt sie nicht heraus — weder über gRPC noch über die eigene Scripting-API. Sie sind Teil des Terrainmodells. Bahnen und Parkplätze sind die Grenze dessen, was irgendein Werkzeug aus einer Mission lesen kann; Rollanweisungen müssten also je Flugplatz von Hand geschrieben werden.
+**Rollwegnamen.** DCS gibt einer Mission keine Rollwege heraus — weder über gRPC noch über die eigene Scripting-API. Der Bot liest sie stattdessen aus den Dateien des Terrains ([Rollnetze](#rollnetze-woher-die-wege-kommen)), und dort stehen keine Namen: Rollanweisungen nennen Strecken und Kurven, nie *via Alpha*.
 
 ### 8.5 Der Missionsdaten-Explorer
 
@@ -1351,7 +1381,7 @@ Das ist das Werkzeug, wenn du wissen willst, was sich sonst noch aus den Mission
 
 Die Spracherkennung ist der eine Teil dieses Bots, der aus Gründen versagt, die ein Pilot in der Luft nicht beheben kann: ein Akzent, auf den das Modell nicht trainiert ist, ein lautes Cockpit, ein Hotword, das einfach nicht ankam. Bisher lautete die Antwort auf „er hört mich nicht": noch einmal, lauter. Das hier ist der Weg daran vorbei.
 
-**F10MenuEnabled** einschalten (CH8 → Replies, *The F10 menu*), und die Calls des Bots erscheinen im **Funkmenü** des Piloten: mit der Funkmenü-Taste öffnen (Standard `\`, falls deine Piloten sie nicht umgelegt haben), dann **F10 → Darkstar**. Das ist das Funkmenü, nicht die F10-Karte — ein Script kann Einträge nur unter dem F10-Zweig („Other") des Funkmenüs anlegen, nie unter F1–F9: die gehören den Bordfunkgeräten. Einen auswählen, dieselbe Antwort bekommen. **Auf keinem Piloten-PC wird etwas installiert** — das Menü entsteht über dieselbe DCS-gRPC-Verbindung, die die taktischen Antworten ohnehin benutzen: funktionieren die, funktioniert auch das.
+**F10MenuEnabled** einschalten (CH8 → F10, chat & wheel, *The F10 menu*), und die Calls des Bots erscheinen im **Funkmenü** des Piloten: mit der Funkmenü-Taste öffnen (Standard `\`, falls deine Piloten sie nicht umgelegt haben), dann **F10 → Darkstar**. Das ist das Funkmenü, nicht die F10-Karte — ein Script kann Einträge nur unter dem F10-Zweig („Other") des Funkmenüs anlegen, nie unter F1–F9: die gehören den Bordfunkgeräten. Einen auswählen, dieselbe Antwort bekommen. **Auf keinem Piloten-PC wird etwas installiert** — das Menü entsteht über dieselbe DCS-gRPC-Verbindung, die die taktischen Antworten ohnehin benutzen: funktionieren die, funktioniert auch das.
 
 | Einstellung | Standard | Was sie entscheidet |
 |---|---|---|
@@ -1371,7 +1401,7 @@ Die Spracherkennung ist der eine Teil dieses Bots, der aus Gründen versagt, die
 
 **Was im Menü steht**, richtet sich nach dem Funkplan und nach der Lage, der gewünschte Eintrag ist also meist `F1`:
 
-- Ein Flugplatz-Radio bietet *Runway in use* und *ATIS*, ein taktisches *Bogey dope*, *Threat check*, *Picture* und *Alpha check*.
+- Ein Flugplatz-Radio bietet *Runway in use*, *ATIS* und *Divert*, am Boden in Platznähe auch *Request taxi*, *Taxi to parking* und *Say again taxi*; ein taktisches *Bogey dope*, *Threat check*, *Picture* und *Alpha check*. Bei allen zusammen setzt DCS die letzten Einträge auf eine zweite Seite (*Next page*).
 - Am Boden in Flugplatznähe stehen die Flugplatz-Calls oben — eine BRAA-Ansage vom Vorfeld ist Lärm.
 - In der Luft stehen die taktischen Calls oben.
 - *Radio check* ist immer da und immer ganz unten. Das ist der Call für den Verdacht, dass gar nichts geht, nicht einer, an dem man vorbeiscrollen will.
@@ -1396,12 +1426,12 @@ Menüs werden neu gebaut statt ergänzt: ein Wurzeleintrag, entfernt und neu ges
 
 Das F10-Menü braucht fünf Tastendrücke, der Chat eine Zeile: Ein Pilot tippt **`@Overlord picture`** in den DCS-Chat und bekommt genau die Antwort, die der F10-Eintrag *Picture* liefert — über Funk, vorher in der Pilotenstimme zurückgelesen, und auf dem Bildschirm, wenn auch das F10-Menü an ist. Auf demselben Weg schickt später das Radialmenü seine Befehle, nur dass es die Zeile für dich tippt.
 
-Nötig ist eine kleine Datei **auf dem Server**, auf den Rechnern der Piloten nichts. **Der Editor installiert sie:** auf dem Server öffnen, CH8 → Antworten, *Requests typed into the chat*, und **Search this PC for DCS folders** drücken. Er listet jeden DCS-Saved-Games-Ordner, den er findet — in jedem Windows-Profil, das er lesen darf, den eines Dedicated Servers zuerst, markiert, wenn dort DCS-gRPC installiert ist — und ob der Hook darin liegt. **install here** beim Ordner des Servers kopiert den Hook nach `Scripts\Hooks`, setzt `ChatBridgeFolder` passend und schaltet die Brücke ein; danach **Save changes** und DCS-Server und Bot neu starten. Einen Ordner, den die Suche nicht findet, holt **Pick a folder by hand…** dazu.
+Nötig ist eine kleine Datei **auf dem Server**, auf den Rechnern der Piloten nichts. **Der Editor installiert sie:** auf dem Server öffnen, CH8 → F10, chat & wheel, *Requests typed into the chat*, und **Search this PC for DCS folders** drücken. Er listet jeden DCS-Saved-Games-Ordner, den er findet — in jedem Windows-Profil, das er lesen darf, den eines Dedicated Servers zuerst, markiert, wenn dort DCS-gRPC installiert ist — und ob der Hook darin liegt. **install here** beim Ordner des Servers kopiert den Hook nach `Scripts\Hooks`, setzt `ChatBridgeFolder` passend und schaltet die Brücke ein; danach **Save changes** und DCS-Server und Bot neu starten. Einen Ordner, den die Suche nicht findet, holt **Pick a folder by hand…** dazu.
 
 Dasselbe von Hand:
 
 1. `dcs\Scripts\Hooks\Darkstar-ChatBridge.lua` — liegt neben `Darkstar.exe` und im Repository — nach `Scripts\Hooks` im Saved-Games-Ordner **des Servers** kopieren und den Server neu starten. Ein Dedicated Server ohne `-w` nimmt meist `Saved Games\DCS.dcs_serverrelease` — maßgeblich ist der Name in der Titelleiste des Server-Fensters.
-2. **`ChatBridgeFolder`** (CH8 → Antworten, *Requests typed into the chat*) auf den Ordner setzen, in den der Hook schreibt: `Darkstar\ChatBridge` neben diesem `Scripts`-Ordner, zum Beispiel `…\Saved Games\DCS.dcs_serverrelease\Darkstar\ChatBridge`. Den Saved-Games-Ordner des Servers oder den `Scripts\Hooks`-Ordner, in den du den Hook gerade kopiert hast, zu wählen, geht auch — der Bot macht daraus diesen Ordner und schreibt das ins Log.
+2. **`ChatBridgeFolder`** (CH8 → F10, chat & wheel, *Requests typed into the chat*) auf den Ordner setzen, in den der Hook schreibt: `Darkstar\ChatBridge` neben diesem `Scripts`-Ordner, zum Beispiel `…\Saved Games\DCS.dcs_serverrelease\Darkstar\ChatBridge`. Den Saved-Games-Ordner des Servers oder den `Scripts\Hooks`-Ordner, in den du den Hook gerade kopiert hast, zu wählen, geht auch — der Bot macht daraus diesen Ordner und schreibt das ins Log.
 3. **`ChatBridgeEnabled`** einschalten und den Bot neu starten.
 
 | Einstellung | Standard | Was sie entscheidet |
@@ -1445,7 +1475,9 @@ DCS muss **im Fenster oder randlos** laufen (Standard). Ein exklusives Vollbild-
 | `Backspace` oder der Rad-Knopf ohne Markierung im Unterrad | Zurück zur obersten Ebene. |
 | `Esc` | Schließt das Rad. |
 
-Sieben Segmente, immer an derselben Stelle, damit der Daumen sie ohne Hinsehen findet, jedes mit eigener Hat-Richtung: *Bogey dope*, *Threat check*, *Picture*, *Alpha check*, *Threat circle ▸*, *Airfield ▸*, *Radio check*. Die beiden mit ▸ öffnen ein Unterrad: *Threat circle* bietet die Radien aus `ThreatCircleRadii` (20, 30, 40, 60, 80 NM) und *Off*; *Airfield* bietet *Runway in use*, *ATIS* und *Divert*. Taktische Segmente sind bernsteinfarben, Platz-Segmente blau, der Radio Check grau; die Mitte zeigt die markierte Zeile, wie sie getippt wird, und was die Pilotenstimme sagt. Lange Beschriftungen werden kleiner, bis sie ins Segment passen; die Schrift ist Bahnschrift, wo Windows sie hat. Tasten erreichen das Rad nur bei DCS im Vordergrund und offenem Rad — sonst tippen sie normal.
+Sieben Segmente, immer an derselben Stelle, damit der Daumen sie ohne Hinsehen findet, jedes mit eigener Hat-Richtung: *Bogey dope*, *Threat check*, *Picture*, *Alpha check*, *Threat circle ▸*, *Airfield ▸*, *Radio check*. Die beiden mit ▸ öffnen ein Unterrad: *Threat circle* bietet die Radien aus `ThreatCircleRadii` (20, 30, 40, 60, 80 NM) und *Off*; *Airfield* bietet *Runway in use*, *ATIS*, *Divert*, *Request taxi*, *Taxi to parking* und *Say again taxi*.
+
+Taktische Segmente sind bernsteinfarben, Platz-Segmente blau, der Radio Check grau; die Mitte zeigt die markierte Zeile, wie sie getippt wird, und was die Pilotenstimme sagt. Lange Beschriftungen werden kleiner, bis sie ins Segment passen; die Schrift ist Bahnschrift, wo Windows sie hat. Tasten erreichen das Rad nur bei DCS im Vordergrund und offenem Rad — sonst tippen sie normal.
 
 **Ausgegraute Segmente.** Ein Segment, das der Bot nicht beantworten würde, bleibt an seinem Platz — der Hat findet es weiter blind —, wird aber blass gezeichnet, mit dem Grund darunter: *not answered on this server*, wenn kein Funkgerät taktische bzw. Platz-Calls beantwortet, *no threat circle running* bei *Off*. Wählen zeigt nur diesen Grund; gesendet wird nichts. *Radio check* wird nie ausgegraut. Läuft der Bot gar nicht, sagt die Mitte *Darkstar is not running on this server*, und nichts wird ausgegraut — eine Auswahl geht also wie bisher raus.
 
@@ -1605,6 +1637,7 @@ Jede Zeile trägt das Kennzeichen des Teils, aus dem sie stammt. Eine Startzeile
 | `[Rate limit]` | Ein Pilot ist über dem Limit, und wenn er erneut sendet, während er noch darüber ist | Der zweite Fall wird protokolliert, aber **nicht** beantwortet — das ist die Regel „einmal gesagt, dann still". |
 | `[Ack]` | Die Standby-Zwischenmeldung wurde scharf geschaltet, gesendet oder konnte nicht gesendet werden | |
 | `[Greeting]` | Ein Pilot hat sich aufgeschaltet und wurde begrüßt, mit laufender Zählung | |
+| `[Taxi]` | Rollanfragen: pro Karte, wie viele Plätze ein Rollnetz haben, und was fehlt (keine DCS-Installation, kein `Eval`) — einmal, nicht pro Anfrage | Die Anfrage selbst steht unter `[Airfield]`, mit Länge, Kurven und Bahnen des Wegs oder warum es keinen gibt. |
 | `[Tower]` | Ein Start- oder Landeruf wurde gesendet; beim Start, ob die Tower-Rufe aktiv sind oder warum nicht | Mit Debug-Logging auch die Ereignisse, die still blieben, und warum — Pilot nicht auf der Tower-Frequenz, kein Tower für diesen Platz. |
 | `[Announce]` | Wie viele F10-Marker gesetzt wurden, oder warum keine | |
 | `[Reply]` | Der genaue Satz, der rausgegangen ist | Zusammen mit `[STT]` ist das das ganze Gespräch. |
@@ -1639,7 +1672,7 @@ Ein Reconnect löst **keine** Welle von Begrüßungen aus: der Bot weiß weiterh
 | **Keine Antwort, im Log ein Gemini-Fehler** | Key fehlt/ungültig oder Kontingent erschöpft. `GeminiFallbackModel` setzen oder auf die Zurücksetzung warten. |
 | **Antwort wird erzeugt, aber nie gehört** | `ExternalAudioExePath` falsch oder TTS-Stimme nicht installiert. Auf CH1 **Detect SRS installation** drücken, dann eine Aussendung manuell testen (siehe [Kapitel 4](#4-erster-start)). Das Log nennt den gefundenen Pfad, wenn der eingetragene nicht existiert. |
 | **Bot antwortet auf seine eigenen Antworten** | Sollte unmöglich sein — das Radio ist währenddessen selbst stummgeschaltet. Falls doch, bitte mit Log melden. |
-| **Zahlen werden heruntergerattert / sind schwer verständlich** | `DcsIntelSlowSpeech` einschalten (GUI: CH8 → **Replies** → *Slow, clearly spoken numbers*). Ist die Stimme insgesamt zu schnell, eine andere `VoiceName` probieren oder — falls deine SRS-Version das kann — einen Tempo-Parameter über `ExternalAudioExtraArgs` setzen. |
+| **Zahlen werden heruntergerattert / sind schwer verständlich** | `DcsIntelSlowSpeech` einschalten (GUI: CH8 → **Tactical replies** → *Slow, clearly spoken numbers*). Ist die Stimme insgesamt zu schnell, eine andere `VoiceName` probieren oder — falls deine SRS-Version das kann — einen Tempo-Parameter über `ExternalAudioExtraArgs` setzen. |
 | **Der Tower sagt nach Start oder Landung nichts** | Die Startzeile `[Tower] Tower calls active` prüfen — sonst fehlt DCS-gRPC oder ein Platz-Radio. Mit Debug-Logging sagt `[Tower]`, warum ein Ereignis still blieb: meist war der Pilot in SRS nicht auf der Tower-Frequenz, oder der Platz hat keinen nach ihm benannten Tower, während es mehrere Platz-Radios gibt. |
 | **Eine Piper-Stimme spricht stattdessen mit der Windows-Stimme** | Die `[Piper]`-Zeile nennt den Grund: Piper oder die Stimme nicht geladen, oder Piper ist gescheitert. Auf CH5 → Piper voices laden, in dem Editor, der mit dem Ordner des Bots arbeitet — Piper wird nur in dessen Unterordner `piper\` gesucht. |
 | **Ein Radio ist nach dem Setzen einer Stimme verstummt** | Den Stimmennamen hat dieser Rechner nicht. **List available voices** auf CH4 drücken und einen Namen aus dieser Liste verwenden — die „natürlichen“ Windows-Stimmen sind meist nicht dabei. Das Startup-Log nennt die Stimme jedes Radios, `[ExternalAudio:ERR]`-Zeilen zeigen die Beschwerde des Tools. |

@@ -40,11 +40,14 @@ The result is two files in `installer\output\`: `DARKSTAR-Setup-<version>.exe` f
 It is safe to re-run: every step skips itself when its result is already in place. To swap the
 bundled model for a different size, delete `installer\vosk-model\` first.
 
-Needed on the build machine: the **.NET 8 SDK** and **Inno Setup 6**. Inno Setup is looked for in
-its own uninstall registry entry first — that finds a per-user installation, which is what winget
-makes when it cannot elevate — then in both `Program Files` folders, in `%LOCALAPPDATA%\Programs`
-and on the `PATH`, each folder matched as `Inno Setup*` so a future version is found too. If it is
-genuinely missing, the script offers to install it via winget.
+Needed on the build machine: the **.NET 8 SDK** and **Inno Setup 7** (either edition; the
+64-bit one is the recommended download). Inno Setup 6 may stay installed next to it — it is not
+used. The script collects every `ISCC.exe` it can find — from every `Inno Setup …` uninstall
+registry entry, in both registry views and per user (which is what winget makes when it cannot
+elevate), from `Inno Setup*` folders in both `Program Files` folders and `%LOCALAPPDATA%\Programs`,
+and from the `PATH` — asks each for its version, and takes the newest one of 7 or later. If there
+is none, it says which older version it found and offers to install Inno Setup 7 via winget
+(`winget install --id JRSoftware.InnoSetup.7 -e`).
 
 ### The installer contains the code it was built from
 
@@ -93,8 +96,9 @@ So everything the `.iss` packs with a wildcard is now checked right before the c
 
 ## One-time setup
 
-1. Install [Inno Setup](https://jrsoftware.org/isdl.php) on your build machine (not the target
-   server - this is only needed to *compile* the installer).
+1. Install [Inno Setup 7](https://jrsoftware.org/isdl.php) on your build machine (not the target
+   server - this is only needed to *compile* the installer). Both scripts refuse Inno Setup 6 with
+   a message saying so: they build 64-bit installers (`SetupArchitecture=x64`), new in 7.
 2. Download the three dependency installers once and place them directly in the `installer\`
    folder (all official Microsoft download links - safe to re-download periodically to pick up
    updates):
@@ -122,7 +126,7 @@ So everything the `.iss` packs with a wildcard is now checked right before the c
    `installer\vosk-model\am\final.mdl` (and its sibling files/folders) exist directly under
    `installer\vosk-model\` - i.e. unpack the model's own top folder's *contents* there, not the
    model as one more nested folder.
-3. Open `installer\Setup.iss` in Inno Setup and click **Compile** (or `Build > Compile`).
+3. Open `installer\Setup.iss` in the Inno Setup 7 IDE (`ISIDE.exe`, formerly `Compil32.exe`) and click **Compile** (or `Build > Compile`).
 4. The finished installer appears at `installer\output\DARKSTAR-Setup.exe`.
 
 ## What the installer actually does

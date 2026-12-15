@@ -53,7 +53,7 @@ internal static class EditorSearchTests
         Check("and so is every card it names", cardsMissing.Count == 0, string.Join("; ", cardsMissing.Take(5)));
 
         var badSections = EditorSearch.Targets
-            .Where(t => t.Page == "dcsgrpc" && t.Section is not ("server" or "replies" or "explorer"))
+            .Where(t => t.Page == "dcsgrpc" && t.Section is not ("server" or "tactical" or "airfield" or "menus" or "explorer"))
             .Select(t => t.Label)
             .ToList();
         Check("every CH8 entry says which part of CH8", badSections.Count == 0, string.Join("; ", badSections));
@@ -104,11 +104,17 @@ internal static class EditorSearchTests
             EditorSearch.Find("reply threat").All(t => (t.Title + t.Where + t.Keywords).Contains("hreat", StringComparison.OrdinalIgnoreCase)));
         Check("German words find the English labels: Stimme",
             EditorSearch.Find("Stimme").Any(t => t.Title.Contains("voice", StringComparison.OrdinalIgnoreCase)));
-        Check("Funkrad", EditorSearch.Find("Funkrad").Any(t => t.Page == "dcsgrpc" && t.Section == "replies"));
+        Check("Funkrad", EditorSearch.Find("Funkrad").Any(t => t.Page == "dcsgrpc" && t.Section == "menus"));
         Check("Sicherung", EditorSearch.Find("Sicherung").Any(t => t.Page == "profiles"));
+        Check("a taxi setting lands on the airfield page", EditorSearch.Find("DcsTaxiParkingTriggers").FirstOrDefault()?.Section == "airfield",
+            EditorSearch.Find("DcsTaxiParkingTriggers").FirstOrDefault()?.Where ?? "(nothing)");
+        Check("an F10 setting on the page of the ways in without the radio", EditorSearch.Find("F10MenuRootName").FirstOrDefault()?.Section == "menus",
+            EditorSearch.Find("F10MenuRootName").FirstOrDefault()?.Where ?? "(nothing)");
+        Check("a tactical one on the tactical page", EditorSearch.Find("DcsIntelThreatCircleMaxRadiusNm").FirstOrDefault()?.Section == "tactical",
+            EditorSearch.Find("DcsIntelThreatCircleMaxRadiusNm").FirstOrDefault()?.Where ?? "(nothing)");
         Check("the checklist is findable too", EditorSearch.Find("checklist").Any(t => t.Page == "checklist"));
         Check("a result says where it is",
-            EditorSearch.Find("ChatBridgeFolder")[0].Where.StartsWith("CH8 Replies", StringComparison.Ordinal),
+            EditorSearch.Find("ChatBridgeFolder")[0].Where.StartsWith("CH8 F10, chat & wheel", StringComparison.Ordinal),
             EditorSearch.Find("ChatBridgeFolder")[0].Where);
         Check("nothing typed is nothing found", EditorSearch.Find("").Count == 0 && EditorSearch.Find("   ").Count == 0);
         Check("nonsense is nothing found", EditorSearch.Find("xyzzyplugh").Count == 0);

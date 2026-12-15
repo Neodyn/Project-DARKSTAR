@@ -67,16 +67,17 @@
 }
 }
 
-@if (Section == SectionReplies)
+@if (Section == SectionTactical)
 {
 <!-- ================= Tactical replies (bogey dope / picture / threat) ================= -->
 
-<h1>REPLIES FROM MISSION DATA</h1>
+<h1>TACTICAL REPLIES</h1>
 <p style="color:var(--muted);font-size:11.5px;margin-top:-8px;margin-bottom:16px">
-    Everything the bot answers from the running mission instead of from phrases.json or Gemini, in
-    the order the cards appear: bogey dope, picture, threat check and alpha check, then friendly
-    positions, the threat circle, a test button that shows a reply without transmitting, and the
-    airfield calls — runway in use and ATIS.
+    What the bot answers from the running mission instead of from phrases.json or Gemini, in the
+    order the cards appear: bogey dope, picture, threat check and alpha check, then friendly
+    positions, the threat circle, and a test button that shows a reply without transmitting. The
+    airfield calls and taxi have their own page, <em>Airfield &amp; taxi</em>; the ways in without the
+    radio — F10 menu, chat, radio wheel — are under <em>F10, chat &amp; wheel</em>.
 </p>
 
 <div class="toggle-row">
@@ -537,6 +538,20 @@
         }
     </div>
 
+</div>
+}
+
+@if (Section == SectionAirfield)
+{
+<!-- ================= Airfield: runway in use, ATIS, divert, taxi ================= -->
+
+<h1>AIRFIELD &amp; TAXI</h1>
+<p style="color:var(--muted);font-size:11.5px;margin-top:-8px;margin-bottom:16px">
+    What the tower answers from the running mission: runway in use, ATIS, divert, and taxi
+    instructions to the runway or to a stand — with a test button for each. Answered on the radios
+    whose role covers airfield calls (CH4).
+</p>
+
     <!-- ---------------- Airfield: runway in use and ATIS ---------------- -->
 
     <div class="card">
@@ -567,8 +582,9 @@
                     weather still works and the runway is reported as unknown.
                     <br /><br />
                     The bot only runs fixed, read-only Lua built into the code — nothing a pilot says ever
-                    reaches it: the runway query, cached for the whole mission, and the airfield query of
-                    <code>Darkstar.exe --taxi-check</code>, only when you run it.
+                    reaches it: the runway query, cached for the whole mission, and the airfield query for
+                    taxi requests (at most every 30 seconds, while pilots ask) and for
+                    <code>Darkstar.exe --taxi-check</code>.
                     <br /><br />
                     Taxi networks are not in DCS-gRPC at all: they are read from the DCS installation, see
                     <em>DCS installation folder</em> under Server &amp; test.
@@ -674,12 +690,65 @@
                 </div>
             </div>
 
+            <div class="card" style="margin:10px 0">
+                <div class="card-head">
+                    <span style="font-size:12.5px;color:var(--text)">Taxi instructions</span>
+                    <span class="spacer"></span>
+                    <label class="switch">
+                        <input type="checkbox" @bind="Store.Config.DcsTaxiEnabled" />
+                        <span>Answer taxi requests</span>
+                    </label>
+                </div>
+                <div class="hint" style="margin-bottom:10px">
+                    <em>"Request taxi"</em> gets the way to the holding point of the runway in use (the same
+                    runway the runway call names), <em>"taxi to parking"</em> the way to the nearest free stand.
+                    Said without taxiway names, which DCS does not have: the distance, the first turn, and every
+                    runway on the way with where to hold short — a run along a runway is a backtrack. The routes
+                    come from the map's taxiway networks in the DCS installation on this machine; without them
+                    the instruction still goes out, without the route. Check a map with
+                    <code>Darkstar.exe --taxi-check</code>.
+                </div>
+                <div class="row3">
+                    <div class="field">
+                        <label>TAXI TRIGGERS</label>
+                        <input type="text" @bind="TaxiRequestTriggers" />
+                        <div class="hint">To the runway in use.</div>
+                    </div>
+                    <div class="field">
+                        <label>PARKING TRIGGERS</label>
+                        <input type="text" @bind="TaxiParkingTriggers" />
+                        <div class="hint">To a free stand. Checked before the taxi triggers.</div>
+                    </div>
+                    <div class="field">
+                        <label>SAY AGAIN TAXI TRIGGERS</label>
+                        <input type="text" @bind="TaxiSayAgainTriggers" />
+                        <div class="hint">The last instruction once more. Checked before the general "say again".</div>
+                    </div>
+                </div>
+                <div class="row3">
+                    <div class="field">
+                        <label>REPLY WHEN NOT ON THE GROUND AT A FIELD</label>
+                        <input type="text" @bind="Store.Config.DcsTaxiNotOnFieldReply" />
+                    </div>
+                    <div class="field">
+                        <label>REPLY WHEN THE AIRCRAFT WASN'T FOUND</label>
+                        <input type="text" @bind="Store.Config.DcsTaxiNoAircraftReply" />
+                    </div>
+                    <div class="field">
+                        <label>REPLY WHEN NOTHING IS ON FILE</label>
+                        <input type="text" @bind="Store.Config.DcsTaxiNothingToRepeatReply" />
+                    </div>
+                </div>
+            </div>
+
             <div class="row3">
                 <div class="field">
                     <label>REQUEST</label>
                     <select @bind="_airfieldKind">
                         <option value="RunwayInUse">Runway in use</option>
                         <option value="Atis">ATIS</option>
+                        <option value="TaxiRequest">Request taxi (pilot's SRS name)</option>
+                        <option value="TaxiToParking">Taxi to parking (pilot's SRS name)</option>
                     </select>
                 </div>
                 <div class="field">
@@ -696,7 +765,8 @@
             </div>
             <div class="hint" style="font-size:11px">
                 Naming an airfield asks about that one; leaving it empty and entering a pilot's SRS name
-                instead asks about the airfield nearest them. Nothing is transmitted on SRS.
+                instead asks about the airfield nearest them. A taxi request needs the pilot's SRS name: the
+                route starts where their aircraft stands. Nothing is transmitted on SRS.
             </div>
             @if (_airfieldResult != null)
             {
@@ -704,6 +774,19 @@
             }
         }
     </div>
+
+}
+
+@if (Section == SectionMenus)
+{
+<!-- ================= Without the radio: F10 menu, chat, radio wheel ================= -->
+
+<h1>F10 MENU, CHAT &amp; RADIO WHEEL</h1>
+<p style="color:var(--muted);font-size:11.5px;margin-top:-8px;margin-bottom:16px">
+    The same calls, for the pilot the speech recognition cannot understand: as entries in the DCS
+    communications menu, typed into the chat, or picked from the radio wheel on the pilot's PC. The
+    answers are the ones the tactical and airfield pages set up.
+</p>
 
         <div class="card">
             <div class="card-head">
@@ -981,13 +1064,13 @@
                         <em>@@Overlord</em>, <em>&gt;&gt; Overlord:</em> or <em>» Overlord:</em>, followed by the name
                         of an F10 entry — <em>picture</em>, <em>bogey dope</em>, <em>threat check</em>,
                         <em>alpha check</em>, <em>runway in use</em>, <em>ATIS</em>, <em>divert</em>,
+                        <em>request taxi</em>, <em>taxi to parking</em>, <em>say again taxi</em>,
                         <em>radio check</em> — or <em>threat circle 40</em> and <em>cancel threat circle</em>.
                         Any of the bot's callsigns works in place of Overlord.
                     </div>
                 </div>
             </div>
         </div>
-</div>
 }
 
 @if (Section == SectionExplorer)
@@ -1398,7 +1481,9 @@ else
     /// show an empty page and fail nowhere.
     /// </summary>
     public const string SectionServer = "server";
-    public const string SectionReplies = "replies";
+    public const string SectionTactical = "tactical";
+    public const string SectionAirfield = "airfield";
+    public const string SectionMenus = "menus";
     public const string SectionExplorer = "explorer";
 
     /// <summary>Which section to show. Defaults to the connection, which is where setup starts.</summary>
@@ -1515,6 +1600,24 @@ else
         set => Store.Config.DcsAirfieldAtisTriggers = SplitTriggers(value);
     }
 
+    private string TaxiRequestTriggers
+    {
+        get => string.Join(", ", Store.Config.DcsTaxiRequestTriggers);
+        set => Store.Config.DcsTaxiRequestTriggers = SplitTriggers(value);
+    }
+
+    private string TaxiParkingTriggers
+    {
+        get => string.Join(", ", Store.Config.DcsTaxiParkingTriggers);
+        set => Store.Config.DcsTaxiParkingTriggers = SplitTriggers(value);
+    }
+
+    private string TaxiSayAgainTriggers
+    {
+        get => string.Join(", ", Store.Config.DcsTaxiSayAgainTriggers);
+        set => Store.Config.DcsTaxiSayAgainTriggers = SplitTriggers(value);
+    }
+
     private string AirfieldVectorTriggers
     {
         get => string.Join(", ", Store.Config.DcsAirfieldVectorTriggers);
@@ -1580,9 +1683,13 @@ else
 
             // Whatever was typed is used two ways, exactly as on the radio: as an airfield name
             // inside the transcript, and as the pilot whose nearest airfield to fall back to.
-            var trigger = kind == AirfieldRequestKind.Atis
-                ? Store.Config.DcsAirfieldAtisTriggers.FirstOrDefault() ?? "atis"
-                : Store.Config.DcsAirfieldRunwayTriggers.FirstOrDefault() ?? "runway in use";
+            var trigger = kind switch
+            {
+                AirfieldRequestKind.Atis => Store.Config.DcsAirfieldAtisTriggers.FirstOrDefault() ?? "atis",
+                AirfieldRequestKind.TaxiRequest => Store.Config.DcsTaxiRequestTriggers.FirstOrDefault() ?? "request taxi",
+                AirfieldRequestKind.TaxiToParking => Store.Config.DcsTaxiParkingTriggers.FirstOrDefault() ?? "taxi to parking",
+                _ => Store.Config.DcsAirfieldRunwayTriggers.FirstOrDefault() ?? "runway in use",
+            };
 
             var transcript = $"{_airfieldQuery} {trigger}".Trim();
 

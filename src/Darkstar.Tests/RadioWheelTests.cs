@@ -28,7 +28,7 @@ internal static class RadioWheelTests
             string.Join(", ", circle.Children!.Select(i => i.Label)), "20 NM, 30 NM, 40 NM, 60 NM, 80 NM, Off");
         var airfield = top.Single(i => i.Label == "Airfield");
         Eq("the airfield calls sit one level down",
-            string.Join(", ", airfield.Children!.Select(i => i.Label)), "Runway in use, ATIS, Divert");
+            string.Join(", ", airfield.Children!.Select(i => i.Label)), "Runway in use, ATIS, Divert, Request taxi, Taxi to parking, Say again taxi");
         Check("a door to a sub-wheel sends nothing itself", circle.ChatText == null && airfield.ChatText == null);
 
         // Every slice must be reachable by the hat on every level - the reason the airfield calls
@@ -57,7 +57,7 @@ internal static class RadioWheelTests
         // through the same classifier and radius parser as the spoken call.
         var intel = new DcsIntelService(new AppConfig());
         var leaves = top.SelectMany(i => i.OpensSubWheel ? i.Children! : new[] { i }).ToList();
-        Check("there are eight calls and six circle choices to check", leaves.Count == 14, $"{leaves.Count}");
+        Check("there are eleven calls and six circle choices to check", leaves.Count == 17, $"{leaves.Count}");
 
         foreach (var leaf in leaves)
         {

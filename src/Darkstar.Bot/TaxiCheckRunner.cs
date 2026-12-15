@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Darkstar;
 
 /// <summary>
@@ -30,6 +32,14 @@ public static class TaxiCheckRunner
         var index = Array.FindIndex(args, a => a.Equals("--taxi-check", StringComparison.OrdinalIgnoreCase));
         var only = index + 1 < args.Length && !args[index + 1].StartsWith("--", StringComparison.Ordinal) ? args[index + 1] : null;
 
+        // Which program is running: "0.0.0-dev" is the same for every development build, and a report
+        // from an old Darkstar.exe (an installed copy, a service still running the last version) looks
+        // just like a new one otherwise.
+        var exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Darkstar.exe");
+        var built = File.Exists(exe) ? File.GetLastWriteTime(exe).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) : "unknown";
+        var build = $"{VersionInfo.Display}, built {built}, taxi check format {TaxiCheck.Format}, {TaxiCheck.WithoutProfile(exe)}";
+        Console.WriteLine($"Darkstar {build}");
+
         Console.WriteLine($"Reading the mission over DCS-gRPC at {config.DcsGrpcAddress} ...");
         DcsTaxiService.Snapshot snapshot;
         try
@@ -43,9 +53,9 @@ public static class TaxiCheckRunner
         }
 
         Console.WriteLine($"Map: {(snapshot.Theatre.Length == 0 ? "(unknown)" : snapshot.Theatre)}");
-        Console.WriteLine(snapshot.Dcs == null ? "DCS installation: not found" : $"DCS installation: {snapshot.Dcs.Folder} ({snapshot.Dcs.How})");
+        Console.WriteLine(snapshot.Dcs == null ? "DCS installation: not found" : $"DCS installation: {TaxiCheck.WithoutProfile(snapshot.Dcs.Folder)} ({snapshot.Dcs.How})");
         Console.WriteLine($"Taxi network files: {snapshot.NetworkFiles} ({snapshot.UnreadableFiles} unreadable)");
-        foreach (var problem in snapshot.Problems) Console.WriteLine($"PROBLEM: {problem}");
+        foreach (var problem in snapshot.Problems) Console.WriteLine($"PROBLEM: {TaxiCheck.WithoutProfile(problem)}");
 
         var fields = snapshot.Airfields
             .Where(a => a.IsAirdrome)
@@ -62,7 +72,7 @@ public static class TaxiCheckRunner
         Directory.CreateDirectory(folder);
         var safeName = new string((snapshot.Theatre.Length == 0 ? "map" : snapshot.Theatre).Where(char.IsLetterOrDigit).ToArray());
         var file = Path.Combine(folder, $"taxi-check-{safeName}.html");
-        File.WriteAllText(file, TaxiCheck.Html(snapshot, results, VersionInfo.Display));
+        File.WriteAllText(file, TaxiCheck.Html(snapshot, results, build));
 
         Console.WriteLine();
         Console.WriteLine($"Report with a drawing per airfield: {file}");

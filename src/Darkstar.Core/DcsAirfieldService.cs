@@ -33,13 +33,15 @@ namespace Darkstar;
 /// <c>evalEnabled = false</c>, and refuses the call otherwise. That refusal is reported as
 /// something the operator can act on rather than as a failure.
 ///
-/// Taxiways, before anyone asks: DCS does not expose them at all - not through gRPC, not through
-/// its own scripting API. They live in the terrain model. Runways and parking are the limit.
+/// Taxiways: DCS does not expose them - not through gRPC, not through its own scripting API. They
+/// live in the terrain's .rn4 files, which this machine reads from the DCS installation itself
+/// (TaxiNetwork, DcsTaxiService); the taxi requests are answered from those (TaxiClearance).
 /// </summary>
 public sealed class DcsAirfieldService
 {
     /// <summary>
-    /// The one and only Lua this bot ever evaluates. Read-only, no interpolation, wrapped in
+    /// One of the two Lua snippets this bot ever evaluates (the other, TaxiData.QueryLua, is built
+    /// the same way for the taxi requests). Read-only, no interpolation, wrapped in
     /// pcall throughout so one odd airbase object can't take the whole answer down.
     ///
     /// Returns an array rather than a keyed table, because DCS's lua2json turns a table with
@@ -94,6 +96,20 @@ public sealed class DcsAirfieldService
     private readonly AppConfig _config;
     private readonly DcsIntelService _intel;
 
+    /// <summary>The last taxi instruction per pilot, for "say again taxi".</summary>
+    private readonly TaxiClearanceMemory _taxiMemory = new();
+
+    /// <summary>Airfields, stands and networks for taxiing; reloaded when older than <see cref="TaxiDataMaxAge"/>.</summary>
+    private DcsTaxiService.Snapshot? _taxiData;
+    private readonly SemaphoreSlim _taxiDataLock = new(1, 1);
+    private string? _taxiProblemsLogged;
+
+    /// <summary>
+    /// How old the taxi data may be. Stands fill and empty during a mission, and the way to parking
+    /// should not lead to one somebody has just parked on; the networks themselves are read once per map.
+    /// </summary>
+    internal static readonly TimeSpan TaxiDataMaxAge = TimeSpan.FromSeconds(30);
+
     /// <summary>Runways per airfield name, from the one Eval call. Runways don't move.</summary>
     private Dictionary<string, List<Runway>>? _runwayCache;
 
@@ -129,7 +145,22 @@ public sealed class DcsAirfieldService
         if (!_config.DcsAirfieldEnabled || string.IsNullOrWhiteSpace(transcript))
             return AirfieldRequestKind.None;
 
-        // Divert first. A pilot asking for a vector wants somewhere to land, not the weather, and
+        // Taxi first: its phrases are the most specific ("say again taxi" must not become the general
+        // say again, "taxi to parking" must not become "request taxi"), and none of them asks for
+        // the weather.
+        if (_config.DcsTaxiEnabled)
+        {
+            matchedTrigger = TriggerMatcher.FindMatch(transcript, _config.DcsTaxiSayAgainTriggers);
+            if (matchedTrigger != null) return AirfieldRequestKind.SayAgainTaxi;
+
+            matchedTrigger = TriggerMatcher.FindMatch(transcript, _config.DcsTaxiParkingTriggers);
+            if (matchedTrigger != null) return AirfieldRequestKind.TaxiToParking;
+
+            matchedTrigger = TriggerMatcher.FindMatch(transcript, _config.DcsTaxiRequestTriggers);
+            if (matchedTrigger != null) return AirfieldRequestKind.TaxiRequest;
+        }
+
+        // Divert next. A pilot asking for a vector wants somewhere to land, not the weather, and
         // "vector to nearest" would otherwise lose to any ATIS trigger that mentions a runway.
         matchedTrigger = TriggerMatcher.FindMatch(transcript, _config.DcsAirfieldVectorTriggers);
         if (matchedTrigger != null) return AirfieldRequestKind.Divert;
@@ -165,6 +196,15 @@ public sealed class DcsAirfieldService
         if (kind == AirfieldRequestKind.None)
             return new AirfieldResult();
 
+        // Nothing to look up for a repeat: it is what was said, or nothing.
+        if (kind == AirfieldRequestKind.SayAgainTaxi)
+        {
+            var last = _taxiMemory.Recall(DateTime.UtcNow, rawPlayerName, knownGroupName);
+            return last != null
+                ? new AirfieldResult { Reply = last, Handled = true, Diagnostics = "the last taxi instruction, repeated" }
+                : Unhandled(_config.DcsTaxiNothingToRepeatReply, "no taxi instruction on file for this pilot");
+        }
+
         try
         {
             // Shared, not per call: a channel owns an HTTP/2 connection, and this runs on every
@@ -187,13 +227,36 @@ public sealed class DcsAirfieldService
                     rawPlayerName, friendly, airfields, cancellationToken, knownGroupName);
 
             // Named in the transmission, or else the one the pilot is closest to.
-            var (airfield, how) = await ResolveAirfieldAsync(channel, headers, deadline, transcript,
+            var (airfield, how, unit) = await ResolveAirfieldAsync(channel, headers, deadline, transcript,
                 rawPlayerName, friendly, airfields, cancellationToken, knownGroupName);
+
+            var taxi = kind is AirfieldRequestKind.TaxiRequest or AirfieldRequestKind.TaxiToParking;
+
+            if (taxi)
+            {
+                // Taxiing is from where the aircraft is, so it has to be found - and on the ground at
+                // a field, whatever else the transmission named.
+                if (unit?.Position == null)
+                    return Unhandled(_config.DcsTaxiNoAircraftReply, "the requesting aircraft could not be found");
+
+                var (here, distanceNm) = Nearest(unit.Position.Lat, unit.Position.Lon, airfields);
+                if (here == null || distanceNm > _config.DcsAirfieldAtFieldNm)
+                    return Unhandled(_config.DcsTaxiNotOnFieldReply,
+                        $"the aircraft is {distanceNm:0.#} NM from the nearest airfield{(here == null ? "" : $" ({here.Name})")}");
+                if (IsAirborne(unit.Position.Alt, here.ElevationMeters))
+                    return Unhandled(_config.DcsTaxiNotOnFieldReply,
+                        $"the aircraft is {unit.Position.Alt - here.ElevationMeters:0} m above {here.Name}");
+                airfield = here;
+                how = $"the pilot is at it, {distanceNm:0.#} NM from the centre";
+            }
 
             if (airfield == null)
                 return Unhandled(_config.DcsAirfieldUnknownReply, how);
 
             var conditions = await GetConditionsAsync(channel, headers, deadline, airfield, cancellationToken);
+
+            if (taxi)
+                return await AnswerTaxiAsync(kind, airfield, unit!, conditions, how, rawPlayerName, knownGroupName, cancellationToken);
 
             var reply = kind == AirfieldRequestKind.Atis
                 ? BuildAtis(conditions, _config)
@@ -231,6 +294,128 @@ public sealed class DcsAirfieldService
 
     private static AirfieldResult Unhandled(string reply, string diagnostics) =>
         new() { Reply = reply, Handled = true, Diagnostics = diagnostics };
+
+    // ---------------------------------------------------------------------------------------
+    // Taxi: the way to the runway in use, or to a stand
+    // ---------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Higher than this above the field is flying, not taxiing. Generous on purpose: DCS reports the
+    /// aircraft's reference point, and a field's elevation is one number for the whole of it.
+    /// </summary>
+    internal const double AirborneAboveFieldMeters = 50;
+
+    internal static bool IsAirborne(double altitudeMeters, double fieldElevationMeters) =>
+        altitudeMeters - fieldElevationMeters > AirborneAboveFieldMeters;
+
+    private static (Airfield? Airfield, double DistanceNm) Nearest(double lat, double lon, List<Airfield> airfields)
+    {
+        Airfield? nearest = null;
+        var best = double.MaxValue;
+        foreach (var airfield in airfields)
+        {
+            var distance = DcsIntelService.DistanceNm(lat, lon, airfield.Lat, airfield.Lon);
+            if (distance < best) (nearest, best) = (airfield, distance);
+        }
+        return (nearest, best);
+    }
+
+    /// <summary>
+    /// The taxi instruction. The runway in use is the one the runway call names (the wind decides);
+    /// the route comes from the map's taxiway network when this machine has it. Everything that can
+    /// fail on the way - no DCS installation, no network for this field, an aircraft off the
+    /// taxiways - shortens the instruction rather than refusing it.
+    /// </summary>
+    private async Task<AirfieldResult> AnswerTaxiAsync(AirfieldRequestKind kind, Airfield airfield, Unit unit,
+        AirfieldConditions conditions, string how, string rawPlayerName, string? knownGroupName, CancellationToken token)
+    {
+        var data = await TaxiDataAsync(token);
+        var field = data?.Airfields.FirstOrDefault(a => string.Equals(a.Name, airfield.Name, StringComparison.OrdinalIgnoreCase));
+
+        // u/v are DCS's map x/z (DCS-gRPC 0.7 and later); both zero means a server that does not send them.
+        MapPoint? aircraft = unit.Position.U == 0 && unit.Position.V == 0 ? null : new MapPoint(unit.Position.V, unit.Position.U);
+
+        var pilot = PilotNames.DisplayCallsign(
+            string.IsNullOrWhiteSpace(rawPlayerName) ? unit.PlayerName : rawPlayerName, _config.PlayerNameCallsignSeparator);
+        var declination = data?.Declination ?? 0;
+        var best = conditions.Best;
+
+        TaxiClearance.Result result;
+        if (kind == AirfieldRequestKind.TaxiToParking)
+            result = TaxiClearance.ToParking(field, aircraft, best?.Designator, best?.TrueHeadingDegrees, declination, _config, pilot);
+        else if (best == null)
+            return Unhandled(BuildRunwayInUse(conditions, _config),
+                $"airfield: {airfield.Name} ({how}); no runway data, so no runway to taxi to (is evalEnabled set on the DCS-gRPC server?)");
+        else
+            result = TaxiClearance.ToRunway(field, aircraft, best.Designator, best.TrueHeadingDegrees, declination, _config, pilot);
+
+        // The QNH belongs to a taxi clearance: it is set before take-off, and checked after landing.
+        var reply = kind == AirfieldRequestKind.TaxiRequest
+            ? result.Text.TrimEnd('.') + ", " + SpeakPressure(conditions, _config) + "."
+            : result.Text;
+
+        _taxiMemory.Remember(reply, DateTime.UtcNow, rawPlayerName, unit.PlayerName, knownGroupName, unit.Group?.Name);
+
+        return new AirfieldResult
+        {
+            Reply = reply,
+            Handled = true,
+            Diagnostics = $"airfield: {airfield.Name} ({how}); {result.Diagnostics}",
+            Conditions = conditions,
+        };
+    }
+
+    /// <summary>
+    /// The taxi data for the running mission: loaded on the first request, again when older than
+    /// <see cref="TaxiDataMaxAge"/> (the networks only when the map changed). Null when even the
+    /// airfields could not be read; what went wrong is logged once per kind of problem.
+    /// </summary>
+    private async Task<DcsTaxiService.Snapshot?> TaxiDataAsync(CancellationToken token)
+    {
+        await _taxiDataLock.WaitAsync(token);
+        try
+        {
+            if (_taxiData != null && DateTime.UtcNow - _taxiData.LoadedAt < TaxiDataMaxAge)
+                return _taxiData;
+
+            var loaded = await DcsTaxiService.LoadAsync(_config,
+                TimeSpan.FromSeconds(Math.Max(1, _config.DcsIntelTimeoutSeconds)), token, _taxiData);
+
+            if (_taxiData == null || _taxiData.Theatre != loaded.Theatre)
+                Logger.Log($"[Taxi] {loaded.Theatre}: {loaded.Airfields.Count(a => a.Network != null)} of " +
+                           $"{loaded.Airfields.Count(a => a.IsAirdrome)} airfields have a taxi network " +
+                           $"({loaded.NetworkFiles} network file(s) in {loaded.TaxiwayFolder ?? "no folder"}).");
+
+            var problems = string.Join(" ", loaded.Problems);
+            if (problems.Length > 0 && problems != _taxiProblemsLogged)
+                Logger.Log($"[Taxi] {problems} Taxi instructions go out without the route.");
+            _taxiProblemsLogged = problems;
+
+            _taxiData = loaded;
+            return loaded;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.Log($"[Taxi] Loading the taxi data failed: {ex.Message}");
+            return _taxiData;
+        }
+        finally
+        {
+            _taxiDataLock.Release();
+        }
+    }
+
+    /// <summary>The airfield request a catalogue call stands for - None for calls that are not about an airfield.</summary>
+    public static AirfieldRequestKind KindFor(CallKind kind) => kind switch
+    {
+        CallKind.RunwayInUse => AirfieldRequestKind.RunwayInUse,
+        CallKind.Atis => AirfieldRequestKind.Atis,
+        CallKind.Divert => AirfieldRequestKind.Divert,
+        CallKind.TaxiRequest => AirfieldRequestKind.TaxiRequest,
+        CallKind.TaxiToParking => AirfieldRequestKind.TaxiToParking,
+        CallKind.SayAgainTaxi => AirfieldRequestKind.SayAgainTaxi,
+        _ => AirfieldRequestKind.None,
+    };
 
     // ---------------------------------------------------------------------------------------
     // Divert: somewhere to land, as a bearing and a range
@@ -570,7 +755,7 @@ public sealed class DcsAirfieldService
     /// position can't be mis-heard. So if we know where they are and they are at or near a field,
     /// that is the answer - unless they clearly named a different one.
     /// </summary>
-    private async Task<(Airfield?, string)> ResolveAirfieldAsync(GrpcChannel channel, Metadata headers,
+    private async Task<(Airfield?, string, Unit?)> ResolveAirfieldAsync(GrpcChannel channel, Metadata headers,
         DateTime deadline, string transcript, string rawPlayerName, Coalition friendly,
         List<Airfield> airfields, CancellationToken token, string? knownGroupName = null)
     {
@@ -605,23 +790,23 @@ public sealed class DcsAirfieldService
         if (nearest != null && nearestDistance <= _config.DcsAirfieldAtFieldNm)
         {
             if (named != null && named != nearest)
-                return (named, $"named in the request, though the pilot is at {nearest.SpokenName}");
+                return (named, $"named in the request, though the pilot is at {nearest.SpokenName}", unit);
 
-            return (nearest, $"the pilot is at it, {nearestDistance:0.#} NM from the centre");
+            return (nearest, $"the pilot is at it, {nearestDistance:0.#} NM from the centre", unit);
         }
 
         // Airborne and away from any field: a named airfield is now the better signal.
         if (named != null)
-            return (named, "named in the request");
+            return (named, "named in the request", unit);
 
         if (nearest == null)
-            return (null, "no airfield named, and the requesting pilot could not be located");
+            return (null, "no airfield named, and the requesting pilot could not be located", unit);
 
         if (nearestDistance > _config.DcsAirfieldMaxDistanceNm)
             return (null, $"the pilot is {nearestDistance:0} NM from the nearest airfield " +
-                          $"({nearest.SpokenName}), beyond the {_config.DcsAirfieldMaxDistanceNm:0} NM limit");
+                          $"({nearest.SpokenName}), beyond the {_config.DcsAirfieldMaxDistanceNm:0} NM limit", unit);
 
-        return (nearest, $"nearest to the pilot, {nearestDistance:0} NM");
+        return (nearest, $"nearest to the pilot, {nearestDistance:0} NM", unit);
     }
 
     /// <summary>

@@ -1,4 +1,4 @@
-; D.A.R.K.S.T.A.R. installer (Inno Setup 6.x)
+; D.A.R.K.S.T.A.R. installer (Inno Setup 7.x)
 ;
 ; WHAT THIS DOES:
 ;   - Installs the bot service + the config GUI into one folder
@@ -36,12 +36,18 @@
 ;      Any of the three missing at compile time is fine (flags: skipifsourcedoesntexist) - that
 ;      dependency's install step is simply skipped, so build this without them if you know the
 ;      target machine already has them, but a normal build should have all three present.
-;   4. Install Inno Setup (jrsoftware.org/isinfo.php), open this .iss file, click Compile.
+;   4. Install Inno Setup 7 (jrsoftware.org/isdl.php), open this .iss file, click Compile.
 ;
 ; The resulting Setup.exe requires internet access on the target machine ONLY if one of the
 ; three bundled dependency installers actually needs to run (i.e. that dependency isn't already
 ; present) - each of them is a normal offline installer once downloaded, so no download happens
 ; at install time, only local execution of the bundled .exe files.
+
+; Inno Setup 7 or newer: SetupArchitecture below is new in 7, and Inno Setup 6 would only stop
+; at it with "unrecognized directive". ISPP's Ver is the version of the Inno Setup compiling this.
+#if Ver < EncodeVer(7, 0, 0)
+  #error This script needs Inno Setup 7 or newer (jrsoftware.org/isdl.php, or: winget install --id JRSoftware.InnoSetup.7 -e). Inno Setup 6 can stay installed alongside.
+#endif
 
 #define MyAppName "D.A.R.K.S.T.A.R."
 
@@ -107,6 +113,11 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
+; A 64-bit Setup.exe for a 64-bit-only bot (published for win-x64). It refuses to start on
+; anything else instead of installing a bot that cannot run there. The [Code] below reads the
+; registry through HKLM64/HKLM32 explicitly, so the bitness of Setup itself changes nothing there.
+SetupArchitecture=x64
+ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 
 ; --- Upgrading an existing installation -------------------------------------------------------

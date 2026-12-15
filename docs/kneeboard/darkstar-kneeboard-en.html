@@ -225,24 +225,28 @@
     <div class="name">ATIS</div>
     <div class="what">Wind, temperature, pressure and the runway, as a broadcast.</div>
     <div class="say">"Overlord, Kobuleti ATIS."</div>
-    <div class="reply">Kobuleti information, wind two one zero at eight knots, temperature one five,
-      QNH one zero one three, altimeter two niner niner two, runway in use two five.</div>
+    <div class="reply">Kobuleti information, wind two one zero at eight knots, temperature one five, … runway in use two five.</div>
   </div>
 
   <div class="call">
     <div class="name">DIVERT</div>
     <div class="what">Somewhere to land. No TACAN or tower frequency: the mission has neither.</div>
     <div class="say">"Overlord, vector to nearest."</div>
-    <div class="reply">Divert options: Kutaisi, bearing two, four, five, thirty eight miles, field
-      elevation 150 feet. Senaki, bearing three, zero, zero, fifty two miles.</div>
+    <div class="reply">Divert options: Kutaisi, bearing two, four, five, thirty eight miles, field elevation 150 feet.</div>
+  </div>
+
+  <div class="call">
+    <div class="name">TAXI</div>
+    <div class="what">On the ground at a field. No taxiway names: distance, first turn, runways to hold short of.</div>
+    <div class="say">"Overlord, request taxi."<br>"Overlord, taxi to parking." &nbsp;/&nbsp; "…say again taxi."</div>
+    <div class="reply">Punch 1-1, taxi to holding point runway two seven, 1350 meters, first turn left in 150 meters.</div>
   </div>
 
   <h2 class="section">ALWAYS WORKS <span class="need">— no mission data needed, answers on every frequency</span></h2>
 
   <div class="call">
     <div class="name">RADIO CHECK</div>
-    <div class="what">Is the bot there, and does it have you on scope? Start here when something
-      seems wrong.</div>
+    <div class="what">Is the bot there, and does it have you on scope? Start here when in doubt.</div>
     <div class="say">"Overlord, radio check."</div>
     <div class="reply">Loud and clear, contact. &nbsp;/&nbsp; Loud and clear, but no radar contact on you.</div>
   </div>
@@ -252,14 +256,9 @@
     <b>"say again"</b><span>The last thing you were told, again. Any call, not just a tactical one.</span>
     <b>"checking in"</b><span>Punch 1-1, radar contact, cleared into the area.</span>
     <b>"checking out"</b><span>Radar service terminated. Also ends your threat circle.</span>
+    <b>small talk</b><span>"status", "request weather", "request RTB" — samples your admin can change.</span>
   </div>
 
-  <h2 class="section">SMALL TALK IT ANSWERS <span class="need">— samples your admin can change</span></h2>
-  <div class="kv" style="font-size:14px;margin-top:6px">
-    <b>"status"</b><span>All systems nominal.</span>
-    <b>"request weather"</b><span>Weather is clear, visibility unrestricted. <i>(gives the real ATIS when the airfield replies are on)</i></span>
-    <b>"request RTB"</b><span>Copy, cleared to RTB.</span>
-  </div>
 
   <div class="foot">
     <span>D.A.R.K.S.T.A.R. — pilot kneeboard</span>

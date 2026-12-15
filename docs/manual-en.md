@@ -450,7 +450,7 @@ The bot never talks over a pilot: if the time expires while they are still trans
 | `DcsGrpcEnabled` | `false` | Master switch for everything that reads live mission data. |
 | `DcsGrpcAddress` | `"http://127.0.0.1:50051"` | Address of the DCS-gRPC server, including the scheme. |
 | `DcsGrpcApiKey` | `""` | DCS-gRPC 0.7.x has no authentication of its own — leave this empty unless you run it behind a proxy that requires a key. |
-| `DcsInstallFolder` | `""` | The DCS installation on the bot's machine, for the taxi networks under `Mods\terrains`. Empty = found automatically (chat bridge hook, registry, Steam, usual folders). See [7 → Taxi networks](#taxi-networks-preparing-taxi-instructions). |
+| `DcsInstallFolder` | `""` | The DCS installation on the bot's machine, for the taxi networks under `Mods\terrains`. Empty = found automatically (chat bridge hook, registry, Steam, usual folders). See [7 → Taxi networks](#taxi-networks-where-the-routes-come-from). |
 
 #### Tactical replies
 
@@ -511,8 +511,15 @@ The bot never talks over a pilot: if the time expires while they are still trans
 | `DcsAirfieldVectorTriggers` | `["vector to nearest", "nearest airfield", "closest airfield", "divert", "vector home"]` | Somewhere to land: bearing, range and field elevation. Checked **before** the ATIS and runway triggers. |
 | `DcsAirfieldVectorCount` | `2` | How many airfields a divert call offers. |
 | `DcsAirfieldNoVectorReply` | `"Negative, no airfield in range."` | The nearest field is beyond `DcsAirfieldMaxDistanceNm`. |
-| `DcsAirfieldUnknownReply` | `"Say again the airfield, unable to identify."` | No airfield could be worked out from the position or the name. |
+| `DcsAirfieldUnknownReply` | `"Say the airfield you want conditions for."` | No airfield could be worked out from the position or the name. |
 | `DcsAirfieldUnavailableReply` | `"Negative, no airfield data available at this time."` | The airfield data couldn't be read at all — usually `evalEnabled = false` on the DCS-gRPC server, see [8.4](#84-runway-in-use-and-atis). |
+| `DcsTaxiEnabled` | `true` | Answer taxi requests, together with `DcsAirfieldEnabled` — see [Taxi instructions](#taxi-instructions). |
+| `DcsTaxiRequestTriggers` | `["request taxi", "ready to taxi", "taxi to runway", "taxi clearance"]` | To the holding point of the runway in use. |
+| `DcsTaxiParkingTriggers` | `["taxi to parking", "taxi to the ramp", "taxi to ramp", "request parking"]` | To the nearest free stand. Checked before the taxi triggers. |
+| `DcsTaxiSayAgainTriggers` | `["say again taxi", "repeat taxi"]` | The last taxi instruction again. Checked before every other airfield call and before the general *say again*. |
+| `DcsTaxiNotOnFieldReply` | `"Negative, taxi instructions are for aircraft on the ground at an airfield."` | Asked from the air, or away from any field. |
+| `DcsTaxiNoAircraftReply` | `"Unable to find your aircraft, say your callsign."` | The aircraft could not be found, so there is nowhere to taxi from. |
+| `DcsTaxiNothingToRepeatReply` | `"Negative, no taxi instructions on file for you."` | *Say again taxi* with nothing in the last twenty minutes. |
 
 #### Threat circle (standing watch)
 
@@ -641,7 +648,7 @@ The bot does **not** need to be stopped to look at settings, but changed setting
 
 **Setup checklist:** the entry above the channels. Ten steps in the order the work happens — SRS server, ExternalAudio, speech model, transcription, radios as the required five; DCS-gRPC, chat bridge, Windows service, a backup and Discord as optional ones. Each is checked against the settings on screen and the files on disk, says what it found and links to the page that fixes it; below them stands every warning the bot would log at startup. The editor opens on the checklist while a required step is open, and on CH1 once all are done. The number on the entry counts the required steps still open.
 
-The channels are grouped by what you are setting up rather than by their number — **SERVER** (CH1, CH2), **RADIO & SPEECH** (CH4–CH7), **MISSION DATA — CH8** (three entries) and **MONITORING** (CH9, CH10). A panel never changes its number, so everything this manual says about CH4 or CH10 still points at the same place. An entry marked *off* in the sidebar is switched off in the configuration — it does not mean something is unreachable.
+The channels are grouped by what you are setting up rather than by their number — **SERVER** (CH1, CH2), **RADIO & SPEECH** (CH4–CH7), **MISSION DATA — CH8** (five entries) and **MONITORING** (CH9, CH10). A panel never changes its number, so everything this manual says about CH4 or CH10 still points at the same place. An entry marked *off* in the sidebar is switched off in the configuration — it does not mean something is unreachable.
 
 | Channel | Contents |
 |---|---|
@@ -652,7 +659,7 @@ The channels are grouped by what you are setting up rather than by their number 
 | **CH7 Vocabulary** | The hint word list as chips, with anything that is also a trigger phrase marked in red; below it your corrections (`corrections.json`) and the bot's list of what it heard and did not understand, from which a correction is one click. |
 | **CH9 Discord** | Master switch and webhook URL. |
 | **CH10 Logging** | Logging switches, resolved log folder, log retention limits, and a live tail of the newest log file. |
-| **CH8 DCS-gRPC** | Three sidebar entries: **Server & test** (connection and test button), **Replies** (tactical replies including alpha check with their own test button, the friendly-positions card, the threat circle and the airfield card) and **Mission explorer**. |
+| **CH8 DCS-gRPC** | Five sidebar entries: **Server & test** (connection and test button), **Tactical replies** (bogey dope to alpha check with their own test button, friendly positions, the threat circle), **Airfield & taxi** (runway in use, ATIS, divert, taxi instructions, with a test button), **F10, chat & wheel** (the F10 menu, requests typed into the chat, the radio wheel) and **Mission explorer**. |
 | **CH2 Service** | Install, start, stop and cleanly remove the Windows Service. |
 | **CH3 Profiles & Backup** | The config folder, named `config.json` profiles, and **Backup & Restore**: the whole setup as one ZIP file, and back again. See chapter 10. |
 
@@ -701,7 +708,7 @@ somebody flying, not for somebody configuring: what to say, what comes back, and
 nothing does.
 
 Matching is by **contained text**, so *"Overlord, Punch 1-1, requesting a picture"* matches
-`picture`. All trigger lists are editable: the mission-data ones on **CH8 → Replies**, the radio
+`picture`. All trigger lists are editable: the mission-data ones on **CH8 → Tactical replies** and **CH8 → Airfield & taxi**, the radio
 check on **CH6 Phrases**, the fixed phrases in `phrases.json`.
 
 **Mission data — needs DCS-gRPC and `DcsIntelEnabled`**
@@ -734,9 +741,12 @@ say it twice. See [chapter 12.5](#125-accents-accepting-how-the-word-is-really-h
 | Runway in use | The runway the wind favours, plus that wind. Needs `evalEnabled` on the DCS-gRPC server for the runway part. | `runway in use`, `active runway`, `runway request`, `which runway` |
 | ATIS | Wind, temperature, pressure and the runway in use, as an information broadcast. | `atis`, `weather`, `airfield information`, `field conditions` |
 | Divert | Somewhere to land: bearing, range and field elevation to the nearest airfields. | `vector to nearest`, `nearest airfield`, `closest airfield`, `divert`, `vector home` |
+| Request taxi | The way to the holding point of the runway in use — distance, first turn, every runway to hold short of or backtrack on — and the QNH. On the ground at a field. | `request taxi`, `ready to taxi`, `taxi to runway`, `taxi clearance` |
+| Taxi to parking | The way to the nearest free stand, after landing. | `taxi to parking`, `taxi to the ramp`, `taxi to ramp`, `request parking` |
+| Say again taxi | Your last taxi instruction once more — not whatever you were told last. | `say again taxi`, `repeat taxi` |
 
 Naming an airfield (*"Overlord, Batumi ATIS"*) asks about that one; saying nothing asks about the
-field nearest your aircraft.
+field nearest your aircraft. Taxi is always from where you stand — see [Taxi instructions](#taxi-instructions).
 
 **Always available — no mission data needed**
 
@@ -905,7 +915,23 @@ That third reply is worth knowing about: a name mismatch is otherwise invisible,
 | *"Overlord, Kobuleti ATIS"* | *"Kobuleti information, wind two one zero at eight knots, temperature one five, QNH one zero one three, altimeter two niner niner two, runway in use two five."* |
 | *"Overlord, runway in use"* (no airfield named) | The airfield nearest your aircraft. |
 
-The runway is the end with the most headwind, from live mission weather. Needs `evalEnabled = true` on the DCS-gRPC server for the runway part — see [chapter 8.4](#84-runway-in-use-and-atis). Taxi instructions are being prepared from DCS's own taxi networks — see [Taxi networks](#taxi-networks-preparing-taxi-instructions).
+The runway is the end with the most headwind, from live mission weather. Needs `evalEnabled = true` on the DCS-gRPC server for the runway part — see [chapter 8.4](#84-runway-in-use-and-atis).
+
+### Taxi instructions
+
+| Request | Example reply |
+|---|---|
+| *"Overlord, Punch 1-1, request taxi"* | *"Punch 1-1, taxi to holding point runway two seven, 1350 meters, first turn left in 150 meters, hold short runway three one in 600 meters, QNH one zero one three, altimeter two niner niner two."* |
+| *"Overlord, taxi to parking"* | *"Punch 1-1, taxi to parking, stand 12, 800 meters, first turn right in 200 meters."* |
+| *"Overlord, say again taxi"* | The last taxi instruction once more. |
+
+The runway is the runway in use — the one *runway in use* names, chosen by the wind — and the holding point the one nearest its start, so the whole length is yours. DCS's taxiway networks carry no names, so the way is said as it can be: the distance, the first turn, and every runway on the way with where to hold short of it, in metres from where you stand. Parking is the nearest free stand for airplanes, by taxi distance.
+
+Where the only way runs **along** a runway — an island field without a parallel taxiway — that is a **backtrack**: *"backtrack runway two seven in 250 meters for 1000 meters"* means you reach the runway after 250 m and then taxi 1000 m along it against the direction of 27, towards its threshold. In the direction in use it is *"taxi along runway two seven"*. One stretch along a runway is one instruction, not a hold short at each end.
+
+Taxi is from where your aircraft stands, whatever field you name: on the ground, within `DcsAirfieldAtFieldNm` of a field and no more than 50 m above it — otherwise `DcsTaxiNotOnFieldReply`. The bot has to find your aircraft, so your SRS name has to match it as for BRAA, or use the F10 menu, which needs no name. The QNH comes with the request for taxi, because it is set before take-off.
+
+Without a network for the field — no DCS installation on the bot's machine, a map nobody checked — the instruction still comes, without the way: *"taxi to holding point runway two seven"*. *Say again taxi* repeats your last instruction for twenty minutes; the general *say again* would repeat whatever you were told last. In the F10 menu the three calls appear on the ground near a field, on the radio wheel under *Airfield*. They need DCS-gRPC 0.7 or later, which reports the aircraft's map position.
 
 ### Threat circle: a standing watch
 
@@ -1137,21 +1163,25 @@ It is **off by default** (`TowerCallsEnabled`, CH4 → *Tower calls on takeoff a
 
 `{handoff}` names the tactical radio only when exactly one exists; otherwise the sentence does without it. Both texts are editable, and an empty one switches that call off. Everything is logged as `[Tower]`.
 
-### Taxi networks: preparing taxi instructions
+### Taxi networks: where the routes come from
 
-Taxi instructions are being built in stages. This first stage teaches the bot to read DCS's own taxi networks — pilots cannot ask for taxi yet, but you can check what the bot makes of your map:
+The routes of the [taxi instructions](#taxi-instructions) come from DCS's own taxi networks. Check what the bot makes of your map:
 
 ```
 Darkstar.exe --taxi-check
 ```
 
-Run it on the server while a mission is running (DCS-gRPC with `evalEnabled = true` in `dcs-grpc.lua`, as for the runway in use — see [8.4](#84-runway-in-use-and-atis)). It writes `taxi-check\taxi-check-<map>.html` next to `Darkstar.exe`: for every airfield whether a network was found, sample routes from three stands to the holding point of every runway direction and back to a free stand — in the words the tower will use — and a drawing of the field: every route in light blue, one of them bold, red dots where to hold short of a runway, the runway's stretch past its painted ends dashed. `Darkstar.exe --taxi-check Batumi` checks one airfield.
+Run it on the server while a mission is running (DCS-gRPC with `evalEnabled = true` in `dcs-grpc.lua`, as for the runway in use — see [8.4](#84-runway-in-use-and-atis)). It writes `taxi-check\taxi-check-<map>.html` next to `Darkstar.exe`: for every airfield whether a network was found, sample routes from three stands to the holding point of every runway direction and back to a free stand — in the words the tower uses — and a drawing of the field: every route in light blue, one of them bold, red dots where to hold short of a runway, the runway's stretch past its painted ends dashed, and lines the reader had to drop dashed purple (listed in the text with what was wrong with them).
 
-**Where the networks come from:** every map ships one file per airfield, `Mods\terrains\<map>\AirfieldsTaxiways\*.rn4`, which DCS uses to taxi AI aircraft. The bot reads them from the DCS installation **on its own machine** and never copies them anywhere. Their format is not documented; the reader follows the work of DCS-ATC, whose author worked it out. They contain no taxiway names, so instructions will name distances and turns, not *via Alpha, Bravo*.
+`Darkstar.exe --taxi-check Batumi` checks one airfield. The first line, in the console and in the report, says which `Darkstar.exe` ran (your user folder written as `%USERPROFILE%`, so a report you pass on does not carry your Windows user name), when it was built and the taxi check format — if a report looks unchanged after an update, an older copy ran (the installed one, while you built a new one elsewhere).
 
-**One mission per map:** the check needs a running mission on the map it reads, but nothing in it. `dcs\Missions\TaxiCheck` next to `Darkstar.exe` holds an empty mission for each map — Caucasus, Nevada, Normandy, Persian Gulf, The Channel, Syria, Mariana Islands, South Atlantic, Sinai, Kola, Afghanistan, Iraq — with no units, no slots and no script. Load them one after another on the server (WebGUI, or copy them into the server's `Missions` folder), run `Darkstar.exe --taxi-check` each time, and every map gets its own `taxi-check-<map>.html`. A map that is not installed is refused by DCS; skip it.
+**Where the networks come from:** every map ships one file per airfield, `Mods\terrains\<map>\AirfieldsTaxiways\*.rn4`, which DCS uses to taxi AI aircraft. The bot reads them from the DCS installation **on its own machine** and never copies them anywhere. Their format is not documented; the reader follows the work of DCS-ATC, whose author worked it out. They contain no taxiway names, so instructions name distances and turns, not *via Alpha, Bravo*.
 
-DCS-gRPC has to start by itself (`autostart = true`, chapter 8.1), and the mission must not be paused — a server set to pause without clients answers nothing until you unpause it.
+**One mission per map:** the check needs a running mission on the map it reads, but nothing in it. `dcs\Missions\TaxiCheck` next to `Darkstar.exe` holds an empty mission for each map — Caucasus, Nevada, Normandy, Persian Gulf, The Channel, Syria, Mariana Islands, South Atlantic, Sinai, Kola, Afghanistan, Iraq — with no units, an observer slot per side (a dedicated server greys out a mission nobody could join) and one trigger that loads DCS-gRPC at the start, as DCS-gRPC's own example mission does.
+
+Load them one after another on the server (WebGUI, or copy them into the server's `Missions` folder), run `Darkstar.exe --taxi-check` each time, and every map gets its own `taxi-check-<map>.html`. A map that is not installed is refused by DCS; skip it.
+
+That trigger runs `GRPC.load()` in `pcall`: if DCS-gRPC is already started by `autostart = true` (chapter 8.1), the second start fails harmlessly and `dcs.log` gets one line, `Darkstar taxi check: GRPC.load: …`. The mission must not be paused — a server set to pause without clients answers nothing until you unpause it. If the WebGUI still greys a mission out, the lines around `unsupported mission` in `dcs.log` say why.
 
 **Finding DCS:** `DcsInstallFolder` (CH8), or automatically — the folder the chat bridge hook reports (update the hook on CH8 to get this; it writes `dcs-folder.txt` into the bridge folder), the registry, Steam and the usual folders. A bot running as a Windows service sees none of your registry, which is what the hook is for. The report lists every place it looked.
 
@@ -1232,7 +1262,7 @@ Per the [official documentation](https://github.com/DCS-gRPC/rust-server):
 
 ### 8.3 Turning on the tactical replies
 
-Still on CH8, now under **Replies**:
+Still on CH8, now under **Tactical replies**:
 
 - Switch **Answer tactical requests from mission data** on.
 - **Contact source** and **AWACS unit name:** together they decide where contacts may come from — see below.
@@ -1266,7 +1296,7 @@ Which source was actually used is in every `[Intel]` log line (`source=AWACS 'Ov
 
 ### 8.4 Runway in use and ATIS
 
-Still on CH8 → **Replies**, under **Answer "runway in use" and ATIS calls**. Once it is on, a pilot can ask:
+On CH8 → **Airfield & taxi**, under **Answer "runway in use" and ATIS calls**. Once it is on, a pilot can ask:
 
 > *"Overlord, Batumi, runway in use."*
 > *"Batumi, runway in use one three, wind one three zero at one niner knots."*
@@ -1308,9 +1338,9 @@ DCS-gRPC reads the file when it starts, so restart the mission (or DCS) afterwar
 
 Since `Eval` runs arbitrary Lua, it is worth knowing what the bot actually does with it:
 
-- The Lua is a **constant in the source** — `DcsAirfieldService.RunwayQueryLua` for the runway in use, `TaxiData.QueryLua` for the taxi check (runways and parking spots of all airfields). Nothing a pilot says, and nothing from any configuration field, is ever pasted into it — the snippet asks for *all* airfields at once precisely so that no airfield name has to be interpolated.
+- The Lua is a **constant in the source** — `DcsAirfieldService.RunwayQueryLua` for the runway in use, `TaxiData.QueryLua` for taxiing and the taxi check (runways and parking spots of all airfields). Nothing a pilot says, and nothing from any configuration field, is ever pasted into it — the snippet asks for *all* airfields at once precisely so that no airfield name has to be interpolated.
 - It only **reads**. No unit is spawned, no flag is set, no message is sent.
-- It runs **once per mission**. Runways don't move, so the result is cached until the DCS session changes.
+- The runway query runs **once per mission**: runways don't move, so the result is cached until the DCS session changes. The airfield query of the taxi requests runs at most every 30 seconds, and only while pilots ask for taxi — stands fill and empty during a mission.
 
 A test asserts these properties on every build.
 
@@ -1332,7 +1362,7 @@ Bearings follow `DcsIntelMagneticBearings` like everywhere else: the wind DCS re
 
 #### What is not possible
 
-**Taxiways.** DCS does not expose them — not through gRPC, not through its own scripting API. They are part of the terrain model. Runways and parking spots are the limit of what any tool can read out of a mission, so taxi instructions would have to be written by hand per airfield.
+**Taxiway names.** DCS exposes no taxiways to a mission — not through gRPC, not through its own scripting API. The bot reads them from the terrain's own files instead ([Taxi networks](#taxi-networks-where-the-routes-come-from)), and those carry no names: taxi instructions say distances and turns, never *via Alpha*.
 
 ### 8.5 The mission data explorer
 
@@ -1348,7 +1378,7 @@ This is the tool to use when you want to know what else could be built on top of
 
 Speech recognition is the one part of this bot that fails for reasons a pilot cannot fix in the air: an accent the model was not trained on, a noisy cockpit, a wake word that simply did not register. Until now the answer to "it does not hear me" was to try again, louder. This is the way through.
 
-Switch on **F10MenuEnabled** (CH8 → Replies, *The F10 menu*) and the bot's calls appear in the pilot's **communications menu**: open it with the comms key (`\` unless your pilots rebound it), then **F10 → Darkstar**. This is the radio menu, not the F10 map — a script can only add entries under the comms menu's F10 "Other" branch, never to F1–F9, which belong to the aircraft's own radios. Pick one, get the same answer. **Nothing is installed on any pilot's machine** — the menu is built over the DCS-gRPC connection the tactical replies already use, so if those work, this works.
+Switch on **F10MenuEnabled** (CH8 → F10, chat & wheel, *The F10 menu*) and the bot's calls appear in the pilot's **communications menu**: open it with the comms key (`\` unless your pilots rebound it), then **F10 → Darkstar**. This is the radio menu, not the F10 map — a script can only add entries under the comms menu's F10 "Other" branch, never to F1–F9, which belong to the aircraft's own radios. Pick one, get the same answer. **Nothing is installed on any pilot's machine** — the menu is built over the DCS-gRPC connection the tactical replies already use, so if those work, this works.
 
 | Setting | Default | What it decides |
 |---|---|---|
@@ -1368,7 +1398,7 @@ Switch on **F10MenuEnabled** (CH8 → Replies, *The F10 menu*) and the bot's cal
 
 **What is in the menu** follows the radio plan and the situation, so the entry you want is usually `F1`:
 
-- An airfield radio offers *Runway in use* and *ATIS*; a tactical one offers *Bogey dope*, *Threat check*, *Picture* and *Alpha check*.
+- An airfield radio offers *Runway in use*, *ATIS* and *Divert*, on the ground near a field also *Request taxi*, *Taxi to parking* and *Say again taxi*; a tactical one offers *Bogey dope*, *Threat check*, *Picture* and *Alpha check*. With all of them, DCS puts the last entries on a second page (*Next page*).
 - On the ground near a field, the airfield calls come first — a BRAA call from the ramp is noise.
 - Airborne, the tactical calls come first.
 - *Radio check* is always there and always last. It is the call you make when you suspect nothing works, not one you want to scroll past.
@@ -1393,12 +1423,12 @@ Menus are rebuilt rather than added to: one root entry, removed and written agai
 
 The F10 menu takes five keypresses. The chat takes one line: a pilot types **`@Overlord picture`** into the DCS chat and gets exactly the answer the F10 entry *Picture* gives — over the radio, read back in the pilot voice first, and on screen when the F10 menu is on as well. It is also the way in for the radio wheel, which sends the same line for you.
 
-It needs one small file **on the server**, and nothing on any pilot's machine. **The editor installs it for you:** open it on the server, go to CH8 → Replies, *Requests typed into the chat*, and press **Search this PC for DCS folders**. It lists every DCS Saved Games folder it finds — in every Windows profile it may read, a dedicated server's first, marked when DCS-gRPC is installed there — with whether the hook is in it. **install here** on the server's folder copies the hook into its `Scripts\Hooks`, sets `ChatBridgeFolder` to match and switches the bridge on; then **Save changes** and restart the DCS server and the bot. A folder the search misses goes in with **Pick a folder by hand…**.
+It needs one small file **on the server**, and nothing on any pilot's machine. **The editor installs it for you:** open it on the server, go to CH8 → F10, chat & wheel, *Requests typed into the chat*, and press **Search this PC for DCS folders**. It lists every DCS Saved Games folder it finds — in every Windows profile it may read, a dedicated server's first, marked when DCS-gRPC is installed there — with whether the hook is in it. **install here** on the server's folder copies the hook into its `Scripts\Hooks`, sets `ChatBridgeFolder` to match and switches the bridge on; then **Save changes** and restart the DCS server and the bot. A folder the search misses goes in with **Pick a folder by hand…**.
 
 Doing the same by hand:
 
 1. Copy `dcs\Scripts\Hooks\Darkstar-ChatBridge.lua` — it sits next to `Darkstar.exe`, and in the repository — into `Scripts\Hooks` of the **server's** Saved Games folder and restart the server. A dedicated server started without `-w` usually uses `Saved Games\DCS.dcs_serverrelease` — the name in the server window's title bar is the one that counts.
-2. Point **`ChatBridgeFolder`** (CH8 → Replies, *Requests typed into the chat*) at the folder the hook writes to: `Darkstar\ChatBridge` next to that `Scripts` folder, for example `…\Saved Games\DCS.dcs_serverrelease\Darkstar\ChatBridge`. Picking the server's Saved Games folder, or the `Scripts\Hooks` folder you just copied the hook into, works too — the bot turns either into that folder and says so in the log.
+2. Point **`ChatBridgeFolder`** (CH8 → F10, chat & wheel, *Requests typed into the chat*) at the folder the hook writes to: `Darkstar\ChatBridge` next to that `Scripts` folder, for example `…\Saved Games\DCS.dcs_serverrelease\Darkstar\ChatBridge`. Picking the server's Saved Games folder, or the `Scripts\Hooks` folder you just copied the hook into, works too — the bot turns either into that folder and says so in the log.
 3. Switch on **`ChatBridgeEnabled`** and restart the bot.
 
 | Setting | Default | What it decides |
@@ -1442,7 +1472,9 @@ DCS has to run **windowed or borderless** (the default). An exclusive full-scree
 | `Backspace`, or the wheel button with nothing highlighted in a sub-wheel | Back to the top level. |
 | `Esc` | Closes the wheel. |
 
-Seven slices, always in the same place so a thumb finds them without looking, each with a hat direction of its own: *Bogey dope*, *Threat check*, *Picture*, *Alpha check*, *Threat circle ▸*, *Airfield ▸*, *Radio check*. The two with ▸ open a sub-wheel: *Threat circle* offers the radii from `ThreatCircleRadii` (20, 30, 40, 60, 80 NM) and *Off*; *Airfield* offers *Runway in use*, *ATIS* and *Divert*. Tactical slices are amber, airfield slices blue, the radio check grey; the hub shows the highlighted line as it will be typed and what the pilot voice will say. Long labels shrink to fit their slice; the font is Bahnschrift where Windows has it. Keys only reach the wheel while DCS is in front and the wheel is open — everywhere else they type normally.
+Seven slices, always in the same place so a thumb finds them without looking, each with a hat direction of its own: *Bogey dope*, *Threat check*, *Picture*, *Alpha check*, *Threat circle ▸*, *Airfield ▸*, *Radio check*. The two with ▸ open a sub-wheel: *Threat circle* offers the radii from `ThreatCircleRadii` (20, 30, 40, 60, 80 NM) and *Off*; *Airfield* offers *Runway in use*, *ATIS*, *Divert*, *Request taxi*, *Taxi to parking* and *Say again taxi*.
+
+Tactical slices are amber, airfield slices blue, the radio check grey; the hub shows the highlighted line as it will be typed and what the pilot voice will say. Long labels shrink to fit their slice; the font is Bahnschrift where Windows has it. Keys only reach the wheel while DCS is in front and the wheel is open — everywhere else they type normally.
 
 **Greyed-out slices.** A slice the bot would not answer stays where it is — the hat still finds it blind — but is drawn dim, with the reason underneath: *not answered on this server* when no radio answers tactical or airfield calls, *no threat circle running* for *Off*. Picking it only shows that reason; nothing is sent. *Radio check* is never greyed. When the bot is not running at all, the hub says *Darkstar is not running on this server* and nothing is greyed, so a pick still goes out as before.
 
@@ -1601,6 +1633,7 @@ Each line is tagged with the part of the bot it came from. A startup line says w
 | `[Rate limit]` | A pilot went over the limit, and when they transmitted again while still over it | The second case is logged but **not** answered — that is the "spoken once, then silent" rule. |
 | `[Ack]` | The standby acknowledgement was armed, sent, or could not be sent | |
 | `[Greeting]` | A pilot tuned in and was greeted, with the running count | |
+| `[Taxi]` | Taxi requests: per map, how many airfields have a taxi network, and what is missing (no DCS installation, no `Eval`) — once, not per request | The request itself is logged under `[Airfield]`, with the route's length, its turns and runways, or why it has none. |
 | `[Tower]` | A takeoff or landing call was sent; at startup, whether tower calls are active or why not | With debug logging also the events that stayed silent and why — pilot not on the tower frequency, no tower for that airbase. |
 | `[Announce]` | How many F10 markers were placed, or why none were | |
 | `[Reply]` | The exact sentence that went out | Together with `[STT]` this is the whole conversation. |
@@ -1635,7 +1668,7 @@ A reconnect does **not** produce a burst of tune-in greetings: the bot still kno
 | **No reply, log shows a Gemini error** | Key missing/invalid, or quota exhausted. Set `GeminiFallbackModel`, or wait for the quota to reset. |
 | **Reply is generated but never heard** | `ExternalAudioExePath` wrong, or TTS voice not installed. Press **Detect SRS installation** on CH1, then test transmitting manually (see [chapter 4](#4-first-start)). The log names the detected path when the configured one doesn't exist. |
 | **Bot answers its own replies** | Should be impossible — the radio is self-muted while transmitting. If it happens anyway, please report it with the log. |
-| **Numbers are rattled off / hard to understand** | Switch `DcsIntelSlowSpeech` on (GUI: CH8 → **Replies** → *Slow, clearly spoken numbers*). If the voice itself is too fast overall, try a different `VoiceName`, or a speaking-rate flag via `ExternalAudioExtraArgs` if your SRS version supports one. |
+| **Numbers are rattled off / hard to understand** | Switch `DcsIntelSlowSpeech` on (GUI: CH8 → **Tactical replies** → *Slow, clearly spoken numbers*). If the voice itself is too fast overall, try a different `VoiceName`, or a speaking-rate flag via `ExternalAudioExtraArgs` if your SRS version supports one. |
 | **The tower says nothing after takeoff or landing** | Check the startup line `[Tower] Tower calls active` — otherwise DCS-gRPC or an airfield radio is missing. With debug logging, `[Tower]` says why each event stayed silent: usually the pilot was not on the tower's frequency in SRS, or the airbase has no tower named after it while several airfield radios exist. |
 | **A Piper voice speaks in the Windows voice instead** | The `[Piper]` line says why: Piper or the voice not downloaded, or Piper failed. Download on CH5 → Piper voices, in the editor that works on the bot's own folder — Piper is looked for only in its `piper\` subfolder. |
 | **A radio went silent after a voice was set** | The voice name isn't one this machine has. Press **List available voices** on CH4 and use a name from that list — Windows' "natural" voices are usually not among them. The startup log names each radio's voice, and `[ExternalAudio:ERR]` lines show the tool's own complaint. |

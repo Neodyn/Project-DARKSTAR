@@ -413,6 +413,22 @@ internal sealed class WheelPainter : IDisposable
             case WheelIcon.Off:
                 Circle(12, 12, 9); Line(5.6f, 5.6f, 18.4f, 18.4f);
                 break;
+            case WheelIcon.Taxi:
+                // An aircraft from above: fuselage, swept wings, tailplane.
+                Line(12, 3, 12, 21);
+                Shape(12, 8, 21, 14, 21, 15.5f, 12, 12.5f, 3, 15.5f, 3, 14);
+                Line(8.5f, 20, 15.5f, 20);
+                break;
+            case WheelIcon.Parking:
+                Shape(5, 3, 19, 3, 19, 21, 5, 21);
+                Line(10, 17, 10, 7); Line(10, 7, 12.5f, 7); Line(10, 12, 12.5f, 12);
+                Arc(12.5f, 9.5f, 2.5f, 270, 180);
+                break;
+            case WheelIcon.Repeat:
+                // A circle that comes round again, arrow at its end.
+                Arc(12, 12, 7, 30, 300);
+                Line(18.1f, 8.5f, 18.6f, 4.4f); Line(18.1f, 8.5f, 14.1f, 7.6f);
+                break;
         }
     }
 

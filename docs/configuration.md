@@ -410,7 +410,7 @@ The reply is built by `BuildFriendlyPosition`, measuring from the caller's aircr
 
 | Field | Default | Description |
 |---|---|---|
-| `DcsAirfieldEnabled` | `false` | Answers "runway in use" and ATIS calls from live weather and runway data. Needs `DcsGrpcEnabled`. The runway part additionally needs `evalEnabled = true` in `Saved Games\DCS\Config\dcs-grpc.lua` on the DCS machine, since runway headings are only reachable through `Eval`; without it the weather still works and the runway is reported as unknown. The only Lua the bot ever runs is fixed and read-only, built into the code — `DcsAirfieldService.RunwayQueryLua` (cached per mission) and `TaxiData.QueryLua` (only for `--taxi-check`); nothing a pilot says reaches it. See [manual-en.md, chapter 8.4](manual-en.md#84-runway-in-use-and-atis). |
+| `DcsAirfieldEnabled` | `false` | Answers "runway in use" and ATIS calls from live weather and runway data. Needs `DcsGrpcEnabled`. The runway part additionally needs `evalEnabled = true` in `Saved Games\DCS\Config\dcs-grpc.lua` on the DCS machine, since runway headings are only reachable through `Eval`; without it the weather still works and the runway is reported as unknown. The only Lua the bot ever runs is fixed and read-only, built into the code — `DcsAirfieldService.RunwayQueryLua` (cached per mission) and `TaxiData.QueryLua` (for taxi requests at most every 30 seconds, and for `--taxi-check`); nothing a pilot says reaches it. See [manual-en.md, chapter 8.4](manual-en.md#84-runway-in-use-and-atis). |
 | `DcsAirfieldRunwayTriggers` | `["runway in use", "active runway", "runway request", "which runway"]` | Phrases that ask for the runway only. |
 | `DcsAirfieldAtisTriggers` | `["atis", "weather", "airfield information", "field conditions"]` | Phrases that ask for the full report. Checked before the runway triggers, so a call containing both gets the fuller answer. |
 | `DcsAirfieldPressureUnit` | `"Both"` | `"Both"` reads QNH in hectopascals and then the altimeter setting in inches; `"Hectopascals"` or `"InchesHg"` for one only. |
@@ -418,6 +418,20 @@ The reply is built by `BuildFriendlyPosition`, measuring from the caller's aircr
 | `DcsAirfieldMaxDistanceNm` | `60` | How far the nearest airfield may be before the bot asks which one instead of assuming. |
 | `DcsAirfieldUnknownReply` | `"Say the airfield you want conditions for."` | When no airfield was named and the pilot couldn't be located. |
 | `DcsAirfieldUnavailableReply` | `"Negative, no airfield data available at this time."` | When the airfield data couldn't be read at all. |
+
+### Taxi instructions
+
+*"Request taxi"*, *"taxi to parking"*, *"say again taxi"* — on the airfield radio, with `DcsAirfieldEnabled`. The route comes from the map's taxiway networks read on the bot's machine (`DcsInstallFolder`, `Darkstar.exe --taxi-check`); without one the instruction goes out without the route. See [manual-en.md, Taxi instructions](manual-en.md#taxi-instructions).
+
+| Field | Default | Description |
+|---|---|---|
+| `DcsTaxiEnabled` | `true` | Answer taxi requests. Rides on `DcsAirfieldEnabled` and a radio's airfield role, like the runway call. |
+| `DcsTaxiRequestTriggers` | `["request taxi", "ready to taxi", "taxi to runway", "taxi clearance"]` | To the holding point of the runway in use: distance, first turn, every runway on the way (hold short, or a backtrack along it), and the QNH. |
+| `DcsTaxiParkingTriggers` | `["taxi to parking", "taxi to the ramp", "taxi to ramp", "request parking"]` | To the nearest free stand for airplanes, by taxi distance. Checked before `DcsTaxiRequestTriggers`, so "request taxi to parking" is parking. |
+| `DcsTaxiSayAgainTriggers` | `["say again taxi", "repeat taxi"]` | The pilot's last taxi instruction (kept twenty minutes, under their SRS name and their F10 group). Checked first, and the general `DcsIntelSayAgainTriggers` leaves it alone. |
+| `DcsTaxiNotOnFieldReply` | `"Negative, taxi instructions are for aircraft on the ground at an airfield."` | More than 50 m above the field, or further than `DcsAirfieldAtFieldNm` from any. |
+| `DcsTaxiNoAircraftReply` | `"Unable to find your aircraft, say your callsign."` | The requesting aircraft could not be found. |
+| `DcsTaxiNothingToRepeatReply` | `"Negative, no taxi instructions on file for you."` | *Say again taxi* with nothing on file. |
 
 ### Divert
 
@@ -474,7 +488,7 @@ Each sweep rewrites only the menus whose contents actually changed, so `F10MenuR
 
 ### Requests typed into the chat
 
-The same calls once more, typed into the DCS chat: `@Overlord picture`. Needs the server hook `dcs\Scripts\Hooks\Darkstar-ChatBridge.lua` (shipped next to `Darkstar.exe`) in `Scripts\Hooks` of the **server's** Saved Games folder; nothing goes on any pilot's machine. The config editor installs it and sets `ChatBridgeFolder` to match (CH8 → Replies, **Search this PC for DCS folders**). The answer goes out exactly like an F10 click's — read back in the pilot voice, `F10ReplyMode` decides radio or screen, and the screen half only when the F10 menu is on. The manual's chapter 8.7 covers what pilots can type.
+The same calls once more, typed into the DCS chat: `@Overlord picture`. Needs the server hook `dcs\Scripts\Hooks\Darkstar-ChatBridge.lua` (shipped next to `Darkstar.exe`) in `Scripts\Hooks` of the **server's** Saved Games folder; nothing goes on any pilot's machine. The config editor installs it and sets `ChatBridgeFolder` to match (CH8 → F10, chat & wheel, **Search this PC for DCS folders**). The answer goes out exactly like an F10 click's — read back in the pilot voice, `F10ReplyMode` decides radio or screen, and the screen half only when the F10 menu is on. The manual's chapter 8.7 covers what pilots can type.
 
 | Field | Default | Description |
 |---|---|---|

@@ -395,6 +395,10 @@ public static class RequestNames
         [AirfieldRequestKind.RunwayInUse] = ("runway in use", "Runway in use"),
         [AirfieldRequestKind.Atis] = ("the ATIS", "ATIS"),
         [AirfieldRequestKind.Divert] = ("vectors to the nearest airfield", "Divert"),
+        // The instruction itself starts with "taxi", which says what was asked for.
+        [AirfieldRequestKind.TaxiRequest] = ("taxi to the runway", null),
+        [AirfieldRequestKind.TaxiToParking] = ("taxi to parking", null),
+        [AirfieldRequestKind.SayAgainTaxi] = ("the taxi instructions again", null),
     };
 
     public static string? Question(IntelRequestKind kind) => Intel.TryGetValue(kind, out var n) ? n.Question : null;

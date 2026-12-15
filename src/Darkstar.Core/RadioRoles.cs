@@ -8,7 +8,7 @@ public enum RadioCapability
     /// <summary>Bogey dope, picture, threat check, threat circle.</summary>
     Tactical,
 
-    /// <summary>Runway in use and ATIS.</summary>
+    /// <summary>Runway in use, ATIS, divert and taxi.</summary>
     Airfield,
 
     /// <summary>Telling a pilot where another player is.</summary>

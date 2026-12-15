@@ -15,7 +15,7 @@
                                           that runtime.
 
     Steps performed:
-      1. Check the prerequisites on THIS machine (.NET 8 SDK, Inno Setup compiler).
+      1. Check the prerequisites on THIS machine (.NET 8 SDK, Inno Setup 7 compiler).
       2. Publish the bot, the GUI and the radio wheel, framework-dependent, into installer\publish\.
       3. Download the three dependency installers into installer\ (skipped if already there).
       4. Download and unpack a Vosk model into installer\vosk-model\ (skipped if already there).
@@ -257,63 +257,89 @@ else {
 
 Write-Step "Inno Setup compiler (ISCC.exe)"
 
+# Inno Setup 7 or newer: both .iss files build 64-bit installers (SetupArchitecture=x64), a
+# directive Inno Setup 6 does not know. Inno Setup 6 may stay installed next to it - it is
+# simply not used.
+$MinInnoMajor = 7
+
+function Get-IsccVersion([string]$exe) {
+    try {
+        $info = (Get-Item -LiteralPath $exe -ErrorAction Stop).VersionInfo
+        return [version]::new($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart)
+    }
+    catch { return [version]::new(0, 0) }
+}
+
 function Find-InnoSetupCompiler {
+    # Every ISCC.exe there is, then the newest one of version 7 or later. Asking each ISCC.exe
+    # its own version rather than trusting a registry key name or a folder name: the 64-bit and
+    # 32-bit editions of Inno Setup 7 and Inno Setup 6 can all be installed side by side.
+    $candidates = New-Object System.Collections.Generic.List[string]
+
     # The registry first: this is where Inno Setup records where it put itself, so it finds an
     # installation wherever it lives - including a per-user one (winget installs that way when it
-    # cannot elevate), which the fixed paths below miss entirely. Both registry views are checked
-    # because the compiler is a 32-bit application on a 64-bit Windows.
-    $registryKeys = @(
-        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1",
-        "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1",
-        "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1"
+    # cannot elevate), which the fixed paths below miss entirely. Every "Inno Setup ..._is1" entry,
+    # in both registry views and per user.
+    $uninstallRoots = @(
+        "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+        "HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
     )
-
-    foreach ($key in $registryKeys) {
-        $location = (Get-ItemProperty -Path $key -Name InstallLocation -ErrorAction SilentlyContinue).InstallLocation
-        if (-not [string]::IsNullOrWhiteSpace($location)) {
-            $exe = Join-Path $location "ISCC.exe"
-            if (Test-Path -LiteralPath $exe) { return $exe }
-        }
+    foreach ($root in $uninstallRoots) {
+        Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue |
+            Where-Object { $_.PSChildName -like "Inno Setup*_is1" } |
+            ForEach-Object {
+                $location = (Get-ItemProperty -LiteralPath $_.PSPath -Name InstallLocation -ErrorAction SilentlyContinue).InstallLocation
+                if (-not [string]::IsNullOrWhiteSpace($location)) { $candidates.Add((Join-Path $location "ISCC.exe")) }
+            }
     }
 
-    # Then the usual folders. Wildcarded by version so a future Inno Setup 7 is found too, and
-    # sorted descending so the newest installed version wins.
+    # Then the usual folders, wildcarded by version.
     $roots = @(${env:ProgramFiles(x86)}, $env:ProgramFiles, "$env:LOCALAPPDATA\Programs") |
              Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-
     foreach ($root in $roots) {
-        $found = Get-ChildItem -LiteralPath $root -Directory -Filter "Inno Setup*" -ErrorAction SilentlyContinue |
-                 Sort-Object Name -Descending |
-                 ForEach-Object { Join-Path $_.FullName "ISCC.exe" } |
-                 Where-Object { Test-Path -LiteralPath $_ } |
-                 Select-Object -First 1
-        if ($found) { return $found }
+        Get-ChildItem -LiteralPath $root -Directory -Filter "Inno Setup*" -ErrorAction SilentlyContinue |
+            ForEach-Object { $candidates.Add((Join-Path $_.FullName "ISCC.exe")) }
     }
 
-    $onPath = Get-Command "ISCC.exe" -ErrorAction SilentlyContinue
-    if ($onPath) { return $onPath.Source }
+    # And the PATH.
+    Get-Command "ISCC.exe" -All -ErrorAction SilentlyContinue | ForEach-Object { $candidates.Add($_.Source) }
 
+    $found = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Unique |
+             ForEach-Object { [pscustomobject]@{ Path = $_; Version = (Get-IsccVersion $_) } }
+
+    $script:OlderInnoSetup = $found | Where-Object { $_.Version.Major -lt $MinInnoMajor } |
+                             Sort-Object Version -Descending | Select-Object -First 1
+
+    $usable = $found | Where-Object { $_.Version.Major -ge $MinInnoMajor } |
+              Sort-Object Version -Descending | Select-Object -First 1
+    if ($usable) { return $usable.Path }
     return $null
 }
 
 $iscc = Find-InnoSetupCompiler
 
 if ($null -eq $iscc -and -not $DryRun) {
-    Write-Warn2 "Inno Setup not found."
+    if ($script:OlderInnoSetup) {
+        Write-Warn2 "Only Inno Setup $($script:OlderInnoSetup.Version) found ($($script:OlderInnoSetup.Path)) - version $MinInnoMajor or newer is needed. It can stay installed alongside."
+    }
+    else {
+        Write-Warn2 "Inno Setup not found."
+    }
 
     $winget = Get-Command winget -ErrorAction SilentlyContinue
     if ($winget) {
-        Write-Info "Installing it via winget (JRSoftware.InnoSetup)..."
-        & winget install --id JRSoftware.InnoSetup -e --accept-package-agreements --accept-source-agreements
+        Write-Info "Installing Inno Setup 7 via winget (JRSoftware.InnoSetup.7)..."
+        & winget install --id JRSoftware.InnoSetup.7 -e --accept-package-agreements --accept-source-agreements
         $iscc = Find-InnoSetupCompiler
     }
 }
 
 if ($null -ne $iscc) {
-    Write-Ok "found: $iscc"
+    Write-Ok "found: $iscc ($(Get-IsccVersion $iscc))"
 }
 else {
-    Write-Fail "Inno Setup 6 is required to compile the installer: https://jrsoftware.org/isdl.php"
+    Write-Fail "Inno Setup $MinInnoMajor or newer is required to compile the installer: https://jrsoftware.org/isdl.php (winget install --id JRSoftware.InnoSetup.7 -e)"
     $summary.Add("[FAIL] Inno Setup missing")
 }
 

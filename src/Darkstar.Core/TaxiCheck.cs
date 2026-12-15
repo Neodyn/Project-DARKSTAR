@@ -22,22 +22,20 @@ public static class TaxiCheck
         public List<TaxiPlanner.Plan> Routes { get; init; } = new();
     }
 
-    /// <summary>The sentence the tower would say for a plan - the wording requests will use.</summary>
-    public static string Clearance(string designator, TaxiPlanner.Plan plan, double declination)
-    {
-        var parts = new List<string> { $"taxi to holding point runway {designator}", $"{Round(plan.Length)} meters" };
-        if (plan.Turns.Count > 0)
-        {
-            var first = plan.Turns[0];
-            parts.Add($"first turn {(first.Left ? "left" : "right")} in {Round(first.At)} meters");
-        }
-        foreach (var crossing in plan.Crossings)
-            parts.Add($"hold short runway {Designator(crossing.Runway, crossing.Runway.TrueHeading, declination)} in {Round(crossing.HoldAt)} meters");
-        return string.Join(", ", parts) + ".";
-    }
+    /// <summary>
+    /// The sentence the tower says for a plan - the same words as a taxi request gets
+    /// (<see cref="TaxiClearance"/>), with the designators as figures. <paramref name="runway"/> and
+    /// <paramref name="heading"/> are the runway the route leads to: a run along it is a backtrack.
+    /// </summary>
+    public static string Clearance(string designator, TaxiPlanner.Plan plan, double declination,
+        TaxiRunway? runway = null, double? heading = null) =>
+        $"taxi to holding point runway {designator}" + TaxiClearance.Route(plan, runway, heading, declination, Figures) + ".";
+
+    /// <summary>The report writes designators as figures ("27"), not as the slow-speech words.</summary>
+    private static readonly AppConfig Figures = new() { DcsIntelSlowSpeech = false };
 
     /// <summary>Distances as spoken: to 50 m, at least 50.</summary>
-    public static int Round(double meters) => Math.Max(50, (int)(Math.Round(meters / 50.0) * 50));
+    public static int Round(double meters) => TaxiClearance.Meters(meters);
 
     /// <summary>The runway end designator for a direction, the way the ATIS names it.</summary>
     public static string Designator(TaxiRunway runway, double heading, double declination) =>
@@ -57,11 +55,40 @@ public static class TaxiCheck
         lines.Add($"Network {Path.GetFileName(network.Source)}: {network.Nodes.Count} nodes, {network.Edges.Count} taxi lines, " +
                   $"match score {field.MatchScore}; {onNodes} of {field.Stands.Count} stands sit on a node.");
         if (network.Stats is { } stats)
-            lines.Add($"Joined by geometry: {stats.Lines} lines in the file, {stats.HeaderMismatches} whose header names other nodes than their ends, " +
-                      $"{stats.AddedNodes} junctions without a node, {stats.TeeSplits} T-junctions, {stats.Dropped} lines touching nothing.");
+            lines.Add($"Lines: {stats.Lines} in the file, {stats.ShortLinks} short links kept (nodes at most {TaxiNetwork.ShortLink:0} m apart), " +
+                      $"{stats.Reattached} attached by their geometry (header impossible), {stats.Misread} dropped as misread, " +
+                      $"{stats.FarFromNodes} whose inner points start or end more than {TaxiNetwork.FarFromNode:0} m from their nodes.");
+        if (network.Stats is { } read)
+        {
+            if (read.Reattachments.Count > 0)
+            {
+                // How the named node and the node the line lies at differ: one steady shift from some
+                // node number on points at a node the reader missed (or one too many).
+                var shifts = read.Reattachments.SelectMany(f => new[] { (Named: f.HeaderA, Delta: f.A - f.HeaderA), (Named: f.HeaderB, Delta: f.B - f.HeaderB) })
+                                                .Where(x => x.Delta != 0).ToList();
+                var byDelta = shifts.GroupBy(x => x.Delta).OrderByDescending(g => g.Count()).Take(4)
+                                    .Select(g => $"{g.Key:+0;-0} x{g.Count()} (named {g.Min(x => x.Named)}-{g.Max(x => x.Named)})");
+                var swapped = read.Reattachments.Count(f => f.A == f.HeaderB && f.B == f.HeaderA);
+                lines.Add($"Header node numbers that did not fit, by how far the node the line lies at is from the one named: " +
+                          $"{(shifts.Count == 0 ? "none" : string.Join(", ", byDelta))}" + (swapped > 0 ? $"; {swapped} only swapped" : "") + ".");
+            }
+            foreach (var missed in read.Read?.MissedNodes ?? Array.Empty<string>())
+                lines.Add($"Possible node not taken, {missed}.");
+            foreach (var d in read.Dropped)
+                lines.Add($"Dropped line at byte {d.Offset}: header nodes {d.HeaderA}-{d.HeaderB} ({F0(d.HeaderDistance)} m apart), line {F0(d.Length)} m in {d.Line.Length} points, " +
+                          $"its inner ends {F0(d.StartToNearestNode)} m and {F0(d.EndToNearestNode)} m from the nearest node (drawn dashed purple).");
+            if (read.Read is { } r && (r.LineGaps.Count > 0 || r.NodeGaps.Count > 0 || r.LongLines.Count > 0 || r.TiltedNodes > 0 || r.ShearedNodes > 0))
+                lines.Add($"Reader: {r.TiltedNodes} nodes tilted (on a slope), {r.ShearedNodes} not a clean rotation; between lines usually {r.UsualLineGap} bytes, {r.LineGaps.Count} other gaps" +
+                          (r.LineGaps.Count > 0 ? $" ({string.Join(", ", r.LineGaps.Take(12).Select(g => $"{g.Bytes} at {g.Offset}"))})" : "") +
+                          $"; between nodes usually {r.UsualNodeGap} bytes, {r.NodeGaps.Count} other" +
+                          (r.NodeGaps.Count > 0 ? $" (largest: {string.Join(", ", r.NodeGaps.OrderByDescending(g => g.Bytes).Take(8).Select(g => $"{g.Bytes} after node {(r.NodeIndexAt.TryGetValue(g.Offset, out var i) ? i : -1)}"))})" : "") +
+                          $"; {r.LongLines.Count} lines over 200 points not read" +
+                          (r.LongLines.Count > 0 ? $" ({string.Join(", ", r.LongLines.Take(6).Select(g => $"{g.Points} at {g.Offset}"))})" : "") + ".");
+        }
         var layout = TaxiPlanner.LayoutOf(network, field.Runways);
         foreach (var zone in layout.Zones)
-            lines.Add($"Runway {zone.Runway.Name}: {zone.Lines} runway lines, " +
+            lines.Add($"Runway {Designator(zone.Runway, zone.Runway.TrueHeading, declination)}/{Designator(zone.Runway, zone.Runway.TrueHeading + 180, declination)} " +
+                      $"(DCS name \"{zone.Runway.Name}\"): {zone.Lines} runway lines, " +
                       $"running {-(zone.AlongMin + zone.Runway.Length / 2):0} m and {zone.AlongMax - zone.Runway.Length / 2:0} m past the two ends DCS reports, " +
                       $"{TaxiPlanner.Entries(network, zone.Runway, field.Runways).Count} holding points.");
 
@@ -93,7 +120,7 @@ public static class TaxiCheck
                         routes.Add(plan);
                         sample ??= plan;
                         sampleStart ??= start;
-                        lines.Add($"Runway {designator} from {label}: {Clearance(designator, plan, declination)}");
+                        lines.Add($"Runway {designator} from {label}: {Clearance(designator, plan, declination, runway, heading)}");
                     }
                     else
                     {
@@ -108,8 +135,8 @@ public static class TaxiCheck
                     var far = entries.OrderByDescending(e => runway.FromStart(e.Point, heading)).First();
                     var (park, stand) = TaxiPlanner.ToParking(field, far.Point);
                     lines.Add(park.Ok && stand != null
-                        ? $"Landed on {designator}, vacated at the far end: taxi to parking, stand {stand.Index}, {Round(park.Length)} meters" +
-                          (park.Turns.Count > 0 ? $", first turn {(park.Turns[0].Left ? "left" : "right")} in {Round(park.Turns[0].At)} meters." : ".")
+                        ? $"Landed on {designator}, vacated at the far end: taxi to parking, stand {stand.Index}" +
+                          TaxiClearance.Route(park, runway, heading, declination, Figures) + "."
                         : $"Landed on {designator}: NO ROUTE TO PARKING - {park.Problem}.");
                 }
             }
@@ -120,6 +147,42 @@ public static class TaxiCheck
     }
 
     /// <summary>The whole report as an HTML page, a drawing per airfield with a network.</summary>
+    /// <summary>
+    /// Raised with every change to what the taxi core does, and printed in every report, so a report
+    /// from an old Darkstar.exe is told apart at a glance. 2: lines joined by geometry, runway
+    /// overruns, holding points at the ends, two-digit designators. 3: back to the header's
+    /// topology, lines drawn node to node over their inner points (the outer two are not on the way).
+    /// 4: lines with an impossible header attached by geometry instead of dropped, runway lines
+    /// expensive instead of forbidden, overruns only past the painted ends. 5: what the reader
+    /// dropped or passed over is listed and drawn. 6: links between nodes at most 15 m apart kept.
+    /// 7: tilted nodes read (they shifted every node number after them), runways DCS lists twice on
+    /// one strip merged. 8: lines whose header names possible but wrong nodes attached by geometry,
+    /// node numbers just past the end let through, the shift reported. 9: what sits in unusually
+    /// large node gaps is reported (looking for the node Sas Al Nakheel is missing). 10: node frames
+    /// that are no clean rotation read too - that was the node. 11: a run along a runway is one
+    /// backtrack ("backtrack runway 27 in 250 meters for 1000 meters"), not two hold shorts, and
+    /// the way to parking names the runways on it as well.
+    /// </summary>
+    public const int Format = 11;
+
+    private static string F0(double value) =>
+        double.IsNaN(value) ? "?" : value.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// A text with the user's profile folder written as %USERPROFILE%, wherever it occurs: a report
+    /// gets passed around, and C:\Users\&lt;name&gt; in it is the Windows user name of whoever ran it.
+    /// </summary>
+    public static string WithoutProfile(string text, string? profile = null)
+    {
+        profile ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrEmpty(text)) return text;
+        var trimmed = (profile ?? "").TrimEnd('\\', '/');
+        if (trimmed.Length < 3) return text;   // no profile, or a bare drive: nothing to hide
+        return System.Text.RegularExpressions.Regex.Replace(text,
+            System.Text.RegularExpressions.Regex.Escape(trimmed) + @"(?=[\\/]|$|[^\w])", "%USERPROFILE%",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    }
+
     public static string Html(DcsTaxiService.Snapshot snapshot, IReadOnlyList<FieldResult> results, string version)
     {
         string E(string s) => WebUtility.HtmlEncode(s);
@@ -132,10 +195,10 @@ public static class TaxiCheck
         html.Append($"<h1>Darkstar taxi check — {E(snapshot.Theatre)}</h1>");
         html.Append($"<p>Darkstar {E(version)}, {DateTime.Now:yyyy-MM-dd HH:mm}. ");
         html.Append(snapshot.Dcs == null ? "<span class=\"bad\">No DCS installation found.</span>"
-                                         : $"DCS: <code>{E(snapshot.Dcs.Folder)}</code> ({E(snapshot.Dcs.How)}).");
+                                         : $"DCS: <code>{E(WithoutProfile(snapshot.Dcs.Folder))}</code> ({E(snapshot.Dcs.How)}).");
         html.Append($" Taxi network files: {snapshot.NetworkFiles}, unreadable: {snapshot.UnreadableFiles}. ");
         html.Append($"Magnetic declination: {snapshot.Declination.ToString("0.0", CultureInfo.InvariantCulture)}°.</p>");
-        foreach (var problem in snapshot.Problems) html.Append($"<p class=\"bad\">{E(problem)}</p>");
+        foreach (var problem in snapshot.Problems) html.Append($"<p class=\"bad\">{E(WithoutProfile(problem))}</p>");
 
         html.Append("<table><tr><th>Airfield</th><th>Network</th><th>Routes</th></tr>");
         foreach (var r in results)
@@ -158,7 +221,7 @@ public static class TaxiCheck
         if (snapshot.DcsLooked.Count > 0)
         {
             html.Append("<h2>Where DCS was looked for</h2><ul>");
-            foreach (var place in snapshot.DcsLooked) html.Append($"<li><code>{E(place)}</code></li>");
+            foreach (var place in snapshot.DcsLooked) html.Append($"<li><code>{E(WithoutProfile(place))}</code></li>");
             html.Append("</ul>");
         }
         return html.Append("</body></html>").ToString();
@@ -215,6 +278,9 @@ public static class TaxiCheck
         foreach (var runway in field.Runways)
             foreach (var entry in TaxiPlanner.Entries(network, runway, field.Runways))
                 svg.Append($"<circle cx=\"{F((entry.Point.Z - minZ) * scale)}\" cy=\"{F((maxX - entry.Point.X) * scale)}\" r=\"4\" fill=\"none\" stroke=\"#ffa726\" stroke-width=\"2\"/>");
+
+        foreach (var dropped in network.Stats?.Dropped ?? Array.Empty<TaxiNetwork.DroppedLine>())
+            svg.Append($"<polyline points=\"{Line(dropped.Line)}\" fill=\"none\" stroke=\"#ab47bc\" stroke-width=\"1.5\" stroke-dasharray=\"5 3\"/>");
 
         foreach (var other in others ?? Array.Empty<TaxiPlanner.Plan>())
             if (!ReferenceEquals(other, route))

@@ -1,4 +1,4 @@
-; D.A.R.K.S.T.A.R. radio wheel installer - for the PLAYER's PC (Inno Setup 6.x)
+; D.A.R.K.S.T.A.R. radio wheel installer - for the PLAYER's PC (Inno Setup 7.x)
 ;
 ; The server gets DARKSTAR-Setup-<version>.exe (Setup.iss). Everybody who flies on that server and
 ; wants the wheel gets this one: DARKSTAR-Wheel-Setup-<version>.exe. Nothing in it concerns the
@@ -23,8 +23,14 @@
 ; BUILD: build-installer.ps1 publishes src\Darkstar.Wheel into installer\publish\wheel and compiles
 ; this script right after Setup.iss. By hand:
 ;   dotnet publish src\Darkstar.Wheel\Darkstar.Wheel.csproj -c Release -r win-x64 --self-contained false -o installer\publish\wheel
-;   then compile this file with Inno Setup. WindowsDesktopRuntime8-x64.exe next to it is optional,
+;   then compile this file with Inno Setup 7. WindowsDesktopRuntime8-x64.exe next to it is optional,
 ;   exactly as for Setup.iss.
+
+; Inno Setup 7 or newer: SetupArchitecture below is new in 7, and Inno Setup 6 would only stop
+; at it with "unrecognized directive". ISPP's Ver is the version of the Inno Setup compiling this.
+#if Ver < EncodeVer(7, 0, 0)
+  #error This script needs Inno Setup 7 or newer (jrsoftware.org/isdl.php, or: winget install --id JRSoftware.InnoSetup.7 -e). Inno Setup 6 can stay installed alongside.
+#endif
 
 #define MyAppName "D.A.R.K.S.T.A.R. Radio Wheel"
 
@@ -66,7 +72,8 @@ OutputBaseFilename=DARKSTAR-Wheel-Setup-{#MyAppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-; Published for win-x64 only, like the bot.
+; Published for win-x64 only, like the bot - and a 64-bit Setup.exe for it.
+SetupArchitecture=x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UsePreviousAppDir=yes

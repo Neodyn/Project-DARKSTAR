@@ -24,9 +24,21 @@ public static class DcsTaxiService
         public int NetworkFiles { get; init; }
         public int UnreadableFiles { get; init; }
         public List<string> Problems { get; init; } = new();
+
+        /// <summary>The networks read from <see cref="TaxiwayFolder"/>, kept so a reload of the same map need not read them again.</summary>
+        public List<TaxiNetwork> Networks { get; init; } = new();
+
+        /// <summary>When it was loaded (UTC).</summary>
+        public DateTime LoadedAt { get; init; } = DateTime.UtcNow;
     }
 
-    public static async Task<Snapshot> LoadAsync(AppConfig config, TimeSpan timeout, CancellationToken token)
+    /// <summary>
+    /// Loads everything. With <paramref name="previous"/> from the same map, its networks are used
+    /// again instead of read again: the airfields (which stands are taken right now) are always
+    /// asked afresh, the .rn4 files do not change while DCS runs.
+    /// </summary>
+    public static async Task<Snapshot> LoadAsync(AppConfig config, TimeSpan timeout, CancellationToken token,
+        Snapshot? previous = null)
     {
         var problems = new List<string>();
         var channel = DcsGrpcChannels.For(config.DcsGrpcAddress);
@@ -76,6 +88,7 @@ public static class DcsTaxiService
         var (dcs, looked) = DcsInstall.Find(config);
         string? folder = null;
         int files = 0, unreadable = 0;
+        var networks = new List<TaxiNetwork>();
 
         if (dcs == null)
             problems.Add("No DCS installation found on this machine. Set DcsInstallFolder (CH8), or update the chat bridge hook so it reports the folder.");
@@ -84,9 +97,17 @@ public static class DcsTaxiService
             folder = DcsInstall.TaxiwayFolder(dcs.Folder, theatre);
             if (folder == null)
                 problems.Add($"No AirfieldsTaxiways folder for the map \"{theatre}\" under {Path.Combine(dcs.Folder, "Mods", "terrains")}.");
+            else if (previous != null && previous.Networks.Count > 0 &&
+                     string.Equals(previous.TaxiwayFolder, folder, StringComparison.OrdinalIgnoreCase))
+            {
+                networks = previous.Networks;
+                files = previous.NetworkFiles;
+                unreadable = previous.UnreadableFiles;
+                TaxiData.Attach(airfields, networks);
+            }
             else
             {
-                var (networks, bad) = TaxiData.ReadFolder(folder);
+                (networks, var bad) = TaxiData.ReadFolder(folder);
                 files = networks.Count + bad;
                 unreadable = bad;
                 TaxiData.Attach(airfields, networks);
@@ -104,6 +125,7 @@ public static class DcsTaxiService
             NetworkFiles = files,
             UnreadableFiles = unreadable,
             Problems = problems,
+            Networks = networks,
         };
     }
 }

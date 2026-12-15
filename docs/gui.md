@@ -41,7 +41,7 @@ by the question you are answering, and they count straight up:
 |---|---|
 | **SERVER** | CH1 Connection, CH2 Windows Service, CH3 Profiles & Backup |
 | **RADIO & SPEECH** | CH4 Radios, CH5 Speech, CH6 Phrases, CH7 Vocabulary (with the corrections) |
-| **MISSION DATA — CH8** | Server & test, Replies, Mission explorer |
+| **MISSION DATA — CH8** | Server & test, Tactical replies, Airfield & taxi, F10, chat & wheel, Mission explorer |
 | **MONITORING** | CH9 Discord, CH10 Logging |
 
 Three things about that table are deliberate:
@@ -49,9 +49,11 @@ Three things about that table are deliberate:
 - **The order is the numbers.** A group comes before another when its lowest channel number is
   lower, and inside a group the numbers ascend — so the sidebar reads 1 to 10 with no jumps. That
   is the whole rule, and it means a new panel has exactly one place to go.
-- **CH8 is three entries rather than one.** It had grown into a thousand-line page holding the
+- **CH8 is five entries rather than one.** It had grown into a thousand-line page holding the
   connection, every reply setting, two test buttons and a 38-query explorer; no amount of grouping
-  in the sidebar helps a page nobody can find anything on. All three are still CH8.
+  in the sidebar helps a page nobody can find anything on. Split in three first, the middle part
+  grew taxi, the F10 menu, the chat and the radio wheel and was split again by subject. All five
+  are still CH8.
 - **A panel does not change its number.** This documentation names the channels in about three
   hundred places, so the number is part of the panel's identity.
 
@@ -513,19 +515,23 @@ next miss. Corrections are saved with everything else by **Save changes**.
 
 ## CH8 — DCS-gRPC
 
-Three sidebar entries, one component:
+Five sidebar entries, one component:
 
 | Entry | Holds |
 |---|---|
 | **Server & test** | The connection and the test button. |
-| **Replies** | Everything answered from mission data. |
+| **Tactical replies** | Bogey dope, picture, threat check, alpha check, friendly positions, the threat circle, and a test button. |
+| **Airfield & taxi** | Runway in use, ATIS, divert and the taxi instructions, with their test button. |
+| **F10, chat & wheel** | The ways in without the radio: the F10 menu, requests typed into the chat, and the radio wheel. |
 | **Mission explorer** | The read-only query browser. |
 
-The split is driven by `DcsGrpcPanel.SectionServer` / `SectionReplies` / `SectionExplorer`. The
-sidebar names a section by constant rather than by string, and the test suite checks that the
-declared sections, the blocks rendering them and the sidebar entries are the same three — a
-section named in one place and not the other fails silently otherwise, as a blank page or as
-settings nothing can reach.
+The split is driven by `DcsGrpcPanel.SectionServer` / `SectionTactical` / `SectionAirfield` /
+`SectionMenus` / `SectionExplorer`. The sidebar names a section by constant rather than by string,
+and the test suite checks that the declared sections, the blocks rendering them and the sidebar
+entries are the same five — a section named in one place and not the other fails silently
+otherwise, as a blank page or as settings nothing can reach. An entry is marked *off* while its
+master switch is: `DcsIntelEnabled`, `DcsAirfieldEnabled`, or both `F10MenuEnabled` and
+`ChatBridgeEnabled`.
 
 ### Server & test
 
@@ -539,11 +545,10 @@ The test calls `DcsGrpcTester.TestConnectionAsync` against `MissionService.GetSc
 running mission. Everything else on this channel builds on that connection (see
 [manual-en.md, chapter 8](manual-en.md#8-live-mission-data-via-dcs-grpc)).
 
-### Replies
+### Tactical replies
 
-Everything the bot answers from the running mission.
-
-**Tactical replies** ("bogey dope", "picture", "threat check" — see
+What the bot answers from the running mission about the air picture ("bogey dope", "picture",
+"threat check" — see
 [configuration.md](configuration.md#tactical-replies-from-live-mission-data)):
 
 - the master switch;
@@ -556,48 +561,6 @@ Everything the bot answers from the running mission.
   pilot's own position) and **bullseye**, which is not a request of its own but a word added to
   one;
 - the canned replies for "nothing found", "no data" and "caller not found".
-
-**Airfield** turns on "runway in use" and ATIS: the trigger phrases, whether the altimeter is read
-in hectopascals, inches or both, the two distances that let a pilot's own position decide the
-airfield instead of its spoken name, the two fallback replies, and a **Show reply** test that
-prints the sentence plus which airfield was used, the wind, and why that runway won.
-
-> The panel states that runway headings need `evalEnabled = true` in `Saved Games\DCS\Config\dcs-grpc.lua`
-> on the DCS machine — they come from `Airbase.getRunways()`, reachable only through `Eval`.
-> Without it the weather still works and the runway is reported as unknown. Taxi networks are
-> not in DCS-gRPC: they come from the DCS installation (the folder field under Server & test).
-
-**The F10 menu** offers the same calls as a menu in the game, for the pilot the speech recognition
-cannot understand: the master switch, the menu's name, whether the answer comes back over the
-radio, on screen or both, how long the on-screen text stays up, and the cap and refresh interval.
-Switched on with DCS-gRPC off, the card says so in amber rather than appearing to work.
-
-The card spells out two things the fields cannot. First, that nothing is installed on any pilot's
-machine — the whole feature rides the DCS-gRPC connection already there, and server owners
-reasonably assume a menu means a mod. Second, that two calls stay spoken-only: asking where
-another pilot is needs a name, and a threat circle is keyed by SRS name while a click identifies a
-DCS group.
-
-**Requests typed into the chat** sits right under it, because it is the same calls once more: a
-pilot types `@Overlord picture` into the DCS chat and gets the F10 answer. The card has the master
-switch, the setup for the server hook, the folder the hook writes to — a path row with a folder
-picker — and how old a request may be before it is dropped.
-
-**Setting up the server hook** (`ChatBridgeSetup` in `Darkstar.Core`): **Search this PC for DCS
-folders** looks into the Saved Games folder of every Windows profile it may read — this user's
-asked from Windows, since it can be moved — and lists each DCS folder, recognised by DCS's own
-files rather than by name, because a server started with `-w Anything` uses `Saved Games\Anything`.
-The likeliest server comes first: a dedicated server's folder name, then DCS-gRPC's hook, then a
-`serverSettings.lua`, then the most recent `dcs.log`.
-
-Each row says whether the hook is there,
-current or older, and which one `ChatBridgeFolder` points at. **install here** writes the hook
-(embedded in `Darkstar.Core`, so the bot-only setup has it too) and sets `ChatBridgeFolder` and
-`ChatBridgeEnabled` in the same step — the two halves that have to agree, and the ones that did not
-when this was done by hand. Profiles Windows does not let the editor read are named, with the hint
-to start it as administrator. The search runs on request only and sees only this PC. It says where the hook goes, warns in amber when DCS-gRPC is
-off, and when the hook is not where the folder says it must be. That last check runs from the PC
-the editor is on, which may not be the server, so the bot repeats it at startup.
 
 **Friendly positions** turns on "where is Springfield 2-1?": the master switch, the trigger
 phrases, the three refusal replies (pilot not found, nobody named, caller's coalition unknown) and
@@ -618,6 +581,61 @@ sentence the bot would speak, plus where the data came from and which reference 
 uses the values currently on screen, so settings can be tried before saving, and nothing is
 transmitted on SRS. Entering a pilot's SRS name gives BRAA from that pilot's aircraft; leaving it
 empty shows the bullseye variant.
+
+### Airfield & taxi
+
+**Runway in use and ATIS**, with divert: the trigger phrases, whether the altimeter is read
+in hectopascals, inches or both, the two distances that let a pilot's own position decide the
+airfield instead of its spoken name, the two fallback replies, and a **Show reply** test that
+prints the sentence plus which airfield was used, the wind, and why that runway won.
+
+> The panel states that runway headings need `evalEnabled = true` in `Saved Games\DCS\Config\dcs-grpc.lua`
+> on the DCS machine — they come from `Airbase.getRunways()`, reachable only through `Eval`.
+> Without it the weather still works and the runway is reported as unknown. Taxi networks are
+> not in DCS-gRPC: they come from the DCS installation (the folder field under Server & test).
+
+**Taxi instructions**, a card of its own on this page, answers *request taxi*, *taxi to parking* and *say again
+taxi*: its switch, the three trigger lists (parking and say-again are checked first) and the three
+replies for an aircraft in the air or away from a field, one that could not be found, and a repeat
+with nothing on file. The **Show reply** test offers both taxi requests too; they need the pilot's
+SRS name in the field, since the route starts where their aircraft stands.
+
+### F10, chat & wheel
+
+The ways in that need no speech recognition, gathered on one page because they are the same calls
+each time; the answers come from the tactical and airfield settings.
+
+**The F10 menu** offers the same calls as a menu in the game, for the pilot the speech recognition
+cannot understand: the master switch, the menu's name, whether the answer comes back over the
+radio, on screen or both, how long the on-screen text stays up, and the cap and refresh interval.
+Switched on with DCS-gRPC off, the card says so in amber rather than appearing to work.
+
+The card spells out two things the fields cannot. First, that nothing is installed on any pilot's
+machine — the whole feature rides the DCS-gRPC connection already there, and server owners
+reasonably assume a menu means a mod. Second, that two calls stay spoken-only: asking where
+another pilot is needs a name, and a threat circle is keyed by SRS name while a click identifies a
+DCS group.
+
+**Requests typed into the chat** sits right under it, the same calls once more, and the radio wheel rides on it: a
+pilot types `@Overlord picture` into the DCS chat and gets the F10 answer. The card has the master
+switch, the setup for the server hook, the folder the hook writes to — a path row with a folder
+picker — and how old a request may be before it is dropped.
+
+**Setting up the server hook** (`ChatBridgeSetup` in `Darkstar.Core`): **Search this PC for DCS
+folders** looks into the Saved Games folder of every Windows profile it may read — this user's
+asked from Windows, since it can be moved — and lists each DCS folder, recognised by DCS's own
+files rather than by name, because a server started with `-w Anything` uses `Saved Games\Anything`.
+The likeliest server comes first: a dedicated server's folder name, then DCS-gRPC's hook, then a
+`serverSettings.lua`, then the most recent `dcs.log`.
+
+Each row says whether the hook is there,
+current or older, and which one `ChatBridgeFolder` points at. **install here** writes the hook
+(embedded in `Darkstar.Core`, so the bot-only setup has it too) and sets `ChatBridgeFolder` and
+`ChatBridgeEnabled` in the same step — the two halves that have to agree, and the ones that did not
+when this was done by hand. Profiles Windows does not let the editor read are named, with the hint
+to start it as administrator. The search runs on request only and sees only this PC. It says where the hook goes, warns in amber when DCS-gRPC is
+off, and when the hook is not where the folder says it must be. That last check runs from the PC
+the editor is on, which may not be the server, so the bot repeats it at startup.
 
 ### Mission data explorer
 

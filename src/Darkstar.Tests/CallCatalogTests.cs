@@ -190,6 +190,23 @@ internal static class CallCatalogTests
         Check("the divert is a menu entry",
             CallCatalog.MenuOffers(CallCatalog.All.First(c => c.Kind == CallKind.Divert)));
 
+        Section("Taxi calls are offered on the ground at a field");
+
+        var rampOrder = CallCatalog.Available(onTheRamp).Select(c => c.Kind).ToList();
+        Eq("on the ramp: runway, ATIS, then taxi, parking, say again taxi",
+            string.Join(",", rampOrder.Take(5)), "RunwayInUse,Atis,TaxiRequest,TaxiToParking,SayAgainTaxi");
+        Check("in the air none of them",
+            CallCatalog.Available(airborneQuiet).All(c => c.Kind is not (CallKind.TaxiRequest or CallKind.TaxiToParking or CallKind.SayAgainTaxi)));
+        foreach (var kind in new[] { CallKind.TaxiRequest, CallKind.TaxiToParking, CallKind.SayAgainTaxi })
+        {
+            var call = CallCatalog.All.First(c => c.Kind == kind);
+            Check($"{call.Id} is a menu entry for the airfield radio", CallCatalog.MenuOffers(call) && call.Capability == RadioCapability.Airfield);
+            Check($"{call.Id} maps to its airfield request", DcsAirfieldService.KindFor(kind) != AirfieldRequestKind.None);
+        }
+        Check("a tactical call is no airfield request", DcsAirfieldService.KindFor(CallKind.Picture) == AirfieldRequestKind.None);
+        Check("every airfield call maps to an airfield request",
+            CallCatalog.All.Where(c => c.Capability == RadioCapability.Airfield).All(c => DcsAirfieldService.KindFor(c.Kind) != AirfieldRequestKind.None));
+
         Section("The call id survives the round trip through DCS");
 
         // The id goes out in a command's details struct and comes back in the event. If that round
@@ -233,10 +250,11 @@ internal static class CallCatalogTests
             DcsMenu.Signature(DcsMenu.Plan(airborne)));
 
         // Same calls, different order - the membership alone must not be what is compared.
-        var rampIds = DcsMenu.Plan(ramp).Select(e => e.CallId).OrderBy(i => i);
-        var airborneIds = DcsMenu.Plan(airborne).Select(e => e.CallId).OrderBy(i => i);
-        Check("even though both offer exactly the same calls",
-            string.Join(",", rampIds) == string.Join(",", airborneIds));
+        var rampIds = DcsMenu.Plan(ramp).Select(e => e.CallId).OrderBy(i => i).ToList();
+        var airborneIds = DcsMenu.Plan(airborne).Select(e => e.CallId).OrderBy(i => i).ToList();
+        Eq("and the only calls that come and go are the taxi calls",
+            string.Join(",", rampIds.Except(airborneIds)), "request_taxi,say_again_taxi,taxi_to_parking");
+        Check("nothing offered in the air is missing on the ramp", airborneIds.All(rampIds.Contains));
 
         // The threat circle is in the catalogue but deliberately not in the menu, so turning one on
         // must leave the menu alone. Asserted rather than assumed: if it ever started appearing,

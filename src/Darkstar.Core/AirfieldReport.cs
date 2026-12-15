@@ -33,6 +33,15 @@ public enum AirfieldRequestKind
     /// pilot who is already in trouble to tune a dead radio.
     /// </summary>
     Divert,
+
+    /// <summary>"Request taxi": the way to the holding point of the runway in use (TaxiClearance).</summary>
+    TaxiRequest,
+
+    /// <summary>"Taxi to parking": the way to the nearest free stand, after landing.</summary>
+    TaxiToParking,
+
+    /// <summary>"Say again taxi": the last taxi instruction this pilot was given, once more.</summary>
+    SayAgainTaxi,
 }
 
 /// <summary>One runway strip as DCS describes it.</summary>

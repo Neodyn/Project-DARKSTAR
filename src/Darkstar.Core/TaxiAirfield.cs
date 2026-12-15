@@ -180,7 +180,7 @@ public static class TaxiData
                     Center = new MapPoint(Number(entry, "x"), Number(entry, "z")),
                     Lat = Number(entry, "lat"),
                     Lon = Number(entry, "lon"),
-                    Runways = runways,
+                    Runways = MergeOverlapping(runways),
                     Stands = stands,
                 });
             }
@@ -194,6 +194,46 @@ public static class TaxiData
     /// the names do not match the airfields' ("Nalchick", "TbilisiMilitary"). A score below 2 is no
     /// match - a network found only by coincidence is worse than none.
     /// </summary>
+    /// <summary>
+    /// Runways DCS lists twice on one strip, made one. Abu Dhabi Intl (Persian Gulf) has three
+    /// entries for its two runways: the third lies on the southern one, shorter. Two runways on top
+    /// of each other gave every crossing twice ("hold short runway 13 ..., hold short runway 31 ...",
+    /// same place). Parallel within 3 degrees, centrelines within half a width, lengths overlapping:
+    /// the longer one is kept, stretched over both.
+    /// </summary>
+    public static List<TaxiRunway> MergeOverlapping(List<TaxiRunway> runways)
+    {
+        var result = new List<TaxiRunway>();
+        foreach (var runway in runways.OrderByDescending(r => r.Length))
+        {
+            var index = result.FindIndex(kept => OnTopOf(kept, runway));
+            if (index < 0) { result.Add(runway); continue; }
+
+            var kept = result[index];
+            double half = runway.Length / 2, at = kept.Along(runway.Center);
+            double from = Math.Min(-kept.Length / 2, at - half), to = Math.Max(kept.Length / 2, at + half);
+            var rad = kept.TrueHeading * Math.PI / 180;
+            var middle = (from + to) / 2;
+            result[index] = kept with
+            {
+                Center = new MapPoint(kept.Center.X + middle * Math.Cos(rad), kept.Center.Z + middle * Math.Sin(rad)),
+                Length = to - from,
+                Width = Math.Max(kept.Width, runway.Width),
+            };
+        }
+        // DCS's own order, for the report and for anything that numbers runways.
+        return result.OrderBy(r => runways.FindIndex(x => x.Name == r.Name && x.TrueHeading == r.TrueHeading)).ToList();
+    }
+
+    private static bool OnTopOf(TaxiRunway a, TaxiRunway b)
+    {
+        var turn = Math.Abs(((b.TrueHeading - a.TrueHeading) % 180 + 270) % 180 - 90);   // 0 = parallel, either way
+        if (turn > 3) return false;
+        if (a.Across(b.Center) > Math.Max(a.Width, b.Width) / 2) return false;
+        var at = a.Along(b.Center);
+        return Math.Min(a.Length / 2, at + b.Length / 2) > Math.Max(-a.Length / 2, at - b.Length / 2);
+    }
+
     public static void Attach(IEnumerable<TaxiAirfield> airfields, IReadOnlyList<TaxiNetwork> networks)
     {
         foreach (var field in airfields.Where(a => a.IsAirdrome))

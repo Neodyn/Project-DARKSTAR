@@ -234,5 +234,36 @@ internal static class RosterAndDivertTests
         Check("with the airfield feature off, nothing classifies",
             new DcsAirfieldService(new AppConfig(), new DcsIntelService(new AppConfig()))
                 .Classify("Darkstar, divert") == AirfieldRequestKind.None);
+
+        Section("Classifying a taxi request");
+
+        void Taxi(string said, AirfieldRequestKind expected) =>
+            Eq($"\"{said}\"", airfieldService.Classify(said).ToString(), expected.ToString());
+
+        Taxi("Darkstar, Enfield 1-1, request taxi", AirfieldRequestKind.TaxiRequest);
+        Taxi("Darkstar, ready to taxi", AirfieldRequestKind.TaxiRequest);
+        Taxi("Darkstar, taxi to parking", AirfieldRequestKind.TaxiToParking);
+        // Both phrases in one call: parking is the more specific one.
+        Taxi("Darkstar, request taxi to parking", AirfieldRequestKind.TaxiToParking);
+        Taxi("Darkstar, request taxi, which runway", AirfieldRequestKind.TaxiRequest);
+        Taxi("Darkstar, say again taxi", AirfieldRequestKind.SayAgainTaxi);
+        Taxi("Darkstar, say again", AirfieldRequestKind.None);
+
+        var noTaxi = new AppConfig { DcsAirfieldEnabled = true, DcsTaxiEnabled = false };
+        Check("with taxi switched off, a taxi request is nothing the airfield answers",
+            new DcsAirfieldService(noTaxi, new DcsIntelService(noTaxi)).Classify("Darkstar, request taxi") == AirfieldRequestKind.None);
+        Check("but the runway call still works",
+            new DcsAirfieldService(noTaxi, new DcsIntelService(noTaxi)).Classify("Darkstar, runway in use") == AirfieldRequestKind.RunwayInUse);
+
+        var nothingOnFile = airfieldService.AnswerAsync(AirfieldRequestKind.SayAgainTaxi, "say again taxi", "Enfield 1-1", 2).GetAwaiter().GetResult();
+        Eq("say again taxi with nothing on file says so, without asking DCS", nothingOnFile.Reply, airfieldConfig.DcsTaxiNothingToRepeatReply);
+
+        Check("on the ground: at the field's elevation", !DcsAirfieldService.IsAirborne(25, 10));
+        Check("in the air: a hundred metres above it", DcsAirfieldService.IsAirborne(110, 10));
+
+        var bot = ReadSource("src/Darkstar.Bot/BotService.cs");
+        Check("the general say again leaves \"say again taxi\" to the airfield",
+            bot.Contains("airfields.Classify(text) == AirfieldRequestKind.SayAgainTaxi", StringComparison.Ordinal));
+        Check("an F10 click maps through the one table", bot.Contains("DcsAirfieldService.KindFor(call.Kind)", StringComparison.Ordinal));
     }
 }

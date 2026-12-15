@@ -1182,6 +1182,12 @@ public sealed class BotService : BackgroundService
                 {
                     var rosterKind = roster.Classify(text, out var rosterTrigger);
 
+                    // "Say again taxi" is the airfield's own repeat, of the taxi instruction - not
+                    // of whatever this pilot was told last, which may be a picture since.
+                    if (rosterKind == RosterRequestKind.SayAgain && airfields != null && session.AnswersAirfield &&
+                        airfields.Classify(text) == AirfieldRequestKind.SayAgainTaxi)
+                        rosterKind = RosterRequestKind.None;
+
                     if (rosterKind == RosterRequestKind.SayAgain)
                     {
                         intelReply = roster.SayAgain(senderRawName);
@@ -1776,12 +1782,8 @@ public sealed class BotService : BackgroundService
                 }
                 else if (call.Capability == RadioCapability.Airfield && airfields != null)
                 {
-                    var kind = call.Kind switch
-                    {
-                        CallKind.Atis => AirfieldRequestKind.Atis,
-                        CallKind.Divert => AirfieldRequestKind.Divert,
-                        _ => AirfieldRequestKind.RunwayInUse,
-                    };
+                    var kind = DcsAirfieldService.KindFor(call.Kind);
+                    if (kind == AirfieldRequestKind.None) kind = AirfieldRequestKind.RunwayInUse;
 
                     // No transcript to name an airfield in, so this is the pure position-based
                     // path - which is the one the airfield lookup prefers anyway. The group DCS
