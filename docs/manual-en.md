@@ -185,10 +185,12 @@ On the server, the chat bridge has to be on — the wheel's requests arrive as c
 Only needed to produce a new `Setup.exe` (for a release, or with a different speech model). In PowerShell, from the repository root:
 
 ```powershell
-.\build-installer.ps1                                        # full installer, small model
-.\build-installer.ps1 -VoskModelSize Standard -Version 1.1   # recommended model, ~1.8 GB
+.\build-installer.ps1                                        # asks step by step (wizard)
+.\build-installer.ps1 -VoskModelSize Standard -Version 1.1   # recommended model, ~1.8 GB, no questions
 .\build-installer.ps1 -Slim                                  # slim installer, no model
 ```
+
+Started without parameters, the script asks six questions — version (the one after the last installer built), speech model, radio wheel, runtime downloads, debug symbols, clean build — then shows the plan and the command line that builds the same without asking. Any parameter, or `-NoWizard`, skips the questions.
 
 It checks the prerequisites, publishes the bot, the editor and the radio wheel **in Release**, fetches the dependency installers and the model, and compiles two installers into `installer\output\`: `DARKSTAR-Setup-<version>.exe` for the server and `DARKSTAR-Wheel-Setup-<version>.exe` for the pilots (`-SkipWheel` builds only the first). Details and all options: [building-the-installer.md](building-the-installer.md).
 

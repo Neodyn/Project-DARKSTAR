@@ -1295,6 +1295,31 @@ internal static class HousekeepingTests
             buildScript.Contains("$MinInnoMajor = 7", StringComparison.Ordinal) &&
             buildScript.Contains("Get-IsccVersion", StringComparison.Ordinal) &&
             buildScript.Contains("$_.Version.Major -ge $MinInnoMajor", StringComparison.Ordinal));
+        // ISCC.exe's own version resource read as 0.0.0.0 on a real machine - Inno Setup 6 was "version
+        // 0" and the freshly installed 7 was not found at all. The other answers have to be asked too.
+        Check("the version does not rest on ISCC.exe's own resource: files beside it, the registry, its banner",
+            buildScript.Contains("\"ISCmplr.dll\", \"ISIDE.exe\", \"Compil32.exe\"", StringComparison.Ordinal) &&
+            buildScript.Contains("$entry.DisplayVersion", StringComparison.Ordinal) &&
+            buildScript.Contains("Command-Line Compiler", StringComparison.Ordinal) &&
+            buildScript.Contains("'Inno Setup (\\d+)'", StringComparison.Ordinal));
+        Check("run without parameters, the build asks; -NoWizard and a console without input do not",
+            buildScript.Contains("[switch]$Wizard", StringComparison.Ordinal) && buildScript.Contains("[switch]$NoWizard", StringComparison.Ordinal) &&
+            buildScript.Contains("$PSBoundParameters.Count -eq 0", StringComparison.Ordinal) &&
+            buildScript.Contains("[Console]::IsInputRedirected", StringComparison.Ordinal));
+        Check("the wizard ends with the plan and the command line that builds the same without questions",
+            buildScript.Contains("The same build without questions:", StringComparison.Ordinal) &&
+            buildScript.Contains("[B]uild, [D]ry run", StringComparison.Ordinal));
+        // Every answer has to reach the build: a question whose answer lands in a variable nothing
+        // reads afterwards looks like a working wizard and builds the defaults.
+        foreach (var setting in new[] { "$Version = $answer", "$VoskModelSize = $chosen", "$SkipVoskModel = $true", "$SkipWheel = -not", "$SkipDependencyDownload = -not", "$WithSymbols = Read-YesNo", "$Clean = Read-YesNo", "$DryRun = $true" })
+            Check($"the wizard sets {setting.Split(' ')[0]}", buildScript.Contains(setting, StringComparison.Ordinal));
+        var wizardAt = buildScript.IndexOf("# The wizard: the options, asked one at a time", StringComparison.Ordinal);
+        Check("and asks before anything is derived from the options (file names, the version stamp)",
+            wizardAt > 0 && wizardAt < buildScript.IndexOf("$setupSuffix   =", StringComparison.Ordinal) &&
+            wizardAt < buildScript.IndexOf("$versionInfo   = Expand-ToFourPartVersion", StringComparison.Ordinal));
+        Check("the model size is recorded beside the model, so a different size replaces it instead of being ignored",
+            buildScript.Contains("Set-Content -LiteralPath $voskModelSizeFile -Value $VoskModelSize", StringComparison.Ordinal) &&
+            ReadSource(".gitignore").Split('\n').Any(line => line.Trim() == "installer/vosk-model.size"));
         Check("and installs Inno Setup 7 when it has to, not 6",
             buildScript.Contains("winget install --id JRSoftware.InnoSetup.7", StringComparison.Ordinal) &&
             !buildScript.Contains("--id JRSoftware.InnoSetup -e", StringComparison.Ordinal));
@@ -1309,6 +1334,9 @@ internal static class HousekeepingTests
                 text.Contains("ArchitecturesInstallIn64BitMode=x64compatible", StringComparison.Ordinal));
             Check($"{script}: no directive Inno Setup 7 removed",
                 !text.Contains("EnableFsRedirection", StringComparison.Ordinal));
+            // Renamed in Inno Setup 7; the old names still compile, with a hint per use.
+            Check($"{script}: support functions under their Inno Setup 7 names (CopyFile, not FileCopy)",
+                !System.Text.RegularExpressions.Regex.IsMatch(text, @"\bFileCopy\s*\("));
         }
 
         // --- one tower per airfield -----------------------------------------------------------------

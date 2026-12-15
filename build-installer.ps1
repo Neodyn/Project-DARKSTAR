@@ -25,7 +25,12 @@
 
 .EXAMPLE
     .\build-installer.ps1
-    Builds with the small Vosk model - the quickest build, smallest Setup.exe.
+    Asks step by step: version, speech model, radio wheel, downloads, symbols, clean build - then
+    shows the plan and the command line that builds the same without questions.
+
+.EXAMPLE
+    .\build-installer.ps1 -NoWizard
+    Builds with the defaults without asking: small Vosk model, version 1.0.
 
 .EXAMPLE
     .\build-installer.ps1 -VoskModelSize Standard -Version 1.1
@@ -81,7 +86,16 @@ param(
     [switch]$SkipWheel,
 
     # Run the checks and print the plan without publishing, downloading or compiling anything.
-    [switch]$DryRun
+    [switch]$DryRun,
+
+    # Ask for the options one at a time instead of taking them from the command line. Starts by
+    # itself when the script is run without any parameter in a console that can answer; with
+    # parameters, their values are the suggestions.
+    [switch]$Wizard,
+
+    # Never ask: a run without parameters builds with the defaults, as before the wizard existed -
+    # for a scheduled build or a CI job.
+    [switch]$NoWizard
 )
 
 $ErrorActionPreference = "Stop"
@@ -148,6 +162,175 @@ $publishWheel  = Join-Path $installerDir "publish\wheel"
 $wheelIssFile  = Join-Path $installerDir "Wheel.iss"
 $voskModelDir  = Join-Path $installerDir "vosk-model"
 $outputDir     = Join-Path $installerDir "output"
+# Which model installer\vosk-model holds, written when it is unpacked. Beside the folder, not in
+# it: everything in vosk-model is packed into the Setup.exe.
+$voskModelSizeFile = Join-Path $installerDir "vosk-model.size"
+
+# ---------------------------------------------------------------------------------------------
+# The wizard: the options, asked one at a time
+# ---------------------------------------------------------------------------------------------
+
+function Get-PreparedVoskModelSize {
+    # "Small", "Standard", "Large"; "unknown" for a model unpacked before the size was recorded;
+    # null when there is none.
+    if (-not (Test-Path -LiteralPath (Join-Path $voskModelDir "am"))) { return $null }
+    if (-not (Test-Path -LiteralPath $voskModelSizeFile)) { return "unknown" }
+    $recorded = (Get-Content -LiteralPath $voskModelSizeFile -Raw).Trim()
+    if ($recorded -in @("Small", "Standard", "Large")) { return $recorded }
+    return "unknown"
+}
+
+function ConvertTo-SortableVersion([string]$text) {
+    $parts = @($text.Split('.'))
+    while ($parts.Count -lt 4) { $parts += "0" }
+    return [version]($parts[0..3] -join '.')
+}
+
+function Get-BuiltVersions {
+    # The newest DARKSTAR-Setup-<version>.exe in installer\output, and the one after it: the last
+    # part counted up, 1.2 -> 1.3, 1.2.3 -> 1.2.4. "1.0" when nothing was built yet.
+    $newest = Get-ChildItem -LiteralPath $outputDir -Filter "DARKSTAR-Setup-*.exe" -ErrorAction SilentlyContinue |
+        ForEach-Object { if ($_.Name -match '^DARKSTAR-Setup-(\d+(?:\.\d+){0,3})(?:-slim)?\.exe$') { $Matches[1] } } |
+        Sort-Object { ConvertTo-SortableVersion $_ } -Descending |
+        Select-Object -First 1
+    if (-not $newest) { return @{ Last = $null; Next = "1.0" } }
+    $numbers = @($newest.Split('.') | ForEach-Object { [int]$_ })
+    $numbers[$numbers.Count - 1]++
+    return @{ Last = $newest; Next = ($numbers -join '.') }
+}
+
+function Read-Answer([string]$question, [string]$suggestion) {
+    $answer = Read-Host "    $question [$suggestion]"
+    if ([string]::IsNullOrWhiteSpace($answer)) { return $suggestion }
+    return $answer.Trim()
+}
+
+function Read-YesNo([string]$question, [bool]$suggestion) {
+    $hint = if ($suggestion) { "Y/n" } else { "y/N" }
+    while ($true) {
+        $answer = Read-Host "    $question [$hint]"
+        if ([string]::IsNullOrWhiteSpace($answer)) { return $suggestion }
+        if ($answer.Trim() -match '^(y|yes|j|ja)$') { return $true }
+        if ($answer.Trim() -match '^(n|no|nein)$') { return $false }
+        Write-Warn2 "Please answer y or n."
+    }
+}
+
+$canAsk = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected
+$noParameters = $PSBoundParameters.Count -eq 0
+
+if (($Wizard -or ($noParameters -and -not $NoWizard)) -and -not $canAsk) {
+    Write-Warn2 "No console to answer in - building with the parameters given (or the defaults)."
+}
+elseif ($Wizard -or ($noParameters -and -not $NoWizard)) {
+    Write-Host ""
+    Write-Host "D.A.R.K.S.T.A.R. installer build - wizard" -ForegroundColor White
+    Write-Host "-----------------------------------------" -ForegroundColor White
+    Write-Info "Six questions. Enter takes the suggestion in brackets; Ctrl+C stops without building anything."
+    Write-Info "-NoWizard builds with the defaults without asking."
+
+    # --- 1. Version ---------------------------------------------------------------------------
+    Write-Step "1/6  Version"
+    $built = Get-BuiltVersions
+    if ($built.Last) {
+        Write-Info "Last built here: $($built.Last). Every installer you hand out needs a number of its own -"
+        Write-Info "the next installer compares against it to decide between upgrade, reinstall and downgrade."
+    }
+    $suggestion = if ($PSBoundParameters.ContainsKey('Version')) { $Version } else { $built.Next }
+    while ($true) {
+        $answer = Read-Answer "Version" $suggestion
+        if ($answer -match '^\d+(\.\d+){0,3}$') { $Version = $answer; break }
+        Write-Warn2 "Digits and dots only, up to four parts: 1.3, 1.2.4."
+    }
+
+    # --- 2. Speech model ----------------------------------------------------------------------
+    Write-Step "2/6  Speech model in the server installer"
+    $prepared = Get-PreparedVoskModelSize
+    Write-Info "1  Small     ~40 MB    quick to build, makes noticeably more mistakes"
+    Write-Info "2  Standard  ~1.8 GB   recommended for real use"
+    Write-Info "3  Large     ~2.3 GB   best accuracy, biggest installer"
+    Write-Info "4  none      a few MB  'slim': the server needs a model of its own, VoskModelPath set by hand"
+    if ($prepared -eq "unknown") {
+        Write-Info "installer\vosk-model holds a model from an older build, size not recorded - it is used for any"
+        Write-Info "size but 'none'. Delete that folder to bundle a different one."
+    }
+    elseif ($prepared) {
+        Write-Info "Already in installer\vosk-model: $prepared - no download for that one; another size replaces it."
+    }
+    $numberOf = @{ Small = "1"; Standard = "2"; Large = "3" }
+    $suggestion = if ($SkipVoskModel) { "4" }
+                  elseif ($PSBoundParameters.ContainsKey('VoskModelSize')) { $numberOf[$VoskModelSize] }
+                  elseif ($numberOf.ContainsKey([string]$prepared)) { $numberOf[[string]$prepared] }
+                  else { "1" }
+    while ($true) {
+        $answer = (Read-Answer "Model (1-4)" $suggestion).ToLowerInvariant()
+        $chosen = switch ($answer) {
+            { $_ -in "1", "small" }            { "Small" }
+            { $_ -in "2", "standard" }         { "Standard" }
+            { $_ -in "3", "large" }            { "Large" }
+            { $_ -in "4", "none", "slim" }     { "none" }
+            default                            { $null }
+        }
+        if ($chosen) { break }
+        Write-Warn2 "1, 2, 3 or 4."
+    }
+    if ($chosen -eq "none") { $SkipVoskModel = $true }
+    else { $SkipVoskModel = $false; $VoskModelSize = $chosen }
+
+    # --- 3. Radio wheel -----------------------------------------------------------------------
+    Write-Step "3/6  Radio wheel"
+    Write-Info "DARKSTAR-Wheel-Setup-<version>.exe for the pilots. Skipping it saves a publish and a compile"
+    Write-Info "when the wheel has not changed; the previous wheel setup stays in installer\output."
+    $SkipWheel = -not (Read-YesNo "Build the radio wheel's setup too?" (-not $SkipWheel))
+
+    # --- 4. Dependency installers -------------------------------------------------------------
+    Write-Step "4/6  Runtime installers"
+    Write-Info ".NET 8 Desktop Runtime, Visual C++ Redistributable, WebView2 - packed into the server installer"
+    Write-Info "so the target machine needs nothing beforehand. Ones already in installer\ are not downloaded again."
+    $SkipDependencyDownload = -not (Read-YesNo "Download the ones that are missing?" (-not $SkipDependencyDownload))
+
+    # --- 5. Debug symbols ---------------------------------------------------------------------
+    Write-Step "5/6  Debug symbols"
+    Write-Info "Line numbers in stack traces on the target machine, for chasing a bug there. A few MB more,"
+    Write-Info "and a .pdb carries the folder path of this machine."
+    $WithSymbols = Read-YesNo "Include the .pdb files?" ([bool]$WithSymbols)
+
+    # --- 6. Clean build -----------------------------------------------------------------------
+    Write-Step "6/6  Clean build"
+    Write-Info "Deletes previous publish output, installers and every project's obj\ and bin\ first."
+    Write-Info "Slower; worth it for a release or when a build behaves strangely."
+    $Clean = Read-YesNo "Build from scratch?" ([bool]$Clean)
+
+    # --- The plan -----------------------------------------------------------------------------
+    $setupName = "DARKSTAR-Setup-$Version$(if ($SkipVoskModel) { '-slim' }).exe"
+    $command = ".\build-installer.ps1 -Version $Version"
+    $command += if ($SkipVoskModel) { " -SkipVoskModel" } else { " -VoskModelSize $VoskModelSize" }
+    if ($SkipWheel)              { $command += " -SkipWheel" }
+    if ($SkipDependencyDownload) { $command += " -SkipDependencyDownload" }
+    if ($WithSymbols)            { $command += " -WithSymbols" }
+    if ($Clean)                  { $command += " -Clean" }
+
+    Write-Step "The plan"
+    Write-Info "Server installer:  installer\output\$setupName"
+    Write-Info "Speech model:      $(if ($SkipVoskModel) { 'none (slim)' } else { $VoskModelSize })"
+    Write-Info "Radio wheel setup: $(if ($SkipWheel) { 'not built' } else { "installer\output\DARKSTAR-Wheel-Setup-$Version.exe" })"
+    Write-Info "Runtime installers:$(if ($SkipDependencyDownload) { ' only those already there' } else { ' downloaded where missing' })"
+    Write-Info "Debug symbols:     $(if ($WithSymbols) { 'included' } else { 'left out' })"
+    Write-Info "Clean build:       $(if ($Clean) { 'yes' } else { 'no' })"
+    Write-Host ""
+    Write-Info "The same build without questions:"
+    Write-Host "    $command" -ForegroundColor White
+    Write-Host ""
+
+    while ($true) {
+        $answer = (Read-Answer "[B]uild, [D]ry run (check and show only), [A]bort" "B").ToLowerInvariant()
+        if ($answer -in "b", "build") { break }
+        if ($answer -in "d", "dry run", "dryrun") { $DryRun = $true; break }
+        if ($answer -in "a", "abort") { Write-Info "Nothing was built."; exit 0 }
+        Write-Warn2 "B, D or A."
+    }
+}
+
 # The .iss appends "-slim" to the file name when built without a model, so the two variants can
 # sit next to each other without overwriting one another.
 $setupSuffix   = if ($SkipVoskModel) { "-slim" } else { "" }
@@ -262,12 +445,88 @@ Write-Step "Inno Setup compiler (ISCC.exe)"
 # simply not used.
 $MinInnoMajor = 7
 
-function Get-IsccVersion([string]$exe) {
+# What each Inno Setup entry in the registry says about itself, by folder - one of the ways
+# Get-IsccVersion finds out which version an ISCC.exe belongs to. Filled by Find-InnoSetupCompiler.
+$script:InnoRegistryVersions = @{}
+$script:IsccVersions = @{}
+
+function ConvertTo-InnoVersion([string]$text) {
+    # "7.1.1", "6.4.3.0", "7" - whatever stands first in the text. 0.x is no answer: it is what an
+    # empty version resource reads as.
+    if ([string]::IsNullOrWhiteSpace($text)) { return $null }
+    $m = [regex]::Match($text, '(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:\.(\d+))?')
+    if (-not $m.Success) { return $null }
+    $parts = foreach ($g in 1..4) { if ($m.Groups[$g].Success) { [int]$m.Groups[$g].Value } else { 0 } }
+    $version = [version]::new($parts[0], $parts[1], $parts[2], $parts[3])
+    if ($version.Major -eq 0) { return $null }
+    return $version
+}
+
+function Get-FileVersionOf([string]$file) {
     try {
-        $info = (Get-Item -LiteralPath $exe -ErrorAction Stop).VersionInfo
-        return [version]::new($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart)
+        $info = (Get-Item -LiteralPath $file -ErrorAction Stop).VersionInfo
+        $numeric = [version]::new($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart)
+        if ($numeric.Major -gt 0) { return $numeric }
+        foreach ($text in @($info.ProductVersion, $info.FileVersion)) {
+            $parsed = ConvertTo-InnoVersion $text
+            if ($parsed) { return $parsed }
+        }
     }
-    catch { return [version]::new(0, 0) }
+    catch { }
+    return $null
+}
+
+function Get-IsccVersion([string]$exe) {
+    # ISCC.exe's own version resource is not enough: on some Inno Setup versions it reads as
+    # 0.0.0.0, and a check built on it alone took Inno Setup 7 for "not installed" and Inno Setup 6
+    # for "version 0". So it is asked in turn, and the first real answer wins.
+    if ($script:IsccVersions.ContainsKey($exe)) { return $script:IsccVersions[$exe] }
+    $folder = Split-Path -Parent $exe
+    $version = $null
+
+    # 1. Its own version resource.
+    $version = Get-FileVersionOf $exe
+
+    # 2. The files installed beside it, which do carry one: the compiler DLL and the IDE
+    #    (ISIDE.exe in Inno Setup 7, Compil32.exe before).
+    if (-not $version) {
+        foreach ($name in @("ISCmplr.dll", "ISIDE.exe", "Compil32.exe", "ISPP.dll")) {
+            $sibling = Join-Path $folder $name
+            if (Test-Path -LiteralPath $sibling) { $version = Get-FileVersionOf $sibling }
+            if ($version) { break }
+        }
+    }
+
+    # 3. What its installer recorded in the registry for that folder.
+    if (-not $version) {
+        $key = $folder.TrimEnd('\').ToLowerInvariant()
+        if ($script:InnoRegistryVersions.ContainsKey($key)) { $version = ConvertTo-InnoVersion $script:InnoRegistryVersions[$key] }
+    }
+
+    # 4. The compiler itself: started without arguments it prints its name and version
+    #    ("Inno Setup 7.1.1 Command-Line Compiler") and its usage, and exits.
+    if (-not $version) {
+        try {
+            # Its usage text may go to stderr; with "Stop" in force that would end the try at the
+            # first line, banner unread.
+            $ErrorActionPreference = "Continue"
+            $banner = (& $exe 2>&1 | Select-Object -First 5 | Out-String)
+            $m = [regex]::Match($banner, 'Inno Setup (\d+(?:\.\d+)*)')
+            if ($m.Success) { $version = ConvertTo-InnoVersion $m.Groups[1].Value }
+        }
+        catch { }
+        $global:LASTEXITCODE = 0
+    }
+
+    # 5. Last: the folder's name, "Inno Setup 7".
+    if (-not $version) {
+        $m = [regex]::Match((Split-Path -Leaf $folder), 'Inno Setup (\d+)')
+        if ($m.Success) { $version = [version]::new([int]$m.Groups[1].Value, 0) }
+    }
+
+    if (-not $version) { $version = [version]::new(0, 0) }
+    $script:IsccVersions[$exe] = $version
+    return $version
 }
 
 function Find-InnoSetupCompiler {
@@ -289,8 +548,12 @@ function Find-InnoSetupCompiler {
         Get-ChildItem -LiteralPath $root -ErrorAction SilentlyContinue |
             Where-Object { $_.PSChildName -like "Inno Setup*_is1" } |
             ForEach-Object {
-                $location = (Get-ItemProperty -LiteralPath $_.PSPath -Name InstallLocation -ErrorAction SilentlyContinue).InstallLocation
-                if (-not [string]::IsNullOrWhiteSpace($location)) { $candidates.Add((Join-Path $location "ISCC.exe")) }
+                $entry = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+                $location = $entry.InstallLocation
+                if (-not [string]::IsNullOrWhiteSpace($location)) {
+                    $candidates.Add((Join-Path $location "ISCC.exe"))
+                    if ($entry.DisplayVersion) { $script:InnoRegistryVersions[$location.TrimEnd('\').ToLowerInvariant()] = [string]$entry.DisplayVersion }
+                }
             }
     }
 
@@ -308,6 +571,7 @@ function Find-InnoSetupCompiler {
     $found = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -Unique |
              ForEach-Object { [pscustomobject]@{ Path = $_; Version = (Get-IsccVersion $_) } }
 
+    $script:InnoFound = @($found)
     $script:OlderInnoSetup = $found | Where-Object { $_.Version.Major -lt $MinInnoMajor } |
                              Sort-Object Version -Descending | Select-Object -First 1
 
@@ -322,6 +586,7 @@ $iscc = Find-InnoSetupCompiler
 if ($null -eq $iscc -and -not $DryRun) {
     if ($script:OlderInnoSetup) {
         Write-Warn2 "Only Inno Setup $($script:OlderInnoSetup.Version) found ($($script:OlderInnoSetup.Path)) - version $MinInnoMajor or newer is needed. It can stay installed alongside."
+        foreach ($other in $script:InnoFound) { Write-Info "  seen: $($other.Path) ($($other.Version))" }
     }
     else {
         Write-Warn2 "Inno Setup not found."
@@ -677,12 +942,19 @@ if ($SkipVoskModel) {
     Write-Warn2 "-SkipVoskModel: no model is bundled. VoskModelPath has to be set by hand after installing."
     $summary.Add("[!] no Vosk model bundled")
 }
-elseif ((Test-Path -LiteralPath $voskModelDir) -and (Test-VoskModelFolder $voskModelDir)) {
-    Write-Ok "model already prepared in installer\vosk-model (delete that folder to bundle a different size)"
+elseif ((Test-Path -LiteralPath $voskModelDir) -and (Test-VoskModelFolder $voskModelDir) -and
+        ((Get-PreparedVoskModelSize) -in @($VoskModelSize, "unknown"))) {
+    if ((Get-PreparedVoskModelSize) -eq "unknown") {
+        Write-Ok "model already prepared in installer\vosk-model, size not recorded (delete that folder to bundle a different size)"
+    }
+    else {
+        Write-Ok "$VoskModelSize model already prepared in installer\vosk-model"
+    }
     $modelBundled = $true
 }
 elseif ($DryRun) {
-    Write-Info "$VoskModelSize model would be downloaded and unpacked into installer\vosk-model"
+    $replacing = Get-PreparedVoskModelSize
+    Write-Info "$VoskModelSize model would be downloaded and unpacked into installer\vosk-model$(if ($replacing) { " (replacing the $replacing model there)" })"
     $modelBundled = $true
 }
 else {
@@ -701,13 +973,22 @@ else {
 
         Invoke-WebRequest -Uri $url -OutFile $zipPath -UseBasicParsing
         Expand-VoskModel -ZipPath $zipPath -TargetDir $voskModelDir -ExtractDir $extractDir
+        Set-Content -LiteralPath $voskModelSizeFile -Value $VoskModelSize -Encoding ASCII
 
         Write-Ok "$VoskModelSize model unpacked into installer\vosk-model"
         $modelBundled = $true
     }
     catch {
-        Write-Warn2 "Could not prepare the Vosk model ($($_.Exception.Message)) - building without it."
-        $summary.Add("[!] no Vosk model bundled (download failed)")
+        $kept = Get-PreparedVoskModelSize
+        if ($kept) {
+            # The folder still holds the model it had before - and the compile packs that folder.
+            Write-Warn2 "Could not prepare the $VoskModelSize model ($($_.Exception.Message)) - the $kept model already in installer\vosk-model is bundled instead."
+            $summary.Add("[!] $kept Vosk model bundled - the $VoskModelSize download failed")
+        }
+        else {
+            Write-Warn2 "Could not prepare the Vosk model ($($_.Exception.Message)) - building without it."
+            $summary.Add("[!] no Vosk model bundled (download failed)")
+        }
     }
     finally {
         if (Test-Path -LiteralPath $zipPath)    { Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue }

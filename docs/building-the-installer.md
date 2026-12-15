@@ -19,6 +19,14 @@ From the repository root, in PowerShell:
 .\build-installer.ps1
 ```
 
+Run like that, without parameters, it first asks six questions in the console — the version
+(suggested: the one after the newest installer in `installer\output\`), the speech model (saying
+which one is already downloaded), whether to build the radio wheel's setup, whether to download
+missing runtime installers, debug symbols, and a clean build. Then it shows the plan and the
+command line that builds the same without questions, and asks: **B**uild, **D**ry run, or
+**A**bort. Any parameter skips the questions (`-Wizard` asks anyway, with the given values as the
+suggestions); `-NoWizard` builds with the defaults; a console without input never asks.
+
 That script does everything below for you: it checks the prerequisites, publishes the bot, the
 GUI and the radio wheel **in Release** (never Debug), downloads the three dependency installers and
 a Vosk model, and compiles the two `.iss` files in `installer\`.
@@ -28,7 +36,7 @@ The result is two files in `installer\output\`: `DARKSTAR-Setup-<version>.exe` f
 | Parameter | Default | Purpose |
 |---|---|---|
 | `-ProjectRoot` | the script's own folder | Which source tree to build. Only needed when the script is run from somewhere else. |
-| `-VoskModelSize` | `Small` | Which model gets bundled. `Standard` is the recommended one for real use but makes a ~1.8 GB installer. |
+| `-VoskModelSize` | `Small` | Which model gets bundled. `Standard` is the recommended one for real use but makes a ~1.8 GB installer. The size is recorded in `installer\vosk-model.size`; asking for another one replaces the model in `installer\vosk-model\` (a model from before that file existed is kept whatever the size — delete the folder to change it). |
 | `-Version` | `1.0` | Stamped into the installer and its file name. |
 | `-Slim` / `-SkipVoskModel` | off | Slim installer without a bundled model: a few MB instead of up to ~2 GB. Produces `DARKSTAR-Setup-<version>-slim.exe`; `VoskModelPath` then has to be set by hand on the target machine. |
 | `-SkipDependencyDownload` | off | Don't fetch the dependency installers; anything missing simply isn't bundled. |
@@ -36,6 +44,8 @@ The result is two files in `installer\output\`: `DARKSTAR-Setup-<version>.exe` f
 | `-WithSymbols` | off | Keep the `.pdb` debug symbols and the XML documentation in the installed files. Left out by default — see below. |
 | `-SkipWheel` | off | Build only the server installer. Saves a publish and a compile when the wheel has not changed. |
 | `-DryRun` | off | Only check prerequisites and print the plan. |
+| `-Wizard` | on without parameters | Ask for the options one at a time; parameters given become the suggestions. |
+| `-NoWizard` | off | Never ask: a run without parameters builds with the defaults (scheduled builds, CI). |
 
 It is safe to re-run: every step skips itself when its result is already in place. To swap the
 bundled model for a different size, delete `installer\vosk-model\` first.
@@ -46,8 +56,14 @@ used. The script collects every `ISCC.exe` it can find — from every `Inno Setu
 registry entry, in both registry views and per user (which is what winget makes when it cannot
 elevate), from `Inno Setup*` folders in both `Program Files` folders and `%LOCALAPPDATA%\Programs`,
 and from the `PATH` — asks each for its version, and takes the newest one of 7 or later. If there
-is none, it says which older version it found and offers to install Inno Setup 7 via winget
-(`winget install --id JRSoftware.InnoSetup.7 -e`).
+is none, it says which older version it found, lists every `ISCC.exe` it saw with the version it
+read, and offers to install Inno Setup 7 via winget (`winget install --id JRSoftware.InnoSetup.7 -e`).
+
+The version is not read from `ISCC.exe` alone: its version resource can be empty (it then reads as
+0.0.0.0, and a working Inno Setup 7 looked like none). In turn: `ISCC.exe` itself, the files
+beside it (`ISCmplr.dll`, `ISIDE.exe`, `Compil32.exe`), the version the uninstall entry for that
+folder records, the line `ISCC.exe` prints when started without arguments, and last the folder name
+(`Inno Setup 7`).
 
 ### The installer contains the code it was built from
 

@@ -185,10 +185,12 @@ Auf dem Server muss die Chat-Brücke eingeschaltet sein — die Anfragen des Rad
 Nur nötig, um eine neue `Setup.exe` zu erzeugen (für ein Release oder mit einem anderen Sprachmodell). In PowerShell, im Wurzelverzeichnis des Repositorys:
 
 ```powershell
-.\build-installer.ps1                                        # voller Installer, kleines Modell
-.\build-installer.ps1 -VoskModelSize Standard -Version 1.1   # empfohlenes Modell, ~1,8 GB
+.\build-installer.ps1                                        # fragt Schritt für Schritt (Assistent)
+.\build-installer.ps1 -VoskModelSize Standard -Version 1.1   # empfohlenes Modell, ~1,8 GB, ohne Fragen
 .\build-installer.ps1 -Slim                                  # schlanker Installer, ohne Modell
 ```
+
+Ohne Parameter gestartet, stellt das Skript sechs Fragen — Version (die nach dem zuletzt gebauten Installer), Sprachmodell, Funkrad, Laufzeit-Downloads, Debug-Symbole, sauberer Neubau — und zeigt dann den Plan und die Kommandozeile, die dasselbe ohne Fragen baut. Ein beliebiger Parameter oder `-NoWizard` überspringt die Fragen.
 
 Das Skript prüft die Voraussetzungen, veröffentlicht Bot, Editor und Funkrad **im Release-Modus**, holt die Abhängigkeits-Installer und das Modell und kompiliert zwei Installer nach `installer\output\`: `DARKSTAR-Setup-<Version>.exe` für den Server und `DARKSTAR-Wheel-Setup-<Version>.exe` für die Piloten (`-SkipWheel` baut nur den ersten). Einzelheiten und alle Optionen: [building-the-installer.md](building-the-installer.md).
 

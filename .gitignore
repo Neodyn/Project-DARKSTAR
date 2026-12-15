@@ -109,6 +109,8 @@ _ReSharper*/
 installer/publish/
 installer/output/
 installer/vosk-model/
+# Which size the model in installer/vosk-model is, written by the build.
+installer/vosk-model.size
 
 # The downloaded dependency bootstrappers - vendors' redistributables, several
 # hundred MB, and re-downloaded by the build script when missing.

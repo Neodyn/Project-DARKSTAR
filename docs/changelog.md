@@ -5,6 +5,7 @@ All notable changes to this project are documented here. Format loosely follows 
 ## [Unreleased]
 
 ### Added
+- **A wizard for building the installer.** `.\build-installer.ps1` without parameters asks six questions in the console — version (suggesting the one after the newest installer built), speech model (saying which is already downloaded), radio wheel, runtime downloads, debug symbols, clean build — shows the plan with the equivalent command line, and builds, dry-runs or stops. Any parameter skips it, `-Wizard` forces it, `-NoWizard` keeps the old defaults; a console without input never asks. The bundled model's size is now recorded (`installer\vosk-model.size`), so choosing another size replaces the model instead of silently reusing the old one.
 - **Taxi instructions** — *"request taxi"*, *"taxi to parking"*, *"say again taxi"*, on the airfield radio (`DcsAirfieldEnabled`, new switch `DcsTaxiEnabled`, on by default):
   - To the holding point of the runway in use (the one the runway call names) or the nearest free stand, said without taxiway names: *"Punch 1-1, taxi to holding point runway two seven, 1350 meters, first turn left in 150 meters, hold short runway three one in 600 meters, QNH …"*. Taxi to the runway carries the QNH.
   - A route along a runway is one **backtrack** (*"backtrack runway two seven in 250 meters for 1000 meters"*; in the direction in use *"taxi along runway …"*), not a hold short at each end — the double hold short the Sas Al Nakheel report showed. `TaxiPlanner.Crossing` now carries how far along the runway the route runs; two visits close together are joined. Taxi check format 11; the way to parking in the report names its runways too.
@@ -393,6 +394,8 @@ All notable changes to this project are documented here. Format loosely follows 
 - **A setting that nothing reads is now a failing test.** A half-removed feature leaves one behind that still passes every other check here — still declared, still bound in the GUI, still documented — and does nothing. All 143 settings currently pass.
 
 ### Fixed
+- **`Wheel.iss` used `FileCopy`**, which Inno Setup 7 renamed to `CopyFile` and compiled with a hint. Renamed; a test keeps the old name out of both scripts.
+- **The installer build did not find Inno Setup 7, even right after installing it.** `ISCC.exe`'s own version resource read as 0.0.0.0, so Inno Setup 6 was reported as "version 0.0.0.0" and Inno Setup 7 never counted as 7 or newer. `build-installer.ps1` now also asks the files beside it, the uninstall entry, the compiler's own banner and the folder name, and lists every compiler it saw when none fits.
 - **The manuals gave the wrong default for `DcsAirfieldUnknownReply`** ("Say again the airfield, unable to identify."); it is *"Say the airfield you want conditions for."*, as `configuration.md` and the editor say.
 - **A failed Gemini request no longer answers "Understood."** When every attempt failed (quota, network), the empty answer was read as the reply "Understood." and said to a pilot whose request had never been read. Nothing heard now means the usual request to repeat (`UnintelligibleReply`).
 - The `vocabulary.json` example in `configuration.md` listed "Bullseye", which is a request phrase — exactly what the startup warning tells you not to put there. Replaced with a map name.

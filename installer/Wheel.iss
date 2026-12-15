@@ -323,7 +323,7 @@ begin
       continue;
 
     Target := HookPath(HookFolders[i]);
-    if ForceDirectories(ExtractFileDir(Target)) and FileCopy(Source, Target, False) then
+    if ForceDirectories(ExtractFileDir(Target)) and CopyFile(Source, Target, False) then
     begin
       Count := GetArrayLength(Written);
       SetArrayLength(Written, Count + 1);
