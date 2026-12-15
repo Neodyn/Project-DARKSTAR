@@ -94,15 +94,11 @@ public static class TaxiData
     /// the runway-in-use query does not need and does not ask for) and parking spots. Positions
     /// are DCS map x/z - the frame the .rn4 files use, so nothing needs converting.
     /// </summary>
-    /// <param name="onlyAirbase">One airbase by name, for a request at one field; null for all (the check).</param>
-    public static string Query(string? onlyAirbase = null)
-    {
-        var filter = onlyAirbase == null
-            ? "nil"
-            : "\"" + onlyAirbase.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", " ") + "\"";
-
-        return $$"""
-            local only = {{filter}}
+    /// <remarks>
+    /// A constant, like the runway query: nothing a pilot says and nothing from a setting is ever put
+    /// into Lua that DCS executes. One field is picked out of the result in C#, not in the query.
+    /// </remarks>
+    public const string QueryLua = """
             local bases = {}
             if world and world.getAirbases then
               local ok, list = pcall(world.getAirbases)
@@ -112,7 +108,7 @@ public static class TaxiData
             local seen = {}
             for _, b in pairs(bases) do
               local okName, name = pcall(function() return b:getName() end)
-              if okName and name and not seen[name] and (only == nil or only == name) then
+              if okName and name and not seen[name] then
                 seen[name] = true
                 local entry = { name = name, category = 0, x = 0, z = 0, runways = {}, stands = {} }
                 pcall(function() entry.display = b:getDesc().displayName end)
@@ -140,7 +136,6 @@ public static class TaxiData
             end
             return out
             """;
-    }
 
     /// <summary>The Eval answer as airfields. Anything unreadable is skipped, never thrown.</summary>
     public static List<TaxiAirfield> Parse(string? json)

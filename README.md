@@ -80,6 +80,8 @@ src/
   ├── Darkstar.Tests/        The test suite - dotnet run --project src/Darkstar.Tests
   └── Darkstar.Wheel/        The radio wheel for the player's PC (builds Darkstar.Wheel.exe)
 dcs/Scripts/Hooks/           DCS hooks: the chat bridge for the server, the wheel's for the player
+dcs/Missions/TaxiCheck/      Empty missions, one per map, for Darkstar.exe --taxi-check
+tools/taxi-check-missions/   The script that writes them (Python, standard library only)
 installer/                   Inno Setup script for the distributable Setup.exe
 docs/                        All documentation, with images/ and the kneeboard/
 .github/workflows/           Builds and tests every push

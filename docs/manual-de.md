@@ -908,7 +908,7 @@ Die dritte Antwort ist die wichtige: Ein Namensunterschied ist sonst unsichtbar 
 | *„Overlord, Kobuleti ATIS"* | *„Kobuleti information, wind two one zero at eight knots, temperature one five, QNH one zero one three, altimeter two niner niner two, runway in use two five."* |
 | *„Overlord, runway in use"* (ohne Platznamen) | Der Flugplatz, der deinem Flugzeug am nächsten liegt. |
 
-Die Bahn ist das Ende mit dem meisten Gegenwind, aus dem echten Missionswetter. Für den Bahn-Teil braucht es `evalEnabled = true` am DCS-gRPC-Server — siehe [Kapitel 8.4](#84-bahn-in-benutzung-und-atis). Rollanweisungen sind nicht möglich: DCS gibt Rollwege gar nicht heraus.
+Die Bahn ist das Ende mit dem meisten Gegenwind, aus dem echten Missionswetter. Für den Bahn-Teil braucht es `evalEnabled = true` am DCS-gRPC-Server — siehe [Kapitel 8.4](#84-bahn-in-benutzung-und-atis). Rollanweisungen werden aus den Rollnetzen von DCS selbst vorbereitet — siehe [Rollnetze](#rollnetze-rollanweisungen-vorbereiten).
 
 ### Threat Circle: die stehende Überwachung
 
@@ -1148,9 +1148,13 @@ Rollanweisungen entstehen in Stufen. Diese erste Stufe bringt dem Bot bei, die R
 Darkstar.exe --taxi-check
 ```
 
-Auf dem Server ausführen, während eine Mission läuft (DCS-gRPC mit `evalEnabled = true`, wie für die Bahn in Benutzung). Es schreibt `taxi-check\taxi-check-<Karte>.html` neben `Darkstar.exe`: für jeden Flugplatz, ob ein Netz gefunden wurde, Beispielrouten von drei Ständen zum Haltepunkt jeder Bahnrichtung und zurück zu einem freien Stand — in den Worten, die der Tower verwenden wird — und eine Zeichnung des Platzes mit der Route in Blau. `Darkstar.exe --taxi-check Batumi` prüft einen Flugplatz.
+Auf dem Server ausführen, während eine Mission läuft (DCS-gRPC mit `evalEnabled = true` in `dcs-grpc.lua`, wie für die Bahn in Benutzung — siehe [8.4](#84-bahn-in-benutzung-und-atis)). Es schreibt `taxi-check\taxi-check-<Karte>.html` neben `Darkstar.exe`: für jeden Flugplatz, ob ein Netz gefunden wurde, Beispielrouten von drei Ständen zum Haltepunkt jeder Bahnrichtung und zurück zu einem freien Stand — in den Worten, die der Tower verwenden wird — und eine Zeichnung des Platzes: jede Route hellblau, eine davon kräftig, rote Punkte, wo vor einer Bahn zu halten ist, der Teil der Bahn über ihre gemalten Enden hinaus gestrichelt. `Darkstar.exe --taxi-check Batumi` prüft einen Flugplatz.
 
 **Woher die Netze kommen:** Jede Karte bringt pro Flugplatz eine Datei mit, `Mods\terrains\<Karte>\AirfieldsTaxiways\*.rn4`, mit der DCS KI-Flugzeuge rollen lässt. Der Bot liest sie aus der DCS-Installation **auf seinem eigenen Rechner** und kopiert sie nirgendwohin. Das Format ist nicht dokumentiert; der Leser folgt der Arbeit von DCS-ATC, dessen Autor es entschlüsselt hat. Rollwegnamen stehen nicht darin, die Anweisungen werden also Entfernungen und Abbiegungen nennen, nicht *via Alpha, Bravo*.
+
+**Eine Mission pro Karte:** Die Prüfung braucht eine laufende Mission auf der Karte, die sie liest, aber nichts darin. `dcs\Missions\TaxiCheck` neben `Darkstar.exe` enthält für jede Karte eine leere Mission — Caucasus, Nevada, Normandy, Persian Gulf, The Channel, Syria, Mariana Islands, South Atlantic, Sinai, Kola, Afghanistan, Iraq — ohne Einheiten, ohne Slots, ohne Skript. Nacheinander auf dem Server laden (WebGUI, oder in den `Missions`-Ordner des Servers kopieren), jedes Mal `Darkstar.exe --taxi-check` ausführen, und jede Karte bekommt ihre eigene `taxi-check-<Karte>.html`. Eine nicht installierte Karte lehnt DCS ab; einfach überspringen.
+
+DCS-gRPC muss von selbst starten (`autostart = true`, Kapitel 8.1), und die Mission darf nicht pausiert sein — ein Server, der ohne Clients pausiert, antwortet erst, wenn sie weiterläuft.
 
 **DCS finden:** `DcsInstallFolder` (CH8), oder automatisch — der Ordner, den der Chat-Bridge-Hook meldet (dafür den Hook auf CH8 aktualisieren; er schreibt `dcs-folder.txt` in den Bridge-Ordner), die Registry, Steam und die üblichen Ordner. Ein Bot, der als Windows-Dienst läuft, sieht Ihre Registry nicht, dafür ist der Hook da. Der Bericht listet jede Stelle, an der gesucht wurde.
 
@@ -1295,17 +1299,19 @@ Die Antwort nennt immer den verwendeten Platz, und die Logzeile sagt, wie er gew
 
 Wind, Temperatur und Druck haben eigene DCS-gRPC-Aufrufe. **Bahnausrichtungen nicht.** Die gibt es nur als `Airbase.getRunways()` in DCS selbst, und DCS-gRPC reicht das ausschließlich über sein `Eval` heraus — das **standardmäßig abgeschaltet** ist.
 
-Also in der DCS-gRPC-Serverkonfiguration:
+Also auf dem Rechner, auf dem DCS-gRPC läuft, in `Saved Games\DCS\Config\dcs-grpc.lua` — bei einem Dedicated Server im Saved-Games-Ordner des Servers, z. B. `Saved Games\DCS.server\Config\` — die Zeile eintragen:
 
 ```lua
 evalEnabled = true
 ```
 
-Danach die Mission neu starten. Ohne das meldet der Bot weiterhin das Wetter und sagt *„runway unknown"* — und schreibt eine Logzeile, die genau diese Einstellung nennt, statt stillschweigend zu versagen.
+Die Datei ist optional und fehlt oft noch: dann als reine Textdatei mit nur dieser Zeile anlegen (beim Editor darauf achten, dass nicht `dcs-grpc.lua.txt` daraus wird). Gibt es sie schon, ein vorhandenes `evalEnabled = false` ändern statt eine zweite Zeile anzufügen. Zeilen wie `autostart = true` bleiben stehen.
+
+DCS-gRPC liest die Datei beim Start, also danach die Mission (oder DCS) neu starten. Ohne das meldet der Bot weiterhin das Wetter und sagt *„runway unknown"* — und schreibt eine Logzeile, die genau diese Einstellung nennt, statt stillschweigend zu versagen.
 
 Weil `Eval` beliebiges Lua ausführt, lohnt es zu wissen, was der Bot damit tatsächlich tut:
 
-- Das Lua ist eine **Konstante im Quellcode** (`DcsAirfieldService.RunwayQueryLua`). Nichts, was ein Pilot sagt, und nichts aus einem Konfigurationsfeld wird je hineingeschrieben — der Schnipsel fragt *alle* Flugplätze auf einmal ab, genau damit kein Platzname eingesetzt werden muss.
+- Das Lua ist eine **Konstante im Quellcode** — `DcsAirfieldService.RunwayQueryLua` für die Bahn in Benutzung, `TaxiData.QueryLua` für die Rollnetz-Prüfung (Bahnen und Abstellplätze aller Flugplätze). Nichts, was ein Pilot sagt, und nichts aus einem Konfigurationsfeld wird je hineingeschrieben — der Schnipsel fragt *alle* Flugplätze auf einmal ab, genau damit kein Platzname eingesetzt werden muss.
 - Er **liest nur**. Keine Einheit wird erzeugt, kein Flag gesetzt, keine Nachricht gesendet.
 - Er läuft **einmal pro Mission**. Bahnen bewegen sich nicht, das Ergebnis wird bis zum Wechsel der DCS-Sitzung zwischengespeichert.
 
@@ -1315,7 +1321,7 @@ Ein Test prüft diese Eigenschaften bei jedem Build.
 
 Jede Bahn lässt sich von beiden Enden benutzen. Für jedes Ende berechnet der Bot die Windkomponente längs der Bahn und nimmt die mit dem meisten Gegenwind — das ist die Bedeutung von „runway in use". Echte Gleichstände (Windstille oder reiner Seitenwind) werden zuerst über den geringeren Seitenwind, dann über die größere Länge entschieden, damit die Antwort nicht von der Reihenfolge abhängt, in der DCS die Bahnen zufällig auflistet.
 
-Die Bezeichnung ist der magnetische Kurs auf zehn gerundet, wobei 0 zu 36 wird. Liefert DCS einen eigenen Namen für die Bahn und stimmt der bis auf eins überein, wird dieser genommen — er steht so auf der Karte und im Kneeboard, samt `L`/`R`-Zusatz.
+Die Bezeichnung ist der magnetische Kurs auf zehn gerundet, wobei 0 zu 36 wird. Liefert DCS einen eigenen Namen für die Bahn und stimmt der bis auf eins überein, wird dieser genommen — er steht so auf der Karte und im Kneeboard, samt `L`/`R`-Zusatz. DCS benennt nur ein Ende; das andere ist diese Zahl plus 18 mit getauschtem `L`/`R` (Krymsk `4` → `04` und `22`), nicht der erneut gerundete Kurs, der mit der Missweisung auf Nummern fallen kann, die keine Karte kennt. Immer zweistellig.
 
 Peilungen folgen `DcsIntelMagneticBearings` wie überall sonst: der von DCS gemeldete Wind ist rechtweisend und wird für die Ansage nach magnetisch umgerechnet, sofern du das nicht abgeschaltet hast.
 

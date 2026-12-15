@@ -561,13 +561,17 @@
                 <div style="font-size:11px;color:var(--muted)">
                     Runway headings come from <code>Airbase.getRunways()</code>, which DCS-gRPC only exposes
                     through its <code>Eval</code> method — and that is <strong>disabled by default</strong>.
-                    Set <code>evalEnabled = true</code> in the DCS-gRPC server configuration and restart the
-                    mission. Without it the weather still works and the runway is reported as unknown.
+                    Add the line <code>evalEnabled = true</code> to <code>Saved Games\DCS\Config\dcs-grpc.lua</code>
+                    on the DCS machine (create the file if it does not exist; on a dedicated server the server's
+                    Saved Games folder, e.g. <code>DCS.server</code>) and restart the mission. Without it the
+                    weather still works and the runway is reported as unknown.
                     <br /><br />
-                    The bot runs exactly one fixed, read-only Lua snippet (built into the code, nothing a pilot
-                    says ever reaches it) and caches the result for the whole mission.
+                    The bot only runs fixed, read-only Lua built into the code — nothing a pilot says ever
+                    reaches it: the runway query, cached for the whole mission, and the airfield query of
+                    <code>Darkstar.exe --taxi-check</code>, only when you run it.
                     <br /><br />
-                    Taxiways are not available at all — DCS doesn't expose them, through gRPC or otherwise.
+                    Taxi networks are not in DCS-gRPC at all: they are read from the DCS installation, see
+                    <em>DCS installation folder</em> under Server &amp; test.
                 </div>
             </div>
 

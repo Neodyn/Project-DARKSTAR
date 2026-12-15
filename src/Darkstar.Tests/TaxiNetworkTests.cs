@@ -59,7 +59,8 @@ internal static class TaxiNetworkTests
 
         Section("Runways are not taxiways");
 
-        var runwayEdges = Enumerable.Range(0, network.Edges.Count).Where(i => TaxiPlanner.IsRunwayEdge(network.Edges[i], field.Runways)).ToList();
+        var layout = TaxiPlanner.LayoutOf(network, field.Runways);
+        var runwayEdges = Enumerable.Range(0, network.Edges.Count).Where(i => layout.RunwayEdges.Contains(network.Edges[i])).ToList();
         Eq("the two lines along the runway are recognised", string.Join(",", runwayEdges), "6,7");
         var entries = TaxiPlanner.Entries(network, runway, field.Runways);
         Eq("four taxiways reach it: both ends, the middle from the south, the north ramp", entries.Count.ToString(), "4");
@@ -86,16 +87,77 @@ internal static class TaxiNetworkTests
         Route("runway 09 from stand 1", field, P(-300, -600), 90, 1037.5, "L@100", "", -1400);
         Route("runway 27 from stand 1", field, P(-300, -600), 270, 2237.5, "R@100", "", 1400);
         Route("runway 09 from the north ramp - across the runway", field, P(300, 0), 90, 2037.5, "R@500", "09@238", -1400);
-        Route("runway 09 from stand 2 - a turn of 45 degrees is still a turn", field, P(-300, -500), 90, 1079.1, "L@141", "", -1400);
+        Route("runway 09 from stand 2 - a turn of 45 degrees is still a turn", field, P(-300, -500), 90, 1078.9, "L@141", "", -1400);
 
         // The same airfield with every line stored the other way round: DCS's files do both.
         var swapped = TaxiNetwork.Read(Rn4(nodes, edges.Select(e => (e.B, e.A, e.Line)).ToArray()));
         var swappedField = new TaxiAirfield { Name = "Swapped", Center = P(0, 0), Runways = field.Runways, Stands = field.Stands, Network = swapped };
         Route("stored the other way round: the same route", swappedField, P(300, 0), 90, 2037.5, "R@500", "09@238", -1400);
 
+        // Header node numbers that lie: DCS's own Krasnodar-Center has a line whose header names a node
+        // 100 m from where the line ends. The geometry decides, so shuffled numbers change nothing.
+        var random = new Random(3);
+        var liar = TaxiNetwork.Read(Rn4(nodes, edges.Select(e => (random.Next(nodes.Length), random.Next(nodes.Length), e.Line)).ToArray()));
+        Check("header numbers that lie are noticed", liar?.Stats is { HeaderMismatches: > 0 }, $"{liar?.Stats}");
+        Route("header numbers that lie: the same route", new TaxiAirfield { Name = "Liar", Center = P(0, 0), Runways = field.Runways, Stands = field.Stands, Network = liar },
+            P(300, 0), 90, 2037.5, "R@500", "09@238", -1400);
+        Check("a file whose headers agree reports none", network.Stats is { HeaderMismatches: 0, AddedNodes: 0, TeeSplits: 0, Dropped: 0 }, $"{network.Stats}");
+
         Check("an aircraft far from any taxiway gets a reason, not a route",
             TaxiPlanner.ToHoldingPoint(field, P(2000, 2000), runway, 90).Problem?.Contains("from any taxiway", StringComparison.Ordinal) == true);
         Check("no network, no route", !TaxiPlanner.ToHoldingPoint(new TaxiAirfield { Runways = field.Runways }, P(0, 0), runway, 90).Ok);
+
+        Section("Networks as DCS draws them");
+
+        // Anapa: the network's runway line runs 300 m past both ends DCS reports, and the taxiways
+        // join it only out there. It is still runway, and those joins are the holding points.
+        var anapa = Field("Overrun",
+            new[] { P(-300, 0), P(-200, 0), P(-200, -1800), P(0, -1800), P(0, 1800), P(-200, 1800) },
+            new[]
+            {
+                (0, 1, new[] { P(-300, 0), P(-200, 0) }),
+                (1, 2, new[] { P(-200, 0), P(-200, -1800) }),
+                (1, 5, new[] { P(-200, 0), P(-200, 1800) }),
+                (2, 3, new[] { P(-200, -1800), P(-100, -1800), P(0, -1800) }),
+                (5, 4, new[] { P(-200, 1800), P(-100, 1800), P(0, 1800) }),
+                (3, 4, new[] { P(0, -1800), P(0, -900), P(0, 0), P(0, 900), P(0, 1800) }),
+            }, runway);
+        var anapaLayout = TaxiPlanner.LayoutOf(anapa.Network!, anapa.Runways);
+        Check("a runway line running past the ends is still runway", anapaLayout.RunwayEdges.Count == 1 &&
+            Math.Abs(anapaLayout.ZoneOf(runway).AlongMin + 1800) < 1 && Math.Abs(anapaLayout.ZoneOf(runway).AlongMax - 1800) < 1);
+        Route("taxiways joining beyond the ends: runway 09", anapa, P(-300, 0), 90, 2037.5, "L@100", "", -1800);
+        Route("taxiways joining beyond the ends: runway 27", anapa, P(-300, 0), 270, 2037.5, "R@100", "", 1800);
+
+        // A stand's line ending on the middle of the taxiway, with no node there: a T-junction.
+        var tee = Field("Tee",
+            new[] { P(-200, -1400), P(0, -1400), P(-200, 1400), P(0, 1400), P(-300, 0) },
+            new[]
+            {
+                (0, 2, new[] { P(-200, -1400), P(-200, 1400) }),
+                (0, 1, new[] { P(-200, -1400), P(0, -1400) }),
+                (2, 3, new[] { P(-200, 1400), P(0, 1400) }),
+                (1, 3, new[] { P(0, -1400), P(0, 1400) }),
+                (4, 4, new[] { P(-300, 0), P(-200.5, 0) }),
+            }, runway);
+        Check("a line ending on another one joins it there", tee.Network!.Stats is { TeeSplits: 1, AddedNodes: 1 }, $"{tee.Network.Stats}");
+        Route("through a T-junction", tee, P(-300, 0), 90, 1637.5, "L@100", "", -1400);
+
+        // One straight segment right across the runway - no point of the line on it - is one crossing;
+        // a route that starts on the runway is leaving it, which is none.
+        var straight = Field("Straight",
+            new[] { P(-400, 0), P(400, 0), P(-400, -1400), P(-62.5, -1400), P(-20, -1400) },
+            new[]
+            {
+                (0, 1, new[] { P(-400, 0), P(400, 0) }),
+                (0, 2, new[] { P(-400, 0), P(-400, -1400) }),
+                (2, 3, new[] { P(-400, -1400), P(-62.5, -1400) }),
+                (3, 4, new[] { P(-62.5, -1400), P(-20, -1400) }),
+            }, runway);
+        var across = TaxiPlanner.Route(straight, P(400, 0), straight.Network!.SnapTo(P(-400, -1400), 5)!, P(-400, -1400));
+        Eq("a straight line across the runway: one crossing, at the hold line",
+            string.Join(" ", across.Crossings.Select(c => $"{c.Runway.Name}@{c.HoldAt:0}")), "09@338");
+        var vacating = TaxiPlanner.Route(straight, P(-20, -1400), straight.Network.SnapTo(P(-400, -700), 5)!, P(-400, -700));
+        Check("leaving the runway is no crossing", vacating.Ok && vacating.Crossings.Count == 0, $"{vacating.Crossings.Count}");
 
         Section("To parking after landing");
 
@@ -164,6 +226,20 @@ internal static class TaxiNetworkTests
         }
         Eq("Steam libraries", string.Join(";", DcsInstall.SteamLibraries("\"path\"\t\t\"D:\\\\SteamLibrary\"\n\"path\" \"E:\\\\Games\"")), "D:\\SteamLibrary;E:\\Games");
 
+        Section("Eval safety");
+
+        // DCS executes this Lua with mission privileges, so the same promise as for the runway query:
+        // a constant, nothing put into it, nothing in it that changes the mission or reaches outside.
+        var airfieldSource = ReadSource("src/Darkstar.Core/TaxiAirfield.cs");
+        Check("the Lua is a compile-time constant", airfieldSource.Contains("public const string QueryLua = \"\"\"", StringComparison.Ordinal));
+        var luaStart = airfieldSource.IndexOf("QueryLua = \"\"\"", StringComparison.Ordinal);
+        var lua = airfieldSource[luaStart..airfieldSource.IndexOf("\"\"\";", luaStart + 15, StringComparison.Ordinal)];
+        foreach (var forbidden in new[] { "coalition.add", "trigger.action", "net.send", "os.", "io.", "lfs.", "loadstring", "dofile", "require" })
+            Check($"it doesn't use {forbidden}", !System.Text.RegularExpressions.Regex.IsMatch(lua, @"(?<![A-Za-z_.])" + System.Text.RegularExpressions.Regex.Escape(forbidden)));
+        var taxiService = ReadSource("src/Darkstar.Core/DcsTaxiService.cs");
+        Check("the Eval request is built from that constant and nothing else",
+            taxiService.Contains("new EvalRequest { Lua = TaxiData.QueryLua }", StringComparison.Ordinal) && taxiService.Split("EvalAsync").Length - 1 == 1);
+
         Section("Wired in where it belongs");
 
         Check("Darkstar.exe --taxi-check", ReadSource("src/Darkstar.Bot/Program.cs").Contains("TaxiCheckRunner.IsRequested(args)", StringComparison.Ordinal));
@@ -171,6 +247,14 @@ internal static class TaxiNetworkTests
             ReadSource("dcs/Scripts/Hooks/Darkstar-ChatBridge.lua").Contains("'\\\\" + DcsInstall.HookFileName + "'", StringComparison.Ordinal));
         Check("nothing of Eagle Dynamics' in the repository", !Directory.EnumerateFiles(Root, "*.rn4", SearchOption.AllDirectories).Any());
     }
+
+    private static TaxiAirfield Field(string name, MapPoint[] nodes, (int A, int B, MapPoint[] Line)[] edges, TaxiRunway runway) => new()
+    {
+        Name = name,
+        Center = runway.Center,
+        Runways = new List<TaxiRunway> { runway },
+        Network = TaxiNetwork.Read(Rn4(nodes, edges)),
+    };
 
     /// <summary>A .rn4 file in the layout <see cref="TaxiNetwork.Read"/> expects: the taxi lines first, then the nodes.</summary>
     private static byte[] Rn4(MapPoint[] nodes, (int A, int B, MapPoint[] Line)[] edges)

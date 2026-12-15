@@ -46,14 +46,32 @@ public readonly record struct MapPoint(double X, double Z)
 /// </summary>
 public sealed class TaxiNetwork
 {
-    /// <summary>One taxiway line between two nodes.</summary>
+    /// <summary>
+    /// One taxiway line between two nodes: <see cref="A"/> is the node at the line's first point,
+    /// <see cref="B"/> the one at its last.
+    /// </summary>
     public sealed record Edge(int A, int B, MapPoint[] Line, double Length);
+
+    /// <summary>A line as the file stores it: the two node numbers of its header and its points.</summary>
+    public sealed record RawEdge(int A, int B, MapPoint[] Line);
+
+    /// <summary>A line end this close to a node is at that node.</summary>
+    public const double JoinDistance = 5;
+
+    /// <summary>A line end this close to the middle of another line joins it there (a T-junction).</summary>
+    public const double TeeDistance = 2;
 
     public IReadOnlyList<MapPoint> Nodes { get; }
     public IReadOnlyList<Edge> Edges { get; }
 
     /// <summary>The file it came from, for the check report. Empty for one built by hand.</summary>
     public string Source { get; init; } = "";
+
+    /// <summary>How the lines were joined - for the check report, where a new DCS version would show first.</summary>
+    public sealed record BuildStats(int Lines, int HeaderMismatches, int AddedNodes, int TeeSplits, int Dropped);
+
+    /// <summary>What <see cref="Build"/> found; null for a network made directly from edges.</summary>
+    public BuildStats? Stats { get; init; }
 
     private readonly List<int>[] _adjacent;
 
@@ -87,7 +105,7 @@ public sealed class TaxiNetwork
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
 
         var network = Read(bytes);
-        return network == null ? null : new TaxiNetwork(network.Nodes, network.Edges) { Source = path };
+        return network == null ? null : new TaxiNetwork(network.Nodes, network.Edges) { Source = path, Stats = network.Stats };
     }
 
     /// <summary>
@@ -130,7 +148,7 @@ public sealed class TaxiNetwork
             // close to the map origin (Andersen on the Marianas): a point at the origin is none.
             && Math.Abs(D(o)) + Math.Abs(D(o + 16)) > 1;
 
-        var edges = new List<Edge>();
+        var raw = new List<RawEdge>();
         for (var p = 24; p < firstNode - 24; p++)
         {
             var count = U(p - 4);
@@ -148,19 +166,140 @@ public sealed class TaxiNetwork
             var line = new MapPoint[n];
             for (var k = 0; k < n; k++) line[k] = new MapPoint(D(p + 24 * k), D(p + 24 * k + 16));
 
-            double length = 0;
-            for (var k = 1; k < n; k++) length += line[k - 1].DistanceTo(line[k]);
-
-            // A line cannot be shorter than the straight distance between its end nodes. When it
-            // is, the header was misread, and the edge would act as a shortcut across the field.
-            var straight = nodes[(int)a].DistanceTo(nodes[(int)bb]);
-            if (length < 0.5 * straight && straight > 20) { p += 24 * n - 1; continue; }
-
-            edges.Add(new Edge((int)a, (int)bb, line, length));
+            raw.Add(new RawEdge((int)a, (int)bb, line));
             p += 24 * n - 1;
         }
 
-        return edges.Count == 0 ? null : new TaxiNetwork(nodes, edges);
+        return raw.Count == 0 ? null : Build(nodes, raw);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Joining the lines
+    // ---------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The network from its lines' geometry. THE HEADER'S NODE NUMBERS ARE NOT TRUSTED: in DCS's
+    /// own files (Krasnodar-Center on Caucasus, found with --taxi-check) a header can name a node
+    /// that the line ends 100 m away from, and a route built from the numbers jumps across that gap.
+    /// The lines themselves are right - they are what DCS's AI taxis along - so a line is joined
+    /// where its ends actually are: at a node within <see cref="JoinDistance"/>, at a new node where
+    /// several line ends meet without one, or into the middle of another line (which is split there)
+    /// within <see cref="TeeDistance"/>. A line on its own, touching nothing, is dropped: it cannot
+    /// be part of a route, and a misread one must not catch an aircraft's position.
+    /// </summary>
+    public static TaxiNetwork Build(IReadOnlyList<MapPoint> fileNodes, IReadOnlyList<RawEdge> rawEdges)
+    {
+        var nodes = new List<MapPoint>(fileNodes);
+        int NodeAt(MapPoint point)
+        {
+            int best = -1;
+            var bestDistance = JoinDistance;
+            for (var i = 0; i < nodes.Count; i++)
+            {
+                var d = nodes[i].DistanceTo(point);
+                if (d <= bestDistance) { best = i; bestDistance = d; }
+            }
+            if (best >= 0) return best;
+            nodes.Add(point);
+            return nodes.Count - 1;
+        }
+
+        // Each line's two ends.
+        var lines = rawEdges.Where(r => r.Line.Length >= 2 && LineLength(r.Line) > 0.5).ToList();
+        var ends = lines.Select(r => (A: NodeAt(r.Line[0]), B: NodeAt(r.Line[^1]))).ToList();
+        var mismatches = lines.Select((r, i) => (r, i)).Count(x =>
+            !((x.r.A == ends[x.i].A && x.r.B == ends[x.i].B) || (x.r.A == ends[x.i].B && x.r.B == ends[x.i].A)));
+
+        // T-junctions: a line end on the middle of another line splits that line there.
+        var usedNodes = ends.SelectMany(e => new[] { e.A, e.B }).Distinct().ToList();
+        var splits = lines.Select(_ => new List<(double Along, int Node)>()).ToList();
+        for (var e = 0; e < lines.Count; e++)
+        {
+            var line = lines[e].Line;
+            foreach (var node in usedNodes)
+            {
+                if (node == ends[e].A || node == ends[e].B) continue;
+                var position = nodes[node];
+                double walked = 0, bestAlong = -1, bestDistance = TeeDistance;
+                for (var k = 1; k < line.Length; k++)
+                {
+                    var piece = line[k - 1].DistanceTo(line[k]);
+                    var on = position.ClosestOnSegment(line[k - 1], line[k], out var t);
+                    var d = position.DistanceTo(on);
+                    if (d <= bestDistance) { bestDistance = d; bestAlong = walked + t * piece; }
+                    walked += piece;
+                }
+                // Not within a join distance of the line's own ends: those are joins, not tees.
+                if (bestAlong > JoinDistance && bestAlong < walked - JoinDistance)
+                    splits[e].Add((bestAlong, node));
+            }
+        }
+
+        var edges = new List<Edge>();
+        for (var e = 0; e < lines.Count; e++)
+        {
+            var line = lines[e].Line;
+            var total = LineLength(line);
+            var cuts = splits[e].OrderBy(x => x.Along).ToList();
+            double from = 0;
+            var fromNode = ends[e].A;
+            foreach (var (along, node) in cuts.Append((total, ends[e].B)))
+            {
+                if (along - from < 0.5 && node != ends[e].B) continue;
+                var piece = Piece(line, from, along);
+                edges.Add(new Edge(fromNode, node, piece, LineLength(piece)));
+                from = along;
+                fromNode = node;
+            }
+        }
+
+        // Lines touching nothing at either end.
+        var degree = new int[nodes.Count];
+        foreach (var edge in edges) { degree[edge.A]++; degree[edge.B]++; }
+        var kept = edges.Where(x => x.A < fileNodes.Count || x.B < fileNodes.Count || degree[x.A] > 1 || degree[x.B] > 1).ToList();
+
+        return new TaxiNetwork(nodes, kept)
+        {
+            Stats = new BuildStats(lines.Count, mismatches, nodes.Count - fileNodes.Count, splits.Sum(x => x.Count), edges.Count - kept.Count),
+        };
+    }
+
+    internal static double LineLength(IReadOnlyList<MapPoint> line)
+    {
+        double length = 0;
+        for (var k = 1; k < line.Count; k++) length += line[k - 1].DistanceTo(line[k]);
+        return length;
+    }
+
+    /// <summary>The part of a line between two distances from its first point, with both ends interpolated.</summary>
+    private static MapPoint[] Piece(MapPoint[] line, double from, double to)
+    {
+        var points = new List<MapPoint> { PointOn(line, from) };
+        double walked = 0;
+        for (var k = 1; k < line.Length; k++)
+        {
+            walked += line[k - 1].DistanceTo(line[k]);
+            if (walked > from + 0.01 && walked < to - 0.01) points.Add(line[k]);
+        }
+        points.Add(PointOn(line, to));
+        return points.ToArray();
+    }
+
+    private static MapPoint PointOn(MapPoint[] line, double along)
+    {
+        if (along <= 0) return line[0];
+        double walked = 0;
+        for (var k = 1; k < line.Length; k++)
+        {
+            var piece = line[k - 1].DistanceTo(line[k]);
+            if (walked + piece >= along)
+            {
+                var t = piece < 1e-9 ? 0 : (along - walked) / piece;
+                return new MapPoint(line[k - 1].X + t * (line[k].X - line[k - 1].X), line[k - 1].Z + t * (line[k].Z - line[k - 1].Z));
+            }
+            walked += piece;
+        }
+        return line[^1];
     }
 
     // ---------------------------------------------------------------------------------------
@@ -193,8 +332,11 @@ public sealed class TaxiNetwork
         return best;
     }
 
-    /// <summary>A way through the network: the line to follow and the nodes passed, in order.</summary>
-    public sealed record Way(List<MapPoint> Line, List<int> Nodes, double Length);
+    /// <summary>
+    /// A way through the network: the line to follow, the nodes passed in order and, for each, the
+    /// index in <see cref="Line"/> where it is passed.
+    /// </summary>
+    public sealed record Way(List<MapPoint> Line, List<int> Nodes, List<int> NodeIndices, double Length);
 
     /// <summary>
     /// The shortest way from one point on the network to another, along usable edges only (the
@@ -208,7 +350,7 @@ public sealed class TaxiNetwork
         if (from.Edge == to.Edge)
         {
             var line = Slice(Edges[from.Edge], from.Along, to.Along);
-            return new Way(line, new List<int>(), Math.Abs(to.Along - from.Along));
+            return new Way(line, new List<int>(), new List<int>(), LineLength(line));
         }
 
         // Dijkstra from both ends of the start edge, with what it costs to reach them.
@@ -263,17 +405,23 @@ public sealed class TaxiNetwork
         chain.Reverse();
 
         var path = new List<MapPoint>();
+        var indices = new List<int>();
         var first = chain[0];
         path.AddRange(Slice(startEdge, from.Along, first == startHead ? 0 : startEdge.Length));
-        for (var i = 1; i < chain.Count; i++) Append(path, Oriented(Edges[viaEdge[chain[i]]], chain[i - 1]));
+        indices.Add(path.Count - 1);
+        for (var i = 1; i < chain.Count; i++)
+        {
+            Append(path, Oriented(Edges[viaEdge[chain[i]]], chain[i - 1]));
+            indices.Add(path.Count - 1);
+        }
         Append(path, Slice(goal, entry == goalHead ? 0 : goal.Length, to.Along));
 
-        return new Way(path, chain, Math.Min(viaHead, viaTail));
+        // The length of the line itself: what is said and what is drawn can never disagree.
+        return new Way(path, chain, indices, LineLength(path));
     }
 
-    /// <summary>The node at the first point of an edge's line.</summary>
-    internal int HeadNode(Edge edge) =>
-        edge.Line[0].DistanceTo(Nodes[edge.A]) <= edge.Line[0].DistanceTo(Nodes[edge.B]) ? edge.A : edge.B;
+    /// <summary>The node at the first point of an edge's line - <see cref="Edge.A"/> by construction.</summary>
+    internal static int HeadNode(Edge edge) => edge.A;
 
     private static int Other(Edge edge, int node) => edge.A == node ? edge.B : edge.A;
 
@@ -314,13 +462,9 @@ public sealed class TaxiNetwork
         return edge.Line[^1];
     }
 
-    /// <summary>An edge's line starting at the given node - stored lines run either way.</summary>
-    private MapPoint[] Oriented(Edge edge, int fromNode)
-    {
-        var start = Nodes[fromNode];
-        var forward = edge.Line[0].DistanceTo(start) <= edge.Line[^1].DistanceTo(start);
-        return forward ? edge.Line : edge.Line.Reverse().ToArray();
-    }
+    /// <summary>An edge's line starting at the given node.</summary>
+    private static MapPoint[] Oriented(Edge edge, int fromNode) =>
+        edge.A == fromNode ? edge.Line : edge.Line.Reverse().ToArray();
 
     private static void Append(List<MapPoint> path, IEnumerable<MapPoint> points)
     {

@@ -905,7 +905,7 @@ That third reply is worth knowing about: a name mismatch is otherwise invisible,
 | *"Overlord, Kobuleti ATIS"* | *"Kobuleti information, wind two one zero at eight knots, temperature one five, QNH one zero one three, altimeter two niner niner two, runway in use two five."* |
 | *"Overlord, runway in use"* (no airfield named) | The airfield nearest your aircraft. |
 
-The runway is the end with the most headwind, from live mission weather. Needs `evalEnabled = true` on the DCS-gRPC server for the runway part — see [chapter 8.4](#84-runway-in-use-and-atis). Taxiway instructions are not possible: DCS doesn't expose taxiways at all.
+The runway is the end with the most headwind, from live mission weather. Needs `evalEnabled = true` on the DCS-gRPC server for the runway part — see [chapter 8.4](#84-runway-in-use-and-atis). Taxi instructions are being prepared from DCS's own taxi networks — see [Taxi networks](#taxi-networks-preparing-taxi-instructions).
 
 ### Threat circle: a standing watch
 
@@ -1145,9 +1145,13 @@ Taxi instructions are being built in stages. This first stage teaches the bot to
 Darkstar.exe --taxi-check
 ```
 
-Run it on the server while a mission is running (DCS-gRPC with `evalEnabled = true`, as for the runway in use). It writes `taxi-check\taxi-check-<map>.html` next to `Darkstar.exe`: for every airfield whether a network was found, sample routes from three stands to the holding point of every runway direction and back to a free stand — in the words the tower will use — and a drawing of the field with the route in blue. `Darkstar.exe --taxi-check Batumi` checks one airfield.
+Run it on the server while a mission is running (DCS-gRPC with `evalEnabled = true` in `dcs-grpc.lua`, as for the runway in use — see [8.4](#84-runway-in-use-and-atis)). It writes `taxi-check\taxi-check-<map>.html` next to `Darkstar.exe`: for every airfield whether a network was found, sample routes from three stands to the holding point of every runway direction and back to a free stand — in the words the tower will use — and a drawing of the field: every route in light blue, one of them bold, red dots where to hold short of a runway, the runway's stretch past its painted ends dashed. `Darkstar.exe --taxi-check Batumi` checks one airfield.
 
 **Where the networks come from:** every map ships one file per airfield, `Mods\terrains\<map>\AirfieldsTaxiways\*.rn4`, which DCS uses to taxi AI aircraft. The bot reads them from the DCS installation **on its own machine** and never copies them anywhere. Their format is not documented; the reader follows the work of DCS-ATC, whose author worked it out. They contain no taxiway names, so instructions will name distances and turns, not *via Alpha, Bravo*.
+
+**One mission per map:** the check needs a running mission on the map it reads, but nothing in it. `dcs\Missions\TaxiCheck` next to `Darkstar.exe` holds an empty mission for each map — Caucasus, Nevada, Normandy, Persian Gulf, The Channel, Syria, Mariana Islands, South Atlantic, Sinai, Kola, Afghanistan, Iraq — with no units, no slots and no script. Load them one after another on the server (WebGUI, or copy them into the server's `Missions` folder), run `Darkstar.exe --taxi-check` each time, and every map gets its own `taxi-check-<map>.html`. A map that is not installed is refused by DCS; skip it.
+
+DCS-gRPC has to start by itself (`autostart = true`, chapter 8.1), and the mission must not be paused — a server set to pause without clients answers nothing until you unpause it.
 
 **Finding DCS:** `DcsInstallFolder` (CH8), or automatically — the folder the chat bridge hook reports (update the hook on CH8 to get this; it writes `dcs-folder.txt` into the bridge folder), the registry, Steam and the usual folders. A bot running as a Windows service sees none of your registry, which is what the hook is for. The report lists every place it looked.
 
@@ -1292,17 +1296,19 @@ The reply always names the airfield it used, and the log line says how it was ch
 
 Wind, temperature and pressure have proper DCS-gRPC calls. **Runway headings do not.** They exist only as `Airbase.getRunways()` inside DCS, which DCS-gRPC exposes exclusively through its `Eval` method — and `Eval` is **disabled by default**.
 
-So in the DCS-gRPC server configuration:
+So, on the machine DCS-gRPC runs on, in `Saved Games\DCS\Config\dcs-grpc.lua` — on a dedicated server the Saved Games folder of the server, e.g. `Saved Games\DCS.server\Config\` — add the line:
 
 ```lua
 evalEnabled = true
 ```
 
-Then restart the mission. Without it the bot still reports the weather and says *"runway unknown"* — and writes one log line naming exactly this setting rather than failing silently.
+The file is optional and often does not exist yet: then create it as a plain text file with just this line (with Notepad, watch that it does not become `dcs-grpc.lua.txt`). If it exists, change an existing `evalEnabled = false` rather than adding a second line. Lines already in it, such as `autostart = true`, stay.
+
+DCS-gRPC reads the file when it starts, so restart the mission (or DCS) afterwards. Without it the bot still reports the weather and says *"runway unknown"* — and writes one log line naming exactly this setting rather than failing silently.
 
 Since `Eval` runs arbitrary Lua, it is worth knowing what the bot actually does with it:
 
-- The Lua is a **constant in the source** (`DcsAirfieldService.RunwayQueryLua`). Nothing a pilot says, and nothing from any configuration field, is ever pasted into it — the snippet asks for *all* airfields at once precisely so that no airfield name has to be interpolated.
+- The Lua is a **constant in the source** — `DcsAirfieldService.RunwayQueryLua` for the runway in use, `TaxiData.QueryLua` for the taxi check (runways and parking spots of all airfields). Nothing a pilot says, and nothing from any configuration field, is ever pasted into it — the snippet asks for *all* airfields at once precisely so that no airfield name has to be interpolated.
 - It only **reads**. No unit is spawned, no flag is set, no message is sent.
 - It runs **once per mission**. Runways don't move, so the result is cached until the DCS session changes.
 
@@ -1312,7 +1318,7 @@ A test asserts these properties on every build.
 
 Each runway strip can be used from either end. For every end the bot works out the wind component along it and picks the most headwind — which is what "runway in use" means. Exact ties (dead calm, or a pure crosswind) are broken by the smaller crosswind first, then the longer runway, so the answer doesn't depend on the order DCS happened to list the strips in.
 
-The designator is the magnetic heading rounded to the nearest ten, with 0 becoming 36. Where DCS supplies its own name for the strip and it agrees to within one, that name is used instead — it is what the terrain's charts and your kneeboard show, including a `L`/`R` suffix.
+The designator is the magnetic heading rounded to the nearest ten, with 0 becoming 36. Where DCS supplies its own name for the strip and it agrees to within one, that name is used instead — it is what the terrain's charts and your kneeboard show, including a `L`/`R` suffix. DCS names only one end; the other is that number plus 18 with `L`/`R` swapped (Krymsk `4` → `04` and `22`), not the heading rounded again, which with the declination can land on a number no chart has. Always two digits.
 
 Bearings follow `DcsIntelMagneticBearings` like everywhere else: the wind DCS reports is true, and is converted to magnetic for the report unless you turned that off.
 

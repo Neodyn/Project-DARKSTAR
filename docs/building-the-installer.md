@@ -202,7 +202,7 @@ Because `Setup.iss` packs those folders wholesale, whatever a NuGet package deci
     [OK] publish folders inventoried (warnings above, if any, are advisory)
 ```
 
-It warns — without failing the build — when a file turns up whose extension a running bot has no use for, and separately when a localized resource folder survived, which is how you'd notice that one of the two properties above got lost in a merge. It never fails the build on its own: a new file type may well be legitimate, and only a person can tell which.
+It warns — without failing the build — when a file turns up whose extension a running bot has no use for (the Lua hooks and the taxi-check missions, `.miz`, are expected), and separately when a localized resource folder survived, which is how you'd notice that one of the two properties above got lost in a merge. It never fails the build on its own: a new file type may well be legitimate, and only a person can tell which.
 
 ### Whisper's native binaries, and why they are not in the installer
 

@@ -562,9 +562,10 @@ in hectopascals, inches or both, the two distances that let a pilot's own positi
 airfield instead of its spoken name, the two fallback replies, and a **Show reply** test that
 prints the sentence plus which airfield was used, the wind, and why that runway won.
 
-> The panel states that runway headings need `evalEnabled = true` on the DCS-gRPC server — they
-> come from `Airbase.getRunways()`, reachable only through `Eval`. Without it the weather still
-> works and the runway is reported as unknown. Taxiways are not available from DCS at all.
+> The panel states that runway headings need `evalEnabled = true` in `Saved Games\DCS\Config\dcs-grpc.lua`
+> on the DCS machine — they come from `Airbase.getRunways()`, reachable only through `Eval`.
+> Without it the weather still works and the runway is reported as unknown. Taxi networks are
+> not in DCS-gRPC: they come from the DCS installation (the folder field under Server & test).
 
 **The F10 menu** offers the same calls as a menu in the game, for the pilot the speech recognition
 cannot understand: the master switch, the menu's name, whether the answer comes back over the

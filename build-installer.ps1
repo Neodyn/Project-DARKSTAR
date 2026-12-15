@@ -527,7 +527,8 @@ function Show-PublishInventory($path, $label) {
                   ".html", ".htm", ".css", ".js", ".mjs", ".map",
                   ".woff", ".woff2", ".ttf", ".eot", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".ico",
                   ".wasm", ".dat", ".br", ".gz", ".txt",
-                  ".lua")   # the DCS hooks that travel with the bot, dcs\Scripts\Hooks
+                  ".lua",   # the DCS hooks that travel with the bot, dcs\Scripts\Hooks
+                  ".miz")   # the empty missions for the taxi check, dcs\Missions\TaxiCheck
 
     $unexpected = $files | Where-Object { $expected -notcontains $_.Extension.ToLowerInvariant() }
     if ($unexpected) {

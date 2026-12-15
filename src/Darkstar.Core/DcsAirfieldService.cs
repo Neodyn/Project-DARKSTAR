@@ -446,7 +446,7 @@ public sealed class DcsAirfieldService
             // DCS-gRPC ships with eval turned off. Say exactly what to change, once.
             _evalRefused = true;
             Logger.Log("[Airfield] The DCS-gRPC server refuses Eval, so runway headings can't be read.");
-            Logger.Log("  Set \"evalEnabled = true\" in the DCS-gRPC server configuration and restart the mission.");
+            Logger.Log("  Set \"evalEnabled = true\" in Saved Games\\DCS\\Config\\dcs-grpc.lua on the DCS machine (create the file if missing) and restart the mission.");
             Logger.Log("  Wind, temperature and pressure still work; only the runway in use is missing.");
             return new Dictionary<string, List<Runway>>();
         }
@@ -769,7 +769,8 @@ public sealed class DcsAirfieldService
     /// DCS's own <c>Name</c> for the strip is preferred when it agrees to within one - it is what
     /// that terrain's charts show, and trusting it keeps the bot consistent with the kneeboard
     /// even where the magnetic model differs slightly. When it names the other end of the strip,
-    /// or is missing, the computed value is used.
+    /// this end is that number plus 18 (side swapped); when it fits neither, or is missing, the
+    /// computed value is used. Always two digits: "4" is said "04".
     /// </summary>
     internal static string DesignatorFor(double magneticHeading, string? dcsName)
     {
@@ -779,13 +780,22 @@ public sealed class DcsAirfieldService
 
         if (!string.IsNullOrWhiteSpace(dcsName))
         {
-            // Names look like "13", "31L", "04R" - take the leading digits.
-            var digits = new string(dcsName.TrimStart().TakeWhile(char.IsDigit).ToArray());
-            if (int.TryParse(digits, out var named) && named is >= 1 and <= 36)
+            // Names look like "13", "31L", "04R", and sometimes "4" - the leading digits, then a side.
+            var trimmed = dcsName.Trim();
+            var digits = new string(trimmed.TakeWhile(char.IsDigit).ToArray());
+            var side = trimmed[digits.Length..].Trim().ToUpperInvariant();
+            if (int.TryParse(digits, out var named) && named is >= 1 and <= 36 && side is "" or "L" or "R" or "C")
             {
-                var difference = Math.Min(Math.Abs(named - computed), 36 - Math.Abs(named - computed));
-                if (difference <= 1)
-                    return dcsName.Trim();
+                static int Apart(int a, int b) => Math.Min(Math.Abs(a - b), 36 - Math.Abs(a - b));
+                if (Apart(named, computed) <= 1)
+                    return named.ToString("00", CultureInfo.InvariantCulture) + side;
+
+                // DCS names one end of a strip. The other end is that number plus 18, with the
+                // side swapped - not the heading rounded again, which with the declination lands
+                // on numbers no chart has (Krymsk's 22 came out as 23, Kutaisi's 07 as 08).
+                var reciprocal = named > 18 ? named - 18 : named + 18;
+                if (Apart(reciprocal, computed) <= 1)
+                    return reciprocal.ToString("00", CultureInfo.InvariantCulture) + side switch { "L" => "R", "R" => "L", _ => side };
             }
         }
 

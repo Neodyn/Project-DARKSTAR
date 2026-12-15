@@ -34,6 +34,7 @@ See the [README](../README.md#project-structure) for the folder layout. The proj
   - `WheelPainter.cs` draws the wheel — the window and `WheelPreview.cs` (`Darkstar.Wheel.exe --wheel-png <file>`) share it, so the PNG shows exactly what DCS would.
   - Fonts are made once per wheel size and the bitmap is kept between frames; the hat reports 30 times a second, and an unchanged highlight is not redrawn.
 - **`Darkstar.Tests`** (`src/Darkstar.Tests/`) — the test suite. References `Darkstar.Core` only; see below.
+- **`dcs/Missions/TaxiCheck/`** — the empty missions for `--taxi-check`, one per map, linked into the bot's output like the chat bridge hook. They are generated: change `tools/taxi-check-missions/make_missions.py` (standard library only, byte-identical output on every run) and run it, never edit a `.miz` by hand. A new map is one line in its `MAPS` list, with the theatre name from that terrain's `entry.lua` (`self_ID`).
 
 ### Where things live
 
@@ -95,9 +96,9 @@ The bot (`src/Darkstar.Bot/`):
 | `TowerPlan.cs` | Turning a mission's airfields into one tower radio each. Pure; the GUI applies the result. |
 | `FrequencyAnnouncer.cs` | F10 markers and the startup message that tell pilots the generated frequencies. |
 | `TuneInGreeting.cs` | Greeting a pilot who tunes onto a frequency — and, mostly, deciding when not to. |
-| `TaxiNetwork.cs` | One airfield's taxi network from DCS's `.rn4` file — the reader follows DCS-ATC's reverse engineering of the undocumented format (Rollnetz.cs, GPL-3.0) — plus snapping to it and Dijkstra routing along usable edges. Lines may be stored either way; "along" always counts from a line's first point. |
+| `TaxiNetwork.cs` | One airfield's taxi network from DCS's `.rn4` file — the reader follows DCS-ATC's reverse engineering of the undocumented format (Rollnetz.cs, GPL-3.0) — plus snapping to it and Dijkstra routing along usable edges. **Joined by geometry, not by the header's node numbers** (`Build`): DCS's own files have headers naming nodes the line ends 100 m away from. A line joins where its ends are — a node within 5 m, a new node, or a T-junction in another line within 2 m. `Edge.A` is always the node at the line's first point. |
 | `TaxiAirfield.cs` | Runways, stands and airfields in map coordinates (x north, z east, as DCS and the `.rn4` files use), the Eval query that reads them, and matching networks to airfields by content. |
-| `TaxiPlanner.cs` | Routes without names: the holding point drawn on the hold line nearest the start of the runway, the route there or to the nearest free stand, the turns at junctions and every runway crossed with where to hold short. Runway edges are never part of a route. |
+| `TaxiPlanner.cs` | Routes without names: the holding point drawn on the hold line nearest the start of the runway, the route there or to the nearest free stand, the turns at junctions and every runway crossed with where to hold short. Runway lines (`LayoutOf`, including those running past the ends DCS reports — `RunwayZone`) are never part of a route; distances to a runway are to its stretched centreline, so a taxiway joining at an end has a holding point too. |
 | `DcsInstall.cs` | Finding the DCS installation (config, chat bridge hook, registry incl. other users' profiles, Steam, usual folders) and a map's folder under `Mods\terrains` (via `entry.lua` when the names differ). |
 | `DcsTaxiService.cs` | Map, airfields and declination from DCS-gRPC plus the map's networks, in one snapshot. |
 | `TaxiCheck.cs` | The `--taxi-check` report: per airfield the match, sample routes with the clearance text, and an SVG drawing. |
@@ -167,7 +168,7 @@ One command, a readable transcript, exit code 0 when every assertion held. No SR
 | `PilotNameTests.cs` | Matching an SRS name to a DCS pilot, rule by rule, including the cases it must refuse. |
 | `AirfieldTests.cs` | Runway selection, ATIS units, the radio roles and the handoff. |
 | `TranscriptCorrectionTests.cs` | The spelling table held to spelling only, the operator's corrections and their limits, near-miss callsigns (and that request words never become names), flight numbers said as one number, both files on disk, the list of misses, and where it is all wired in. |
-| `TaxiNetworkTests.cs` | A small airfield built in the test and written as a `.rn4` file in the layout the reader expects (no real file is ever in the repo): reading, lines stored either way, holding points, routes with turns and crossings, parking, matching, the report, finding DCS. |
+| `TaxiNetworkTests.cs` | A small airfield built in the test and written as a `.rn4` file in the layout the reader expects (no real file is ever in the repo): reading, lines stored either way, header numbers that lie, runway lines past the ends, T-junctions, one straight segment across a runway, leaving a runway, holding points, routes with turns and crossings, parking, matching, the report, finding DCS. Every case from a real report gets one here. |
 | `TowerCallsTests.cs` | Which tower speaks for which airbase (named, single, FARP, ambiguous), who counts as listening, the sentences, touch-and-go, bounce and repeat rules, the conversion from the DCS event, and the wiring. |
 | `PiperTests.cs` | Piper names and the catalogue (pinned revision, licences), the folder rules and what counts as a downloaded voice, the command line, WAV reading and the Ogg stream (closed, no sample short), zip entries kept inside their folder, and the fallback to a spoken reply. |
 | `VoicePreviewTests.cs` | The Listen buttons: the sample sentences, `{callsign}` and the length limit, the stand-in for an empty voice, the failure lines, and that the editor plays through one registered player that never throws. |

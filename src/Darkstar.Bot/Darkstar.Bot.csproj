@@ -107,4 +107,16 @@
           CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!--
+    Empty missions, one per map, for Darkstar.exe taxi-check (written by
+    tools\taxi-check-missions\make_missions.py). They travel with the bot for the same reason as the
+    hook: the server that runs the check is where they are needed.
+  -->
+  <ItemGroup>
+    <None Include="..\..\dcs\Missions\TaxiCheck\*.miz"
+          Link="dcs\Missions\TaxiCheck\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

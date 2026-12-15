@@ -55,6 +55,11 @@ internal static class AirfieldTests
         Eq("the opposite end is not taken from DCS's name", DcsAirfieldService.DesignatorFor(310, "13"), "31");
         Eq("nonsense in the name is ignored", DcsAirfieldService.DesignatorFor(130, "runway"), "13");
         Eq("an out-of-range name is ignored", DcsAirfieldService.DesignatorFor(130, "99"), "13");
+        Eq("DCS's \"4\" is said with its leading zero", DcsAirfieldService.DesignatorFor(40, "4"), "04");
+        Eq("the other end of DCS's \"4\" is 22, as charted - not the rounded heading", DcsAirfieldService.DesignatorFor(227, "4"), "22");
+        Eq("the other end of \"25\" is 07 even when the heading rounds to 08", DcsAirfieldService.DesignatorFor(76, "25"), "07");
+        Eq("the other end of \"13L\" is 31R", DcsAirfieldService.DesignatorFor(312, "13L"), "31R");
+        Eq("a name that fits neither end is ignored", DcsAirfieldService.DesignatorFor(90, "13"), "09");
 
         // --- runway selection -----------------------------------------------------------------------
 

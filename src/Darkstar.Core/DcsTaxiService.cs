@@ -48,13 +48,13 @@ public static class DcsTaxiService
         try
         {
             var response = await new CustomService.CustomServiceClient(channel)
-                .EvalAsync(new EvalRequest { Lua = TaxiData.Query() }, headers, Deadline(), token);
+                .EvalAsync(new EvalRequest { Lua = TaxiData.QueryLua }, headers, Deadline(), token);
             airfields = TaxiData.Parse(response.Json);
             if (airfields.Count == 0) problems.Add("The mission reported no airbases.");
         }
         catch (RpcException ex) when (ex.StatusCode == StatusCode.PermissionDenied)
         {
-            problems.Add("DCS-gRPC refuses Eval. Set \"evalEnabled = true\" in its configuration and restart the mission - " +
+            problems.Add("DCS-gRPC refuses Eval. Set \"evalEnabled = true\" in Saved Games\\DCS\\Config\\dcs-grpc.lua on the DCS machine and restart the mission - " +
                          "runways and parking spots come from there.");
         }
         catch (RpcException ex)

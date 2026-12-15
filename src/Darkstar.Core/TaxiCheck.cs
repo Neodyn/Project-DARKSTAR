@@ -16,7 +16,11 @@ public static class TaxiCheck
 {
     /// <summary>One airfield's result, for the summary table and the tests.</summary>
     public sealed record FieldResult(TaxiAirfield Field, int RoutesTried, int RoutesFound, List<string> Lines,
-        TaxiPlanner.Plan? Sample, MapPoint? SampleStart);
+        TaxiPlanner.Plan? Sample, MapPoint? SampleStart)
+    {
+        /// <summary>Every route found, drawn thin under the sample so a wrong one stands out.</summary>
+        public List<TaxiPlanner.Plan> Routes { get; init; } = new();
+    }
 
     /// <summary>The sentence the tower would say for a plan - the wording requests will use.</summary>
     public static string Clearance(string designator, TaxiPlanner.Plan plan, double declination)
@@ -52,6 +56,14 @@ public static class TaxiCheck
         var onNodes = field.Stands.Count(s => network.Nodes.Any(n => n.DistanceTo(s.Position) < 1));
         lines.Add($"Network {Path.GetFileName(network.Source)}: {network.Nodes.Count} nodes, {network.Edges.Count} taxi lines, " +
                   $"match score {field.MatchScore}; {onNodes} of {field.Stands.Count} stands sit on a node.");
+        if (network.Stats is { } stats)
+            lines.Add($"Joined by geometry: {stats.Lines} lines in the file, {stats.HeaderMismatches} whose header names other nodes than their ends, " +
+                      $"{stats.AddedNodes} junctions without a node, {stats.TeeSplits} T-junctions, {stats.Dropped} lines touching nothing.");
+        var layout = TaxiPlanner.LayoutOf(network, field.Runways);
+        foreach (var zone in layout.Zones)
+            lines.Add($"Runway {zone.Runway.Name}: {zone.Lines} runway lines, " +
+                      $"running {-(zone.AlongMin + zone.Runway.Length / 2):0} m and {zone.AlongMax - zone.Runway.Length / 2:0} m past the two ends DCS reports, " +
+                      $"{TaxiPlanner.Entries(network, zone.Runway, field.Runways).Count} holding points.");
 
         // A few stands spread over the field, so one dead corner does not pass for the whole.
         var airplaneStands = field.Stands.Where(s => s.ForAirplanes).OrderBy(s => s.Index).ToList();
@@ -62,6 +74,7 @@ public static class TaxiCheck
         int tried = 0, found = 0;
         TaxiPlanner.Plan? sample = null;
         MapPoint? sampleStart = null;
+        var routes = new List<TaxiPlanner.Plan>();
 
         foreach (var runway in field.Runways)
         {
@@ -77,6 +90,7 @@ public static class TaxiCheck
                     if (plan.Ok)
                     {
                         found++;
+                        routes.Add(plan);
                         sample ??= plan;
                         sampleStart ??= start;
                         lines.Add($"Runway {designator} from {label}: {Clearance(designator, plan, declination)}");
@@ -102,7 +116,7 @@ public static class TaxiCheck
         }
 
         if (field.Runways.Count == 0) lines.Add("DCS reported no runways for this airfield.");
-        return new FieldResult(field, tried, found, lines, sample, sampleStart);
+        return new FieldResult(field, tried, found, lines, sample, sampleStart) { Routes = routes };
     }
 
     /// <summary>The whole report as an HTML page, a drawing per airfield with a network.</summary>
@@ -138,7 +152,7 @@ public static class TaxiCheck
             html.Append($"<h2 id=\"{Anchor(r.Field.Name)}\">{E(r.Field.Name)}</h2><ul>");
             foreach (var line in r.Lines) html.Append($"<li>{E(line)}</li>");
             html.Append("</ul>");
-            if (r.Field.Network != null) html.Append(Svg(r.Field, r.Sample, r.SampleStart));
+            if (r.Field.Network != null) html.Append(Svg(r.Field, r.Sample, r.SampleStart, r.Routes));
         }
 
         if (snapshot.DcsLooked.Count > 0)
@@ -155,9 +169,10 @@ public static class TaxiCheck
     /// stands as dots, holding points orange, the sample route blue from a green start.
     /// North is up.
     /// </summary>
-    public static string Svg(TaxiAirfield field, TaxiPlanner.Plan? route, MapPoint? start)
+    public static string Svg(TaxiAirfield field, TaxiPlanner.Plan? route, MapPoint? start, IReadOnlyList<TaxiPlanner.Plan>? others = null)
     {
         var network = field.Network!;
+        var layout = TaxiPlanner.LayoutOf(network, field.Runways);
         var points = network.Nodes.Concat(network.Edges.SelectMany(e => e.Line)).ToList();
         double minX = points.Min(p => p.X) - 100, maxX = points.Max(p => p.X) + 100;
         double minZ = points.Min(p => p.Z) - 100, maxZ = points.Max(p => p.Z) + 100;
@@ -179,11 +194,17 @@ public static class TaxiCheck
             var corners = new[] { Corner(-runway.Length / 2, -runway.Width / 2), Corner(runway.Length / 2, -runway.Width / 2),
                                   Corner(runway.Length / 2, runway.Width / 2), Corner(-runway.Length / 2, runway.Width / 2) };
             svg.Append($"<polygon points=\"{Line(corners)}\" fill=\"#3a3f44\" stroke=\"#6d7378\" stroke-width=\"1\"/>");
+
+            // Where the network's runway runs past the ends DCS reports: dashed.
+            var zone = layout.ZoneOf(runway);
+            var stretched = new[] { Corner(zone.AlongMin, -runway.Width / 2), Corner(zone.AlongMax, -runway.Width / 2),
+                                    Corner(zone.AlongMax, runway.Width / 2), Corner(zone.AlongMin, runway.Width / 2) };
+            svg.Append($"<polygon points=\"{Line(stretched)}\" fill=\"none\" stroke=\"#6d7378\" stroke-width=\"1\" stroke-dasharray=\"4 3\"/>");
         }
 
         foreach (var edge in network.Edges)
         {
-            var onRunway = TaxiPlanner.IsRunwayEdge(edge, field.Runways);
+            var onRunway = layout.RunwayEdges.Contains(edge);
             svg.Append($"<polyline points=\"{Line(edge.Line)}\" fill=\"none\" stroke=\"{(onRunway ? "#8d3b3b" : "#8a939b")}\" stroke-width=\"1.5\"/>");
         }
 
@@ -195,6 +216,10 @@ public static class TaxiCheck
             foreach (var entry in TaxiPlanner.Entries(network, runway, field.Runways))
                 svg.Append($"<circle cx=\"{F((entry.Point.Z - minZ) * scale)}\" cy=\"{F((maxX - entry.Point.X) * scale)}\" r=\"4\" fill=\"none\" stroke=\"#ffa726\" stroke-width=\"2\"/>");
 
+        foreach (var other in others ?? Array.Empty<TaxiPlanner.Plan>())
+            if (!ReferenceEquals(other, route))
+                svg.Append($"<polyline points=\"{Line(other.Line)}\" fill=\"none\" stroke=\"#42a5f5\" stroke-opacity=\"0.35\" stroke-width=\"2\"/>");
+
         if (route is { Ok: true })
         {
             svg.Append($"<polyline points=\"{Line(route.Line)}\" fill=\"none\" stroke=\"#42a5f5\" stroke-width=\"3.5\" stroke-linejoin=\"round\"/>");
@@ -205,6 +230,11 @@ public static class TaxiCheck
             {
                 var at = TaxiPlanner.PointAt(route.Line, cumulative, turn.At);
                 svg.Append($"<text x=\"{F((at.Z - minZ) * scale + 6)}\" y=\"{F((maxX - at.X) * scale - 6)}\" fill=\"#90caf9\" font-size=\"12\">{(turn.Left ? "L" : "R")}</text>");
+            }
+            foreach (var crossing in route.Crossings)
+            {
+                var at = TaxiPlanner.PointAt(route.Line, cumulative, crossing.HoldAt);
+                svg.Append($"<circle cx=\"{F((at.Z - minZ) * scale)}\" cy=\"{F((maxX - at.X) * scale)}\" r=\"5\" fill=\"#ef5350\"><title>hold short runway {crossing.Runway.Name}</title></circle>");
             }
         }
 
