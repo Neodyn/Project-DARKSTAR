@@ -119,4 +119,32 @@ internal static class Native
 
     [DllImport("winmm.dll")]
     internal static extern int joyGetPosEx(int uJoyID, ref JOYINFOEX pji);
+
+    // ---- Saved Games ---------------------------------------------------------------------------
+
+    /// <summary>FOLDERID_SavedGames - .NET has no Environment.SpecialFolder for it.</summary>
+    internal static readonly Guid FOLDERID_SavedGames = new("4C5C32FF-BB9D-43b0-B5B4-2D72E54EAAA4");
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    internal static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid rfid, uint dwFlags,
+        IntPtr hToken, out string pszPath);
+
+    /// <summary>
+    /// The user's Saved Games folder - where DCS keeps its own (DCS, DCS.openbeta). Moved folders
+    /// (another drive, OneDrive) are found through Windows; the usual place is only the fallback.
+    /// </summary>
+    internal static string SavedGamesFolder()
+    {
+        try
+        {
+            if (SHGetKnownFolderPath(FOLDERID_SavedGames, 0, IntPtr.Zero, out var path) == 0 && !string.IsNullOrWhiteSpace(path))
+                return path;
+        }
+        catch (Exception)
+        {
+            // fall through to the usual place
+        }
+
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Saved Games");
+    }
 }

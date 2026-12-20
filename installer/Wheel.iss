@@ -107,6 +107,9 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Icons]
 Name: "{group}\Darkstar Radio Wheel"; Filename: "{app}\{#MyWheelExe}"
+; For a key or button learnt that cannot be pressed any more: back to Scroll Lock, keeping the
+; callsign. With the wheel running it opens its status window instead, which has the same reset.
+Name: "{group}\Reset the Darkstar Radio Wheel's keys"; Filename: "{app}\{#MyWheelExe}"; Parameters: "--reset"
 Name: "{group}\Uninstall the Darkstar Radio Wheel"; Filename: "{uninstallexe}"
 Name: "{userdesktop}\Darkstar Radio Wheel"; Filename: "{app}\{#MyWheelExe}"; Tasks: desktopicon
 ; A Startup-folder shortcut rather than a Run key: it is visible and removable in the place

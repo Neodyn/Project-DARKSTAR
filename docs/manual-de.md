@@ -176,7 +176,7 @@ Alles oben passiert auf dem Server. Ein Pilot, der das Funkrad möchte, installi
 
 1. Als normaler Benutzer ausführen — es installiert ins eigene Benutzerprofil und fragt nur nach Administratorrechten, wenn die .NET 8 Desktop Runtime fehlt.
 2. Auf der Seite *DCS hook* jedes DCS anhaken, mit dem der Pilot fliegt (`DCS`, `DCS.openbeta`, …). Der Hook kommt jeweils nach `Scripts\Hooks`.
-3. DCS einmal neu starten, dann über das Symbol im Infobereich die Rad-Taste oder den HOTAS-Knopf anlernen.
+3. DCS einmal neu starten. Beim ersten Start öffnet das Rad sein Statusfenster: Es zeigt die Rad-Taste (Rollen) mit einer Lampe, die leuchtet, solange sie gedrückt ist, lernt eine andere Taste oder einen HOTAS-Knopf an und listet, ob der Hook an seinem Platz ist.
 
 Auf dem Server muss die Chat-Brücke eingeschaltet sein — die Anfragen des Rads kommen als Chat an. Einzelheiten, Bedienung und Einstellungen: [8.8](#88-das-funkrad-für-den-pc-des-piloten).
 
@@ -1462,10 +1462,17 @@ Das Funkrad ist ein kleines Programm auf dem PC des **Piloten**. Es zeigt die Ca
 
 1. **`DARKSTAR-Wheel-Setup-<Version>.exe`** ausführen — der Serverbetreiber baut es zusammen mit dem Server-Installer und gibt es weiter (siehe unten). Keine Administratorrechte nötig. Auf der Seite *DCS hook* jedes DCS anhaken, mit dem der Pilot fliegt; das Setup listet, was es unter `Saved Games` findet (`DCS`, `DCS.openbeta`, …), und legt `Darkstar-Wheel.lua` in dessen `Scripts\Hooks`. DCS einmal neu starten.
 2. *Start the radio wheel with Windows* angehakt lassen, damit das Rad da ist, wann immer DCS läuft. Nur eine fehlende .NET 8 Desktop Runtime lässt Windows um Erlaubnis fragen, um sie zu installieren.
-3. Das Rad starten (das Setup startet es am Ende). Das Symbol sitzt im Infobereich; Rechtsklick, *Learn the wheel key or joystick button…* wählen und die gewünschte Taste oder HOTAS-Taste drücken. Ohne das öffnet **Rollen** (Scroll Lock) das Rad.
+3. Das Rad starten (das Setup startet es am Ende). Beim ersten Mal öffnet sich sein **Statusfenster** von selbst — siehe unten. **Rollen** (Scroll Lock) öffnet das Rad, solange keine andere Taste angelernt ist; ein HOTAS-Knopf ist freiwillig. Später öffnet sich das Fenster per Doppelklick auf das Symbol im Infobereich, über *Status and keys…* in seinem Menü oder durch erneutes Starten des Rads aus dem Startmenü.
 4. Heißt der Bot auf dem Server nicht *Overlord*: Rechtsklick → *Open the settings file* und `Callsign` ändern.
 
 DCS muss **im Fenster oder randlos** laufen (Standard). Ein exklusives Vollbild-DCS verdeckt jedes andere Fenster, das Rad eingeschlossen.
+
+**Das Statusfenster** sagt, was das Rad öffnet und ob eine Auswahl den Server erreichen kann:
+
+- **Opens the wheel:** Taste und Joystick-Knopf, jeweils mit einer Lampe, die leuchtet, solange sie gedrückt sind — drücken und hinsehen. *Learn key* und *Learn button* warten 15 Sekunden auf den Druck (`Esc` bricht ab); *No key* und *No button* löschen eines davon. Das Kästchen darunter entscheidet, ob der Coolie-Hat dieses Joysticks Segmente wählt.
+- **Checks**, grün, orange oder rot, jeweils mit dem, was zu tun ist: der Tastatur-Hook, der Joystick angesteckt, der Hook in jedem DCS unter `Saved Games` (fehlt, oder älter als der, mit dem das Rad kam), ob DCS läuft, was der Server zuletzt als beantwortet gemeldet hat, und Auswahlen, die nie gesendet wurden — *Discard unsent picks* löscht sie, damit keine alte Auswahl beim nächsten Missionsstart hinausgeht.
+- **Try the wheel** öffnet das Rad über diesem Bildschirm ohne DCS, mit allen Tasten, Hat und Knopf — und sendet nichts; die Nabe sagt, was hinausgegangen wäre. `Esc` schließt es.
+- **Reset…** bietet *Keys, button and size* (Rollen, kein Knopf, Hat an, normale Größe, kein letzter Call; das Rufzeichen bleibt) oder *Everything* (auch Rufzeichen, Marker und Radien). Die Datei davor bleibt als `wheel.json.bak`. Das Startmenü hat das Erste als *Reset the Darkstar Radio Wheel's keys* — für eine angelernte Taste, die sich nicht mehr drücken lässt.
 
 | Eingabe | Was sie tut |
 |---|---|
@@ -1491,8 +1498,8 @@ Woher das kommt: Nach der ersten Auswahl eines Piloten aus dem Rad schickt der S
 |---|---|---|
 | `Callsign` | `Overlord` | Welches Rufzeichen des Bots das Rad anspricht. Eines genügt: Der Bot antwortet auf dem Funkgerät, das den Call bedient. |
 | `Marker` | `»` | Womit die Zeile beginnt. `>>` und `@` gehen auch. |
-| `KeyCode`, `KeyName` | Rollen | Die Rad-Taste. Wird von *Learn…* gesetzt. |
-| `JoystickId`, `JoystickButton` | keiner | Der Rad-Knopf. Wird von *Learn…* gesetzt. |
+| `KeyCode`, `KeyName` | Rollen | Die Rad-Taste. Wird von *Learn key* gesetzt; *No key* löscht sie (`0`). |
+| `JoystickId`, `JoystickButton` | keiner | Der Rad-Knopf. Wird von *Learn button* gesetzt; *No button* löscht ihn. |
 | `UseHat` | `true` | Ob der erste Hat dieses Joysticks ein Segment wählt. Ein Hat, den auch DCS benutzt, bewegt dort ebenfalls etwas. |
 | `Size` | `0.5` | Größe des Rads als Anteil der Höhe des DCS-Fensters, 0.25–0.95. `+` und `-` ändern sie in Schritten von 0.05. |
 | `LastLabel`, `LastChatText`, `LastSpoken`, `LastGroup` | leer | Der zuletzt gesendete Call, für `Enter` und `0`. Schreibt das Rad selbst; leer heißt, es gibt noch nichts zu wiederholen. |
@@ -1697,7 +1704,7 @@ Ein Reconnect löst **keine** Welle von Begrüßungen aus: der Bot weiß weiterh
 | **Funkrad: eine Meldung sagt *"Picture" was not sent*** | DCS ist nicht als Client mit einem Server verbunden (Einzelspieler, oder die Mission selbst gehostet), oder dem geflogenen DCS fehlt der Hook. Das Funkrad-Setup erneut ausführen, dieses DCS anhaken, DCS neu starten. |
 | **Funkrad: die Anfrage steht in meinem Chat, aber es kommt keine Antwort** | Die Serverseite: `ChatBridgeEnabled` aus, `ChatBridgeFolder` falsch oder der Server-Hook fehlt — das Server-Log zeigt für jede angekommene Anfrage eine `[Chat]`-Zeile. Außerdem prüfen, ob `Callsign` in `wheel.json` eines der Rufzeichen des Bots ist. |
 | **Funkrad: ein Segment ist ausgegraut** | Der Bot hat kein Funkgerät, das diese Art Call beantwortet (CH4: *Tactical*, *Airfield*), oder bei *Off* läuft kein eigener Threat Circle. Der Grund steht unter dem Segment. |
-| **Funkrad öffnet sich nicht** | Es reagiert nur, solange DCS im Vordergrund ist, und DCS muss im Fenster oder randlos laufen. Prüfen, ob das Symbol im Infobereich da ist (Autostart ist eine Wahl im Setup) und welche Taste oder welcher Knopf angelernt ist. |
+| **Funkrad öffnet sich nicht** | Es reagiert nur, solange DCS im Vordergrund ist, und DCS muss im Fenster oder randlos laufen. Prüfen, ob das Symbol im Infobereich da ist (Autostart ist eine Wahl im Setup), dann sein Statusfenster öffnen: Die Lampe zeigt, ob Taste oder Knopf überhaupt ankommen, die Checks, was sonst fehlt. Eine versehentlich angelernte Taste: dort *Reset…*, oder *Reset the Darkstar Radio Wheel's keys* im Startmenü. |
 
 Kommst du nicht weiter: Die Logdatei samt den `[STT]`-Zeilen rund um den Fehler erklärt das meiste — und genau das gehört in einen Fehlerbericht (mit geschwärztem `GeminiApiKey`, `DiscordWebhookUrl` und `DcsGrpcApiKey`).
 

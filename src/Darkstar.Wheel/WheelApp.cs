@@ -18,6 +18,11 @@ namespace Darkstar.Wheel;
 /// - Backspace goes back from a sub-wheel, Esc closes.
 ///
 /// A slice the server does not answer (<see cref="WheelState"/>) is greyed out and sends nothing.
+///
+/// The status window (<see cref="WheelStatusWindow"/>) shows what opens the wheel and whether a pick
+/// can reach the server; it opens by itself on the first start, from the tray icon, and when the
+/// wheel is started a second time. "Try the wheel" opens the wheel without DCS and sends nothing;
+/// "Reset" brings back the default key, button, hat and size, keeping wheel.json.bak.
 /// </summary>
 internal sealed class WheelApp : ApplicationContext
 {
@@ -28,7 +33,7 @@ internal sealed class WheelApp : ApplicationContext
 
     private readonly WheelSettings _settings;
     private readonly string _settingsPath;
-    private readonly IReadOnlyList<WheelItem> _top;
+    private IReadOnlyList<WheelItem> _top;
     private IReadOnlyList<WheelItem> _level;
     private bool _inSubWheel;
     private readonly WheelWindow _wheel;
@@ -51,14 +56,27 @@ internal sealed class WheelApp : ApplicationContext
     private readonly List<(string Path, string Label, DateTime Written)> _pending = new();
 
     private bool _learning;
+    private LearnTarget _learnTarget;
     private DateTime _learnUntil;
     private readonly uint[] _learnBaseline = new uint[Joystick.MaxDevices];
 
     private uint _lastPid;
     private bool _lastPidWasDcs;
 
-    public WheelApp(WheelSettings settings, string settingsPath, string? loadProblem)
+    // Whether the wheel key is held right now - for the lamp in the status window, which has to
+    // light whether or not DCS is in front.
+    private bool _keyHeld;
+
+    // "Try the wheel": open without DCS in front, and nothing is sent.
+    private bool _trying;
+
+    private WheelStatusWindow? _status;
+    private readonly EventWaitHandle? _showSignal;
+
+    public WheelApp(WheelSettings settings, string settingsPath, string? loadProblem, bool firstStart = false,
+        EventWaitHandle? showSignal = null)
     {
+        _showSignal = showSignal;
         _settings = settings;
         _settingsPath = settingsPath;
         _top = RadioWheel.Build(settings);
@@ -69,7 +87,12 @@ internal sealed class WheelApp : ApplicationContext
         var menu = new ContextMenuStrip();
         menu.Items.Add(_bindingItem);
         menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Learn the wheel key or joystick button...", null, (_, _) => StartLearning());
+        var statusItem = new ToolStripMenuItem("Status and keys...", null, (_, _) => ShowStatus());
+        statusItem.Font = new Font(statusItem.Font, FontStyle.Bold);
+        menu.Items.Add(statusItem);
+        menu.Items.Add("Try the wheel (sends nothing)", null, (_, _) => TryWheel());
+        menu.Items.Add("Learn the wheel key or joystick button...", null, (_, _) => StartLearning(LearnTarget.Any));
+        menu.Items.Add("Reset...", null, (_, _) => AskReset(null));
         menu.Items.Add("Open the settings file", null, (_, _) => OpenInShell(_settingsPath));
         menu.Items.Add("Open the folder with the DCS hook", null, (_, _) =>
             OpenInShell(Path.Combine(AppContext.BaseDirectory, "dcs", "Scripts", "Hooks")));
@@ -83,6 +106,7 @@ internal sealed class WheelApp : ApplicationContext
             ContextMenuStrip = menu,
             Visible = true,
         };
+        _tray.DoubleClick += (_, _) => ShowStatus();
         UpdateBindingText();
 
         _hookProc = OnKeyboard;
@@ -97,7 +121,180 @@ internal sealed class WheelApp : ApplicationContext
         else if (loadProblem != null)
             Balloon("Settings not readable", loadProblem);
         else
-            Balloon("Radio wheel ready", $"{DescribeBinding()} opens it while DCS is in front. Right-click this icon for settings.");
+            Balloon("Radio wheel ready", $"{_settings.DescribeBinding()} opens it while DCS is in front. Double-click this icon for status and keys.");
+
+        if (firstStart) ShowStatus(firstStart: true);
+    }
+
+    // ---- what the status window reads and calls ------------------------------------------------
+
+    internal WheelSettings Settings => _settings;
+    internal bool KeyHeld => _keyHeld;
+    internal bool Learning => _learning;
+    internal LearnTarget LearningTarget => _learnTarget;
+    internal int LearnSecondsLeft => Math.Max(0, (int)Math.Ceiling((_learnUntil - DateTime.UtcNow).TotalSeconds));
+
+    /// <summary>Everything the status window lists, gathered now.</summary>
+    internal List<WheelCheck> Checks()
+    {
+        bool? connected = _settings.JoystickId >= 0 && _settings.JoystickButton > 0
+            ? Joystick.Read(_settings.JoystickId).Connected
+            : null;
+
+        var shipped = Path.Combine(AppContext.BaseDirectory, "dcs", "Scripts", "Hooks", WheelChecks.HookFile);
+        var environment = new WheelEnvironment(
+            KeyboardHookActive: _hook != IntPtr.Zero,
+            JoystickConnected: connected,
+            Hooks: WheelChecks.FindHooks(Native.SavedGamesFolder(), shipped),
+            DcsRunning: DcsRunning(),
+            State: WheelState.Load(WheelState.FilePath, DateTime.UtcNow),
+            UnsentPicks: UnsentPicks());
+
+        return WheelChecks.Build(_settings, environment);
+    }
+
+    internal void ShowStatus(bool firstStart = false)
+    {
+        if (_status is { IsDisposed: false })
+        {
+            if (_status.WindowState == FormWindowState.Minimized) _status.WindowState = FormWindowState.Normal;
+            _status.Activate();
+            return;
+        }
+
+        _status = new WheelStatusWindow(this, firstStart);
+        _status.FormClosed += (_, _) => _status = null;
+        _status.Show();
+        _status.Activate();
+    }
+
+    internal void ClearKey()
+    {
+        _settings.KeyCode = 0;
+        _settings.KeyName = "";
+        SaveAndTell("The wheel key is cleared - only the joystick button opens it.");
+    }
+
+    internal void ClearButton()
+    {
+        _settings.JoystickId = -1;
+        _settings.JoystickButton = 0;
+        SaveAndTell("The joystick button is cleared.");
+    }
+
+    internal void SetUseHat(bool useHat)
+    {
+        if (_settings.UseHat == useHat) return;
+        _settings.UseHat = useHat;
+        _settings.Save(_settingsPath);
+    }
+
+    internal void OpenSettingsFile() => OpenInShell(_settingsPath);
+
+    /// <summary>
+    /// The wheel over the screen the status window is on - or the main one - without DCS, and with
+    /// nothing sent: to learn the hat directions and the keys on the ground. Esc closes it.
+    /// </summary>
+    internal void TryWheel()
+    {
+        CloseWheel();
+        _trying = true;
+        _level = _top;
+        _inSubWheel = false;
+        var area = _status is { IsDisposed: false }
+            ? Screen.FromControl(_status).Bounds
+            : Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1920, 1080);
+        _wheel.Open(area, _settings.Size, _settings, _top, WheelState.Load(WheelState.FilePath, DateTime.UtcNow));
+        _wheel.ShowStatus("Try it - nothing is sent. Esc closes.");
+    }
+
+    /// <summary>
+    /// Asks which reset, then does it: the keys, button, hat, size and last call - or that and
+    /// the callsign, marker and radii too. The old file stays as wheel.json.bak.
+    /// </summary>
+    internal void AskReset(IWin32Window? owner)
+    {
+        var keys = new TaskDialogCommandLinkButton("Keys, button and size",
+            "Scroll Lock, no joystick button, the hat on, the normal size, no last call. The callsign the wheel talks to stays.");
+        var everything = new TaskDialogCommandLinkButton("Everything",
+            $"Also the callsign (now {_settings.Callsign}), the marker and the threat circle's radii.");
+        var page = new TaskDialogPage
+        {
+            Caption = Title,
+            Heading = "Reset the radio wheel?",
+            Text = "The settings as they are now are kept as wheel.json.bak next to wheel.json.",
+            Icon = TaskDialogIcon.Warning,
+            Buttons = { keys, everything, TaskDialogButton.Cancel },
+        };
+
+        var picked = owner != null ? TaskDialog.ShowDialog(owner, page) : TaskDialog.ShowDialog(page);
+        if (picked == keys) Reset(everything: false);
+        else if (picked == everything) Reset(everything: true);
+    }
+
+    internal void Reset(bool everything)
+    {
+        StopLearningQuietly();
+        CloseWheel();
+
+        string? backupProblem = null;
+        try { WheelSettings.Backup(_settingsPath); }
+        catch (Exception ex) { backupProblem = ex.Message; }
+
+        _settings.Reset(everything);
+        _top = RadioWheel.Build(_settings);
+        _level = _top;
+        _buttonKnown = false;   // the new button's state is read before it counts
+
+        var message = everything ? "Everything is back to the defaults." : $"Back to the defaults: {_settings.DescribeBinding()} opens the wheel.";
+        SaveAndTell(backupProblem == null ? message : $"{message} (No backup: {backupProblem})");
+    }
+
+    /// <summary>Picks still in the outbox after the warning time - the client hook never took them.</summary>
+    internal int UnsentPicks()
+    {
+        try
+        {
+            if (!Directory.Exists(RadioWheel.OutboxFolder)) return 0;
+            return Directory.EnumerateFiles(RadioWheel.OutboxFolder)
+                .Count(f => DateTime.UtcNow - File.GetLastWriteTimeUtc(f) > PickUpWarning);
+        }
+        catch (Exception)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>
+    /// Deletes picks the client hook never took. Left there, an old "picture" would go out the next
+    /// time DCS joins a mission - long after anyone wanted it.
+    /// </summary>
+    internal void DiscardUnsent()
+    {
+        try
+        {
+            if (!Directory.Exists(RadioWheel.OutboxFolder)) return;
+            foreach (var file in Directory.EnumerateFiles(RadioWheel.OutboxFolder)) File.Delete(file);
+            _pending.Clear();
+        }
+        catch (Exception ex)
+        {
+            Balloon("Could not discard them", ex.Message);
+        }
+    }
+
+    private void SaveAndTell(string message)
+    {
+        var error = _settings.Save(_settingsPath);
+        UpdateBindingText();
+        Balloon("Radio wheel", error == null ? message : $"{message} Could not save it: {error}");
+    }
+
+    private static bool DcsRunning()
+    {
+        var processes = Process.GetProcessesByName("DCS");
+        foreach (var process in processes) process.Dispose();
+        return processes.Length > 0;
     }
 
     // ---- keyboard ------------------------------------------------------------------------------
@@ -110,6 +307,8 @@ internal sealed class WheelApp : ApplicationContext
             var message = wParam.ToInt32();
             var down = message is Native.WM_KEYDOWN or Native.WM_SYSKEYDOWN;
             var up = message is Native.WM_KEYUP or Native.WM_SYSKEYUP;
+
+            if (vk == _settings.KeyCode && vk != 0) _keyHeld = down || (!up && _keyHeld);
 
             // Swallowed on the way down, so swallowed on the way up too - DCS must not see half a press.
             if (down && OnKeyDown(vk))
@@ -129,8 +328,9 @@ internal sealed class WheelApp : ApplicationContext
     {
         if (_learning)
         {
-            if (vk == 0x1B) StopLearning("Nothing changed.");   // Esc
-            else LearnKey(vk);
+            if (vk == 0x1B) { StopLearning("Nothing changed."); return true; }   // Esc
+            if (_learnTarget == LearnTarget.Button) return false;                   // typing while a button is learnt
+            LearnKey(vk);
             return true;
         }
 
@@ -261,6 +461,13 @@ internal sealed class WheelApp : ApplicationContext
     /// <summary>Puts the line into the outbox, says so in the hub, and remembers it for Enter.</summary>
     private void Send(WheelItem item, string what)
     {
+        if (_trying)
+        {
+            _wheel.ShowStatus($"Would send: {what}");
+            _closeAt = DateTime.UtcNow.AddMilliseconds(1500);
+            return;
+        }
+
         try
         {
             var path = RadioWheel.Write(RadioWheel.OutboxFolder, RadioWheel.ChatLine(_settings, item));
@@ -292,6 +499,7 @@ internal sealed class WheelApp : ApplicationContext
     private void CloseWheel()
     {
         _closeAt = DateTime.MaxValue;
+        _trying = false;
         _wheel.CloseWheel();
     }
 
@@ -299,6 +507,11 @@ internal sealed class WheelApp : ApplicationContext
 
     private void OnTick()
     {
+        // The wheel started a second time: it says so by this signal, and the status window opens here.
+        if (_showSignal != null && _showSignal.WaitOne(0)) ShowStatus();
+
+        if (_status is { IsDisposed: false, Visible: true }) _status.Tick();
+
         if (_learning)
         {
             LearnFromJoysticks();
@@ -307,8 +520,9 @@ internal sealed class WheelApp : ApplicationContext
 
         if (_wheel.Visible && DateTime.UtcNow >= _closeAt) CloseWheel();
 
-        // Alt-Tab with the wheel open: it goes, rather than floating over the desktop.
-        if (_wheel.Visible && !DcsInFront()) CloseWheel();
+        // Alt-Tab with the wheel open: it goes, rather than floating over the desktop. Not while
+        // trying it out - then DCS is not meant to be in front.
+        if (_wheel.Visible && !_trying && !DcsInFront()) CloseWheel();
 
         PollJoystick();
         CheckPickedUp();
@@ -373,10 +587,11 @@ internal sealed class WheelApp : ApplicationContext
 
     // ---- learning the key or button ------------------------------------------------------------
 
-    private void StartLearning()
+    internal void StartLearning(LearnTarget target)
     {
         CloseWheel();
         _learning = true;
+        _learnTarget = target;
         _learnUntil = DateTime.UtcNow.AddSeconds(15);
 
         for (var id = 0; id < Joystick.MaxDevices; id++)
@@ -385,7 +600,14 @@ internal sealed class WheelApp : ApplicationContext
             _learnBaseline[id] = state.Connected ? state.Buttons : 0;
         }
 
-        Balloon("Learning", "Press the key or the joystick button that should open the wheel. Esc cancels.");
+        // The status window says it itself, in place; the balloon is for learning from the tray menu.
+        if (_status is not { IsDisposed: false, Visible: true })
+            Balloon("Learning", target switch
+            {
+                LearnTarget.Key => "Press the key that should open the wheel. Esc cancels.",
+                LearnTarget.Button => "Press the joystick button that should open the wheel. Esc cancels.",
+                _ => "Press the key or the joystick button that should open the wheel. Esc cancels.",
+            });
     }
 
     private void LearnKey(int vk)
@@ -402,6 +624,8 @@ internal sealed class WheelApp : ApplicationContext
             StopLearning("Nothing was pressed - nothing changed.");
             return;
         }
+
+        if (_learnTarget == LearnTarget.Key) return;
 
         for (var id = 0; id < Joystick.MaxDevices; id++)
         {
@@ -428,31 +652,16 @@ internal sealed class WheelApp : ApplicationContext
     private void StopLearning(string message)
     {
         _learning = false;
-        var error = _settings.Save(_settingsPath);
-        UpdateBindingText();
-        Balloon("Radio wheel", error == null ? message : $"{message} Could not save it: {error}");
+        SaveAndTell(message);
     }
+
+    private void StopLearningQuietly() => _learning = false;
 
     // ---- helpers -------------------------------------------------------------------------------
 
-    private string DescribeBinding()
-    {
-        var key = _settings.KeyCode != 0 ? _settings.KeyName : "";
-        var button = _settings.JoystickId >= 0 && _settings.JoystickButton > 0
-            ? $"button {_settings.JoystickButton} on joystick {_settings.JoystickId + 1}"
-            : "";
-        return (key, button) switch
-        {
-            ("", "") => "No key or button",
-            (_, "") => key,
-            ("", _) => button,
-            _ => $"{key} or {button}",
-        };
-    }
-
     private void UpdateBindingText()
     {
-        _bindingItem.Text = $"Opens with: {DescribeBinding()} · talks to {_settings.Callsign}";
+        _bindingItem.Text = $"Opens with: {_settings.DescribeBinding()} · talks to {_settings.Callsign}";
     }
 
     private bool DcsInFront()
@@ -524,9 +733,18 @@ internal sealed class WheelApp : ApplicationContext
             _hook = IntPtr.Zero;
         }
 
+        _status?.Close();
         _wheel.Close();
         _tray.Visible = false;
         _tray.Dispose();
         base.ExitThreadCore();
     }
+}
+
+/// <summary>What learning listens for: the key, the joystick button, or whichever comes first (the tray menu).</summary>
+internal enum LearnTarget
+{
+    Any,
+    Key,
+    Button,
 }

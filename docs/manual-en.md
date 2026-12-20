@@ -176,7 +176,7 @@ Everything above happens on the server. A pilot who wants the radio wheel instal
 
 1. Run it as a normal user — it installs into the user's own profile and asks for administrator rights only if the .NET 8 Desktop Runtime is missing.
 2. On the *DCS hook* page, tick every DCS the pilot flies with (`DCS`, `DCS.openbeta`, …). The hook goes into each one's `Scripts\Hooks`.
-3. Restart DCS once, then learn the wheel key or HOTAS button from the tray icon.
+3. Restart DCS once. At its first start the wheel opens its status window: it shows the wheel key (Scroll Lock) with a lamp that lights while it is held, learns another key or a HOTAS button, and lists whether the hook is in place.
 
 On the server, the chat bridge has to be on — the wheel's requests arrive as chat. Details, the controls and the settings: [8.8](#88-the-radio-wheel-for-the-pilots-pc).
 
@@ -1459,10 +1459,17 @@ The radio wheel is a small program on the **pilot's** PC. It shows the bot's cal
 
 1. Run **`DARKSTAR-Wheel-Setup-<version>.exe`** — the server operator builds it together with the server installer and hands it out (see below). No administrator rights needed. On the *DCS hook* page, tick every DCS the pilot flies with; the setup lists what it finds under `Saved Games` (`DCS`, `DCS.openbeta`, …) and puts `Darkstar-Wheel.lua` into its `Scripts\Hooks`. Restart DCS once.
 2. Leave *Start the radio wheel with Windows* ticked, so the wheel is there whenever DCS is. Only a missing .NET 8 Desktop Runtime makes Windows ask for permission, to install it.
-3. Start the wheel (it starts at the end of the setup). Its icon sits in the notification area; right-click it and choose *Learn the wheel key or joystick button…*, then press the key or HOTAS button you want. Without that, **Scroll Lock** opens the wheel.
+3. Start the wheel (it starts at the end of the setup). The first time, its **status window** opens by itself — see below. **Scroll Lock** opens the wheel unless you learn another key; a HOTAS button is optional. Later the window opens by double-clicking the icon in the notification area, by *Status and keys…* in its menu, or by starting the wheel again from the Start menu.
 4. If the server's bot is not called *Overlord*, right-click → *Open the settings file* and change `Callsign`.
 
 DCS has to run **windowed or borderless** (the default). An exclusive full-screen DCS covers every other window, the wheel included.
+
+**The status window** says what opens the wheel and whether a pick can reach the server:
+
+- **Opens the wheel:** the key and the joystick button, each with a lamp that lights while it is held — press it and watch. *Learn key* and *Learn button* wait 15 seconds for the press (`Esc` cancels); *No key* and *No button* clear one. The box below decides whether that joystick's hat picks slices.
+- **Checks**, green, orange or red, each saying what to do: the keyboard hook, the joystick plugged in, the hook in every DCS under `Saved Games` (missing, or older than the one the wheel came with), whether DCS runs, what the server last said it answers, and picks that were never sent — *Discard unsent picks* deletes those, so an old pick does not go out at the next mission start.
+- **Try the wheel** opens it over this screen without DCS, with every key, the hat and the button working — and sends nothing; the hub says what would have gone out. `Esc` closes it.
+- **Reset…** offers *Keys, button and size* (Scroll Lock, no button, the hat on, the normal size, no last call; the callsign stays) or *Everything* (the callsign, marker and radii too). The file before is kept as `wheel.json.bak`. The Start menu has the first one as *Reset the Darkstar Radio Wheel's keys* — for a key learnt that cannot be pressed any more.
 
 | Input | What it does |
 |---|---|
@@ -1488,8 +1495,8 @@ Where that comes from: after a pilot's first pick from the wheel, the server hoo
 |---|---|---|
 | `Callsign` | `Overlord` | Which of the bot's callsigns the wheel addresses. One is enough: the bot answers on the radio that serves the call. |
 | `Marker` | `»` | What the line starts with. `>>` and `@` work too. |
-| `KeyCode`, `KeyName` | Scroll Lock | The wheel key. Set by *Learn…*. |
-| `JoystickId`, `JoystickButton` | none | The wheel button. Set by *Learn…*. |
+| `KeyCode`, `KeyName` | Scroll Lock | The wheel key. Set by *Learn key*; *No key* clears it (`0`). |
+| `JoystickId`, `JoystickButton` | none | The wheel button. Set by *Learn button*; *No button* clears it. |
 | `UseHat` | `true` | Whether that joystick's first hat picks a slice. A hat DCS also uses moves in DCS as well. |
 | `Size` | `0.5` | The wheel's size as a share of the DCS window's height, 0.25–0.95. `+` and `-` change it in steps of 0.05. |
 | `LastLabel`, `LastChatText`, `LastSpoken`, `LastGroup` | empty | The last call sent, for `Enter` and `0`. Written by the wheel; empty means there is nothing to repeat yet. |
@@ -1693,7 +1700,7 @@ A reconnect does **not** produce a burst of tune-in greetings: the bot still kno
 | **Radio wheel: a notification says *"Picture" was not sent*** | DCS is not connected to a server as a client (single player, or hosting the mission yourself), or the hook is missing from the DCS being flown. Run the wheel setup again and tick that DCS, then restart DCS. |
 | **Radio wheel: the request shows in my chat, but no answer comes** | The server side: `ChatBridgeEnabled` off, `ChatBridgeFolder` wrong, or the server hook not in place — the server log shows a `[Chat]` line for every request it got. Also check that `Callsign` in `wheel.json` is one of the bot's callsigns. |
 | **Radio wheel: a slice is greyed out** | The bot has no radio that answers that kind of call (CH4: *Tactical*, *Airfield*), or for *Off*, no threat circle of yours is running. The reason is under the slice. If the server's state looks wrong, a pick from another slice makes the server send it again. |
-| **Radio wheel does not open** | It only reacts while DCS is in front, and DCS has to run windowed or borderless. Check that the tray icon is there (autostart is a choice in the setup) and which key or button it has learnt. |
+| **Radio wheel does not open** | It only reacts while DCS is in front, and DCS has to run windowed or borderless. Check that the tray icon is there (autostart is a choice in the setup), then open its status window: the lamp shows whether the key or button is noticed at all, the checks what else is missing. A key learnt by mistake: *Reset…* there, or *Reset the Darkstar Radio Wheel's keys* in the Start menu. |
 
 Still stuck? The log file plus the `[STT]` lines around the failure usually explain it, and are what to include in a bug report (with `GeminiApiKey`, `DiscordWebhookUrl` and `DcsGrpcApiKey` redacted).
 

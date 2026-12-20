@@ -322,6 +322,127 @@ internal static class RadioWheelTests
         Check("and forgets it between missions", client.Contains("function cb.onMissionLoadBegin() forgetState() end", StringComparison.Ordinal)
             && client.Contains("function cb.onSimulationStop() forgetState() end", StringComparison.Ordinal));
 
+        Section("Reset");
+
+        var used = new WheelSettings
+        {
+            Callsign = "Magic", Marker = "@", KeyCode = 0x7A, KeyName = "F11", JoystickId = 2, JoystickButton = 5,
+            UseHat = false, Size = 0.8, ThreatCircleRadii = new List<int> { 15, 25 },
+        };
+        used.Remember(top.First(i => i.ChatText == "Picture"), "Picture");
+        Eq("what opens it, in words", used.DescribeBinding(), "F11 or button 5 on joystick 3");
+
+        used.Reset(everything: false);
+        Eq("a reset brings back Scroll Lock and no button", used.DescribeBinding(), "Scroll Lock");
+        Check("the hat on, the normal size, no last call", used.UseHat && Math.Abs(used.Size - 0.5) < 1e-9 && used.LastCall == null);
+        Check("and keeps what the wheel talks to", used.Callsign == "Magic" && used.Marker == "@" && used.ThreatCircleRadii.SequenceEqual(new[] { 15, 25 }));
+        used.Reset(everything: true);
+        Check("everything: the callsign, marker and radii too",
+            used.Callsign == "Overlord" && used.Marker == "»" && used.ThreatCircleRadii.SequenceEqual(new WheelSettings().ThreatCircleRadii));
+        Eq("nothing at all", new WheelSettings { KeyCode = 0, JoystickId = -1 }.DescribeBinding(), "No key or button");
+
+        var resetFolder = Path.Combine(Path.GetTempPath(), "darkstar-wheel-reset-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(resetFolder);
+        try
+        {
+            var file = Path.Combine(resetFolder, "wheel.json");
+            Check("no file, no backup", WheelSettings.Backup(file) == null);
+            new WheelSettings { KeyName = "F11", KeyCode = 0x7A }.Save(file);
+            var backup = WheelSettings.Backup(file);
+            Check("the file before the reset is kept as wheel.json.bak",
+                backup == file + ".bak" && WheelSettings.Load(backup!, out _).KeyName == "F11");
+        }
+        finally
+        {
+            Directory.Delete(resetFolder, recursive: true);
+        }
+
+        Section("The status window's checks");
+
+        var ok = new WheelEnvironment(true, null, new[] { new WheelHookFolder("DCS", true, true) }, true,
+            new WheelState(true, true, false), 0);
+        string Lines(WheelSettings s, WheelEnvironment e) =>
+            string.Join(" | ", WheelChecks.Build(s, e).Select(c => $"{WheelChecks.Symbol(c.Level)} {c.Title}"));
+
+        Eq("all in place", Lines(new WheelSettings(), ok),
+            "✓ Wheel key: Scroll Lock | • No joystick button | ✓ Saved Games\\DCS: DCS hook installed | • DCS is running | " +
+            "✓ Server answers: tactical on, airfield on, threat circle off");
+        Check("nothing opens it: a problem",
+            WheelChecks.Build(new WheelSettings { KeyCode = 0 }, ok)[0] is { Level: WheelCheckLevel.Problem, Title: "Nothing opens the wheel" });
+        Check("no keyboard hook: the key is a problem",
+            WheelChecks.Build(new WheelSettings(), ok with { KeyboardHookActive = false })[0].Level == WheelCheckLevel.Problem);
+        var withButton = new WheelSettings { JoystickId = 1, JoystickButton = 4 };
+        Check("the button's joystick unplugged: a warning that says to learn it again",
+            WheelChecks.Build(withButton, ok with { JoystickConnected = false })[1] is { Level: WheelCheckLevel.Warning } unplugged &&
+            unplugged.Detail.Contains("learn the button again", StringComparison.Ordinal));
+        Check("connected: fine", WheelChecks.Build(withButton, ok with { JoystickConnected = true })[1].Level == WheelCheckLevel.Ok);
+
+        var twoDcs = ok with { Hooks = new[] { new WheelHookFolder("DCS", true, true), new WheelHookFolder("DCS.openbeta", false, false) } };
+        Check("one DCS without the hook while another has it: a warning",
+            WheelChecks.Build(new WheelSettings(), twoDcs).Any(c => c is { Level: WheelCheckLevel.Warning, Title: "Saved Games\\DCS.openbeta: no DCS hook" }));
+        Check("no hook anywhere: a problem",
+            WheelChecks.Build(new WheelSettings(), ok with { Hooks = new[] { new WheelHookFolder("DCS", false, false) } })
+                .Any(c => c is { Level: WheelCheckLevel.Problem, Title: "Saved Games\\DCS: no DCS hook" }));
+        Check("an older hook: a warning",
+            WheelChecks.Build(new WheelSettings(), ok with { Hooks = new[] { new WheelHookFolder("DCS", true, false) } })
+                .Any(c => c is { Level: WheelCheckLevel.Warning, Title: "Saved Games\\DCS: an older DCS hook" }));
+        Check("no DCS in Saved Games at all: a problem",
+            WheelChecks.Build(new WheelSettings(), ok with { Hooks = Array.Empty<WheelHookFolder>() })
+                .Any(c => c is { Level: WheelCheckLevel.Problem, Title: "No DCS found in Saved Games" }));
+        Check("no server answer yet: information, not a fault",
+            WheelChecks.Build(new WheelSettings(), ok with { State = null }).Any(c => c is { Level: WheelCheckLevel.Info, Title: "No answer from a server yet" }));
+        Check("the bot not running there: a warning",
+            WheelChecks.Build(new WheelSettings(), ok with { State = new WheelState(true, true, true, Online: false) })
+                .Any(c => c.Level == WheelCheckLevel.Warning && c.Title.Contains("not running", StringComparison.Ordinal)));
+        Check("picks not sent: a problem",
+            WheelChecks.Build(new WheelSettings(), ok with { UnsentPicks = 2 }).Any(c => c is { Level: WheelCheckLevel.Problem, Title: "2 pick(s) not sent" }));
+
+        Check("client DCS folders, not a dedicated server's",
+            WheelChecks.IsClientDcsFolder("DCS") && WheelChecks.IsClientDcsFolder("DCS.openbeta") &&
+            !WheelChecks.IsClientDcsFolder("DCS.server") && !WheelChecks.IsClientDcsFolder("DCS.openbeta_server") &&
+            !WheelChecks.IsClientDcsFolder("Halo"));
+
+        var games = Path.Combine(Path.GetTempPath(), "darkstar-saved-games-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            void Hook(string dcs, string content)
+            {
+                var folder = Path.Combine(games, dcs, "Scripts", "Hooks");
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(Path.Combine(folder, WheelChecks.HookFile), content);
+            }
+
+            Hook("DCS", "-- current");
+            Hook("DCS.openbeta", "-- old");
+            Directory.CreateDirectory(Path.Combine(games, "DCS.server"));
+            Directory.CreateDirectory(Path.Combine(games, "DCS.mt"));
+            var shipped = Path.Combine(games, "shipped.lua");
+            File.WriteAllText(shipped, "-- current");
+
+            Eq("the hooks found, compared with the one installed",
+                string.Join(" ", WheelChecks.FindHooks(games, shipped).Select(h => $"{h.Name}:{(h.Installed ? h.Current ? "current" : "old" : "none")}")),
+                "DCS:current DCS.mt:none DCS.openbeta:old");
+            Check("no Saved Games folder: nothing, no exception", WheelChecks.FindHooks(Path.Combine(games, "missing"), shipped).Count == 0);
+        }
+        finally
+        {
+            if (Directory.Exists(games)) Directory.Delete(games, recursive: true);
+        }
+
+        var wheelApp = ReadSource("src/Darkstar.Wheel/WheelApp.cs");
+        var wheelProgram = ReadSource("src/Darkstar.Wheel/Program.cs");
+        Check("the tray opens the status window, also by double-click",
+            wheelApp.Contains("\"Status and keys...\"", StringComparison.Ordinal) && wheelApp.Contains("_tray.DoubleClick += (_, _) => ShowStatus();", StringComparison.Ordinal));
+        Check("trying the wheel sends nothing", wheelApp.Contains("if (_trying)\n        {\n            _wheel.ShowStatus($\"Would send: {what}\");", StringComparison.Ordinal));
+        Check("and is not closed for DCS not being in front", wheelApp.Contains("if (_wheel.Visible && !_trying && !DcsInFront()) CloseWheel();", StringComparison.Ordinal));
+        Check("a reset keeps a backup first", wheelApp.Contains("WheelSettings.Backup(_settingsPath)", StringComparison.Ordinal));
+        Check("the first start opens the status window", wheelProgram.Contains("var firstStart = !File.Exists(path);", StringComparison.Ordinal)
+            && wheelApp.Contains("if (firstStart) ShowStatus(firstStart: true);", StringComparison.Ordinal));
+        Check("a second start opens the running wheel's status window", wheelProgram.Contains("EventWaitHandle.TryOpenExisting(ShowStatusSignal", StringComparison.Ordinal)
+            && wheelApp.Contains("_showSignal.WaitOne(0)", StringComparison.Ordinal));
+        Check("--reset, and a Start menu entry for it", wheelProgram.Contains("\"--reset\"", StringComparison.Ordinal)
+            && ReadSource("installer/Wheel.iss").Contains("Parameters: \"--reset\"", StringComparison.Ordinal));
+
         Section("Look and speed");
 
         Check("Bahnschrift, with Segoe UI where it is missing",

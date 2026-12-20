@@ -263,7 +263,7 @@ never taken for an update of the server installation.
 | Install location | Per user, `%LOCALAPPDATA%\Programs\Darkstar Wheel`. No administrator rights: a pilot's PC is a gaming PC, and a per-user install cannot touch anything outside that user's profile. |
 | .NET 8 Desktop Runtime | Bundled (the same file as the server installer) and installed only when missing. That one step needs administrator rights, so Windows asks then — and only then. |
 | DCS hook | A page lists the DCS folders under `Saved Games` (`DCS`, `DCS.openbeta`, …), all ticked; dedicated-server folders are left out. `Darkstar-Wheel.lua` is copied into each one's `Scripts\Hooks`. If none exists yet, `Saved Games\DCS` is offered, so the hook is there by the time DCS creates the folder. |
-| Autostart | A shortcut in the user's Startup folder (on by default), plus the Start menu; a desktop icon on request. |
+| Autostart | A shortcut in the user's Startup folder (on by default), plus the Start menu; a desktop icon on request. The Start menu also gets *Reset the Darkstar Radio Wheel's keys* (`--reset`). |
 | Update | Run the newer setup. It closes a running wheel first, and moves the hook if the choice of DCS changed. |
 | Uninstall | Removes the program and the hooks it wrote — only files named exactly `Darkstar-Wheel.lua`, whatever its list says. `%LOCALAPPDATA%\Darkstar\wheel.json` (key, button, callsign) stays, so a reinstall picks it up. |
 

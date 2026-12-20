@@ -5,6 +5,11 @@ All notable changes to this project are documented here. Format loosely follows 
 ## [Unreleased]
 
 ### Added
+- **The radio wheel has a status window and a reset.** It opens by itself at the first start (a short guide: what opens the wheel, press it, try it, check), later by double-clicking the tray icon, *Status and keys…*, or starting the wheel again.
+  - It shows the wheel key and joystick button with a lamp that lights while each is held, and learns or clears either. Learning targets one of them (*Learn key* / *Learn button*), so typing does not get taken for the button.
+  - Its checks (`WheelChecks` in Core, tested) cover the keyboard hook, the joystick being plugged in, the hook in every DCS under `Saved Games` (missing or older than the one installed), DCS running, the server's last answer, and picks never sent. *Discard unsent picks* deletes the last kind, so they do not go out at the next mission start.
+  - *Try the wheel* opens it without DCS and sends nothing.
+  - *Reset…* brings back the keys, button, hat and size (callsign kept), or everything, keeping `wheel.json.bak`. `Darkstar.Wheel.exe --reset` does the first one, with a Start menu entry for it.
 - **A wizard for building the installer.** `.\build-installer.ps1` without parameters asks six questions in the console — version (suggesting the one after the newest installer built), speech model (saying which is already downloaded), radio wheel, runtime downloads, debug symbols, clean build — shows the plan with the equivalent command line, and builds, dry-runs or stops. Any parameter skips it, `-Wizard` forces it, `-NoWizard` keeps the old defaults; a console without input never asks. The bundled model's size is now recorded (`installer\vosk-model.size`), so choosing another size replaces the model instead of silently reusing the old one.
 - **Taxi instructions** — *"request taxi"*, *"taxi to parking"*, *"say again taxi"*, on the airfield radio (`DcsAirfieldEnabled`, new switch `DcsTaxiEnabled`, on by default):
   - To the holding point of the runway in use (the one the runway call names) or the nearest free stand, said without taxiway names: *"Punch 1-1, taxi to holding point runway two seven, 1350 meters, first turn left in 150 meters, hold short runway three one in 600 meters, QNH …"*. Taxi to the runway carries the QNH.

@@ -71,6 +71,58 @@ public sealed class WheelSettings
         LastGroup = item.Group;
     }
 
+    /// <summary>
+    /// Back to the defaults for everything a player sets by using the wheel: the key, the joystick
+    /// and its button, the hat, the size, the last call. What the wheel talks to stays - the
+    /// callsign, the marker and the threat circle's radii are usually set once, for a server -
+    /// unless <paramref name="everything"/> is set.
+    /// </summary>
+    public void Reset(bool everything)
+    {
+        var defaults = new WheelSettings();
+        KeyCode = defaults.KeyCode;
+        KeyName = defaults.KeyName;
+        JoystickId = defaults.JoystickId;
+        JoystickButton = defaults.JoystickButton;
+        UseHat = defaults.UseHat;
+        Size = defaults.Size;
+        LastLabel = defaults.LastLabel;
+        LastChatText = defaults.LastChatText;
+        LastSpoken = defaults.LastSpoken;
+        LastGroup = defaults.LastGroup;
+
+        if (!everything) return;
+        Callsign = defaults.Callsign;
+        Marker = defaults.Marker;
+        ThreatCircleRadii = defaults.ThreatCircleRadii.ToList();
+    }
+
+    /// <summary>
+    /// Copies the settings file to <c>wheel.json.bak</c> before a reset, so a reset by mistake is
+    /// one rename away from undone. The backup path, or null when there was no file to keep.
+    /// </summary>
+    public static string? Backup(string path)
+    {
+        if (!File.Exists(path)) return null;
+        var backup = path + ".bak";
+        File.Copy(path, backup, overwrite: true);
+        return backup;
+    }
+
+    /// <summary>What opens the wheel, in words: "Scroll Lock or button 5 on joystick 2".</summary>
+    public string DescribeBinding()
+    {
+        var key = KeyCode != 0 ? (string.IsNullOrWhiteSpace(KeyName) ? $"key {KeyCode}" : KeyName) : "";
+        var button = JoystickId >= 0 && JoystickButton > 0 ? $"button {JoystickButton} on joystick {JoystickId + 1}" : "";
+        return (key, button) switch
+        {
+            ("", "") => "No key or button",
+            (_, "") => key,
+            ("", _) => button,
+            _ => $"{key} or {button}",
+        };
+    }
+
     /// <summary>One press of + (direction 1) or - (direction -1), kept between <see cref="MinSize"/> and <see cref="MaxSize"/>.</summary>
     public static double StepSize(double size, int direction) =>
         Math.Round(Math.Clamp(size + Math.Sign(direction) * SizeStep, MinSize, MaxSize), 2);

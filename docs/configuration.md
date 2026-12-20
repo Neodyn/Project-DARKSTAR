@@ -571,15 +571,15 @@ Created empty at the first start. Unlike the automatic steps, a correction may t
 
 ## `wheel.json` (the radio wheel, on the pilot's PC)
 
-Not read by the bot. The radio wheel keeps its own settings in `%LOCALAPPDATA%\Darkstar\wheel.json` on the PC of the pilot using it; it is created at the first start and written whenever a key or button is learnt from the tray menu, the size is changed with `+`/`-`, or a call is sent (for the repeat). Uninstalling the wheel keeps it. Field names are case-insensitive, because the file is meant to be edited by hand; anything unusable is repaired to its default rather than refused, since a pilot in a cockpit cannot fix a JSON file.
+Not read by the bot. The radio wheel keeps its own settings in `%LOCALAPPDATA%\Darkstar\wheel.json` on the PC of the pilot using it; it is created at the first start and written whenever a key or button is learnt or cleared, the hat switched, the size changed with `+`/`-`, a call sent (for the repeat), or the settings reset — a reset keeps the file before as `wheel.json.bak`, and `Darkstar.Wheel.exe --reset` (the Start menu's *Reset the Darkstar Radio Wheel's keys*) does the same for key, button, hat, size and last call without opening anything. Uninstalling the wheel keeps it. Field names are case-insensitive, because the file is meant to be edited by hand; anything unusable is repaired to its default rather than refused, since a pilot in a cockpit cannot fix a JSON file.
 
 | Field | Default | Description |
 |---|---|---|
 | `Callsign` | `Overlord` | Which of the bot's callsigns the wheel addresses. One is enough: the bot answers on the radio that serves the call. Empty means `Overlord`. |
 | `Marker` | `»` | What each line starts with. The server hook accepts `»`, `>>` and `@`. |
-| `KeyCode` | `145` (Scroll Lock) | The key that opens and closes the wheel, as a Windows virtual-key code. `0` = no key. Set by *Learn…*. |
+| `KeyCode` | `145` (Scroll Lock) | The key that opens and closes the wheel, as a Windows virtual-key code. `0` = no key. Set by *Learn key* in the status window (or *Learn…* in the tray menu); *No key* clears it. |
 | `KeyName` | `Scroll Lock` | The key's name, for the tray menu. Written when the key is learnt. |
-| `JoystickId` | `-1` | Which joystick the button and hat belong to (0–15). `-1` = none. Set by *Learn…*. |
+| `JoystickId` | `-1` | Which joystick the button and hat belong to (0–15). `-1` = none. Set by *Learn button* (or *Learn…*); *No button* clears it. |
 | `JoystickButton` | `0` | The button that opens the wheel and confirms a slice, counted from 1 (up to 32). `0` = none. |
 | `UseHat` | `true` | Whether that joystick's first hat picks a slice while the wheel is open. |
 | `Size` | `0.5` | The wheel's diameter as a share of the DCS window's height, 0.25–0.95. `+` and `-` in the open wheel change it in steps of 0.05 and save it. |
