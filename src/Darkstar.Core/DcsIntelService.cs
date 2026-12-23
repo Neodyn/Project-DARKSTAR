@@ -6,6 +6,7 @@ using RurouniJones.Dcs.Grpc.V0.Common;
 using RurouniJones.Dcs.Grpc.V0.Controller;
 using RurouniJones.Dcs.Grpc.V0.Custom;
 using RurouniJones.Dcs.Grpc.V0.Group;
+using RurouniJones.Dcs.Grpc.V0.Trigger;
 
 namespace Darkstar;
 
@@ -46,7 +47,13 @@ public enum IntelRequestKind
     /// Where another human player on the caller's own side is. See <see cref="FriendlyPosition"/>
     /// for why this one is off by default and why it refuses a caller with no known coalition.
     /// </summary>
-    FriendlyPosition
+    FriendlyPosition,
+
+    /// <summary>
+    /// The most dangerous ground target near the pilot, near a waypoint of their flight plan, or
+    /// along it - with its coordinates. See <see cref="GroundTargets"/>; off by default.
+    /// </summary>
+    GroundTarget
 }
 
 /// <summary>One hostile contact found inside a threat circle, ready to be read out.</summary>
@@ -149,7 +156,8 @@ public sealed class IntelResult
 ///      controllers): all hostile air units straight from the mission ("god's eye"), via
 ///      CoalitionService.GetGroups + GroupService.GetUnits.
 ///
-/// Read-only throughout: nothing here changes the running mission.
+/// Read-only, with one exception: a ground target answer can put its coordinates on screen and a
+/// map mark on the target - for the asking flight only, and the mark replaces their previous one.
 /// </summary>
 public class DcsIntelService
 {
@@ -166,6 +174,44 @@ public class DcsIntelService
     /// time - so it's fetched once and then reused for the rest of the session.
     /// </summary>
     private double? _cachedDeclination;
+
+    /// <summary>
+    /// How long one read of every hostile aircraft is shared. Reading them costs one RPC per hostile
+    /// air group, and the same picture used to be read again for every request and for every
+    /// threat circle in a sweep - eight circles meant eight identical reads a quarter of a minute.
+    /// Two seconds is what a fast jet covers in well under a mile: below what any reply rounds to.
+    /// </summary>
+    private static readonly TimeSpan AirContactsMaxAge = TimeSpan.FromSeconds(2);
+
+    private readonly object _airContactsLock = new();
+
+    /// <summary>Whether the configured AWACS unit is in the running mission - see <see cref="AwacsAvailability"/>.</summary>
+    private readonly AwacsAvailability _awacs = new();
+    private readonly Dictionary<(Coalition Hostile, bool Helicopters), (DateTime Started, Task<List<AirContact>> Read)> _airContacts = new();
+
+    /// <summary>
+    /// The ground targets of each side, kept briefly: finding SAM sites means listing every ground
+    /// group's units, and a flight asking twice in a minute should not cost that twice.
+    /// </summary>
+    private readonly Dictionary<Coalition, (DateTime At, List<GroundTarget> Targets)> _groundTargets = new();
+    private readonly SemaphoreSlim _groundTargetLock = new(1, 1);
+    internal static readonly TimeSpan GroundTargetMaxAge = TimeSpan.FromSeconds(30);
+
+    /// <summary>Safety cap on the ground groups listed for SAM sites, the way MaxGroupsToQuery caps the air side.</summary>
+    private const int MaxGroundGroupsToQuery = 400;
+
+    /// <summary>The flight plans of the player groups; they do not change during a mission, so a few minutes is safe.</summary>
+    private (DateTime At, Dictionary<string, List<RoutePoint>> Routes)? _routes;
+    internal static readonly TimeSpan RouteMaxAge = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The map mark each group last got, removed when they get the next. Ids from a range of their
+    /// own, above the frequency announcer's, so the bot's marks never replace each other or the
+    /// mission's.
+    /// </summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, uint> _targetMarks = new(StringComparer.OrdinalIgnoreCase);
+    private int _nextTargetMark;
+    internal const uint TargetMarkIdBase = 760_000;
 
     public DcsIntelService(AppConfig config) => _config = config;
 
@@ -212,6 +258,14 @@ public class DcsIntelService
             if (matchedTrigger != null) return IntelRequestKind.FriendlyPosition;
         }
 
+        // A ground target next: its phrases ("target near waypoint three") share nothing with the air
+        // calls, and the waypoint number must not be read as a declare or a spike.
+        if (_config.DcsTargetEnabled)
+        {
+            matchedTrigger = TriggerMatcher.FindMatch(transcript, _config.DcsTargetTriggers);
+            if (matchedTrigger != null) return IntelRequestKind.GroundTarget;
+        }
+
         // Declare and spike before the general contact calls. Both name a specific piece of sky,
         // so they are the more specific question, and both read a number out of the transmission
         // that the others would ignore.
@@ -245,8 +299,13 @@ public class DcsIntelService
     /// Set only for a request that did not arrive by voice: an F10 menu click carries the group DCS
     /// attributed it to, which identifies the pilot outright and makes the name matching moot.
     /// </param>
+    /// <param name="targetSearch">
+    /// For a ground target asked by menu, where there is no transcript to read it from: near the
+    /// pilot, or along their flight plan.
+    /// </param>
     public async Task<IntelResult> AnswerAsync(IntelRequestKind kind, string transcript, string rawPlayerName,
-        int senderCoalition, CancellationToken cancellationToken = default, string? knownGroupName = null)
+        int senderCoalition, CancellationToken cancellationToken = default, string? knownGroupName = null,
+        TargetSearch? targetSearch = null)
     {
         if (kind == IntelRequestKind.None)
             return new IntelResult();
@@ -307,6 +366,13 @@ public class DcsIntelService
             {
                 return await AnswerFriendlyPositionAsync(channel, headers, deadline, transcript,
                     requester, bullseye, friendlyCoalition, senderCoalition, cancellationToken);
+            }
+
+            // Ground targets are not air contacts: their own source, their own answer.
+            if (kind == IntelRequestKind.GroundTarget)
+            {
+                return await AnswerGroundTargetAsync(channel, headers, deadline, transcript, rawPlayerName,
+                    requester, hostileCoalition, targetSearch, cancellationToken);
             }
 
             var contactSet = await GetHostileContactsAsync(channel, headers, deadline, hostileCoalition, cancellationToken);
@@ -375,6 +441,250 @@ public class DcsIntelService
         {
             Logger.Log($"[Intel] Failed to build the tactical reply: {ex.Message}");
             return new IntelResult { Kind = kind, Reply = _config.DcsIntelUnavailableReply, Detail = $"error: {ex.Message}" };
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // High value ground targets
+    // ---------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// "Enfield 1-1, high value target near waypoint three" - the most dangerous marked target or SAM
+    /// site near the pilot, near one waypoint of their flight plan, or along it, with coordinates in
+    /// the format their aircraft takes. On screen and as a map mark too, for their flight only.
+    /// </summary>
+    private async Task<IntelResult> AnswerGroundTargetAsync(GrpcChannel channel, Metadata headers, DateTime deadline,
+        string transcript, string rawPlayerName, Unit? requester, Coalition hostile, TargetSearch? asked, CancellationToken token)
+    {
+        var kind = IntelRequestKind.GroundTarget;
+
+        // Voice and menu only ask while it is on; a line typed into the chat can ask any time.
+        if (!_config.DcsTargetEnabled)
+            return new IntelResult { Kind = kind, Reply = _config.DcsIntelUnavailableReply, Detail = "ground targets are switched off (DcsTargetEnabled)" };
+
+        // Coordinates in the right format, a bearing from the aircraft, the flight plan of the right
+        // group: everything here needs to know who is asking.
+        if (requester?.Position == null)
+            return new IntelResult { Kind = kind, Reply = _config.DcsIntelNoPositionReply, Detail = "pilot could not be matched to a unit" };
+
+        var waypointNumber = GroundTargets.ParseWaypoint(transcript);
+        var search = asked is TargetSearch.NearMe or TargetSearch.Route ? asked.Value
+            : waypointNumber != null ? TargetSearch.NearWaypoint
+            : TriggerMatcher.FindMatch(transcript, _config.DcsTargetRouteTriggers) != null ? TargetSearch.Route
+            : TargetSearch.NearMe;
+
+        var targets = await GroundTargetsAsync(channel, headers, deadline, hostile, token);
+
+        GroundTargetPick? pick;
+        string where;
+        if (search == TargetSearch.NearMe)
+        {
+            pick = GroundTargets.Best(targets, requester.Position.Lat, requester.Position.Lon, _config.DcsTargetNearMeRadiusNm);
+            where = $"within {_config.DcsTargetNearMeRadiusNm:0} NM of unit '{requester.Name}'";
+        }
+        else
+        {
+            var routes = await RoutesAsync(channel, headers, deadline, token);
+            var groupName = requester.Group?.Name ?? "";
+            if (!routes.TryGetValue(groupName, out var route))
+                return new IntelResult { Kind = kind, Reply = _config.DcsTargetNoRouteReply, Detail = $"no flight plan for group '{groupName}'" };
+
+            if (search == TargetSearch.NearWaypoint)
+            {
+                var point = route.FirstOrDefault(p => p.Number == waypointNumber);
+                if (point == null)
+                    return new IntelResult
+                    {
+                        Kind = kind,
+                        Reply = $"Negative, your flight plan has waypoints zero to {SpeakCount(route.Max(p => p.Number))}.",
+                        Detail = $"no waypoint {waypointNumber} in the flight plan of '{groupName}'",
+                    };
+
+                pick = GroundTargets.Best(targets, point.Lat, point.Lon, _config.DcsTargetNearWaypointRadiusNm) is { } best
+                    ? best with { Waypoint = point }
+                    : null;
+                where = $"within {_config.DcsTargetNearWaypointRadiusNm:0} NM of waypoint {waypointNumber} of '{groupName}'";
+            }
+            else
+            {
+                pick = GroundTargets.BestAlongRoute(targets, route, _config.DcsTargetNearWaypointRadiusNm);
+                where = $"within {_config.DcsTargetNearWaypointRadiusNm:0} NM of the {route.Count(p => p.Number > 0)} waypoint(s) of '{groupName}'";
+            }
+        }
+
+        var detail = $"{targets.Count} target(s) known, {where}";
+        if (pick == null)
+            return new IntelResult { Kind = kind, Reply = _config.DcsTargetNoneReply, Detail = detail + " - none" };
+
+        var format = GroundTargets.FormatFor(requester.Type, _config);
+        var declination = search == TargetSearch.NearMe && _config.DcsIntelMagneticBearings
+            ? await GetDeclinationAsync(channel, headers, deadline, requester.Position.Lat, requester.Position.Lon, token)
+            : 0.0;
+        var pilot = PilotNames.DisplayCallsign(
+            string.IsNullOrWhiteSpace(rawPlayerName) ? requester.PlayerName : rawPlayerName, _config.PlayerNameCallsignSeparator);
+
+        var reply = GroundTargets.Reply(pick, search, pilot, requester.Position.Lat, requester.Position.Lon, declination, format, _config);
+        await ShowGroundTargetAsync(channel, headers, deadline, requester, pick, search, format, token);
+
+        return new IntelResult
+        {
+            Kind = kind,
+            Reply = reply,
+            Detail = $"{detail} - {pick.Target.Label} ('{pick.Target.GroupName}', threat {pick.Target.ThreatNm:0.#} NM), {pick.DistanceNm:0.0} NM, {format}",
+        };
+    }
+
+    /// <summary>
+    /// The targets of one side: marked groups and statics, and SAM sites when they count. Listed
+    /// afresh when older than <see cref="GroundTargetMaxAge"/> - a site destroyed a minute ago is
+    /// not worth sending anybody to.
+    /// </summary>
+    private async Task<List<GroundTarget>> GroundTargetsAsync(GrpcChannel channel, Metadata headers, DateTime deadline,
+        Coalition hostile, CancellationToken token)
+    {
+        await _groundTargetLock.WaitAsync(token);
+        try
+        {
+            if (_groundTargets.TryGetValue(hostile, out var cached) && DateTime.UtcNow - cached.At < GroundTargetMaxAge)
+                return cached.Targets;
+
+            var prefixes = _config.DcsTargetNamePrefixes.Where(p => !string.IsNullOrWhiteSpace(p)).ToList();
+            var sams = GroundTargets.SamTable(_config);
+            var coalitionClient = new CoalitionService.CoalitionServiceClient(channel);
+            var groupClient = new GroupService.GroupServiceClient(channel);
+
+            var groups = await coalitionClient.GetGroupsAsync(
+                new GetGroupsRequest { Coalition = hostile, Category = GroupCategory.Ground }, headers, deadline, token);
+
+            // Only SAM sites need every group's units; marked targets are known by name alone.
+            var names = groups.Groups.Select(g => g.Name)
+                .Where(name => _config.DcsTargetIncludeSamSites || GroundTargets.MarkedWith(name, prefixes) != null)
+                .ToList();
+            if (names.Count > MaxGroundGroupsToQuery)
+            {
+                Logger.Debug($"[Intel] {names.Count} hostile ground groups - only the first {MaxGroundGroupsToQuery} are looked at for targets.");
+                names = names.Take(MaxGroundGroupsToQuery).ToList();
+            }
+
+            var found = await Task.WhenAll(names.Select(async name =>
+            {
+                try
+                {
+                    var units = await groupClient.GetUnitsAsync(new GetUnitsRequest { GroupName = name, Active = true }, headers, deadline, token);
+                    var list = units.Units
+                        .Where(u => u.Position != null)
+                        .Select(u => new GroundUnit(u.Type ?? "", u.Position.Lat, u.Position.Lon, u.Position.Alt))
+                        .ToList();
+                    return GroundTargets.FromGroup(name, list, prefixes, _config.DcsTargetIncludeSamSites, sams);
+                }
+                catch (RpcException)
+                {
+                    return null;   // gone between listing and asking
+                }
+            }));
+
+            var targets = found.Where(t => t != null).Select(t => t!).ToList();
+
+            if (prefixes.Count > 0)
+            {
+                try
+                {
+                    var statics = await coalitionClient.GetStaticObjectsAsync(new GetStaticObjectsRequest { Coalition = hostile }, headers, deadline, token);
+                    targets.AddRange(statics.Statics
+                        .Where(st => st.Position != null)
+                        .Select(st => GroundTargets.FromStatic(st.Name, st.Position.Lat, st.Position.Lon, st.Position.Alt, prefixes))
+                        .Where(t => t != null)
+                        .Select(t => t!));
+                }
+                catch (RpcException ex)
+                {
+                    Logger.Debug($"[Intel] Static objects could not be listed: {ex.Status.Detail}");
+                }
+            }
+
+            _groundTargets[hostile] = (DateTime.UtcNow, targets);
+            return targets;
+        }
+        finally
+        {
+            _groundTargetLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// The flight plans of the player groups, read from the mission with <see cref="GroundTargets.RouteQueryLua"/>.
+    /// Empty when Eval is refused - logged once, with what to change.
+    /// </summary>
+    private async Task<Dictionary<string, List<RoutePoint>>> RoutesAsync(GrpcChannel channel, Metadata headers,
+        DateTime deadline, CancellationToken token)
+    {
+        if (_routes is { } cached && DateTime.UtcNow - cached.At < RouteMaxAge) return cached.Routes;
+
+        try
+        {
+            var response = await new CustomService.CustomServiceClient(channel)
+                .EvalAsync(new EvalRequest { Lua = GroundTargets.RouteQueryLua }, headers, deadline, token);
+            var routes = GroundTargets.ParseRoutes(response.Json);
+            _routes = (DateTime.UtcNow, routes);
+            Logger.Log($"[Intel] Flight plans read for {routes.Count} player group(s).");
+            return routes;
+        }
+        catch (RpcException ex) when (ex.StatusCode == StatusCode.PermissionDenied)
+        {
+            Logger.Log("[Intel] The DCS-gRPC server refuses Eval, so flight plans can't be read for \"target near waypoint\".");
+            Logger.Log("  Set \"evalEnabled = true\" in Saved Games\\DCS\\Config\\dcs-grpc.lua on the DCS machine and restart the mission. \"Near me\" works without it.");
+            _routes = (DateTime.UtcNow, new Dictionary<string, List<RoutePoint>>());
+            return _routes.Value.Routes;
+        }
+    }
+
+    /// <summary>
+    /// The coordinates on screen and a read-only map mark on the target, for the asking flight only.
+    /// Best effort: the spoken answer is the answer, and a failure here is only logged.
+    /// </summary>
+    private async Task ShowGroundTargetAsync(GrpcChannel channel, Metadata headers, DateTime deadline, Unit requester,
+        GroundTargetPick pick, TargetSearch search, CoordinateFormat format, CancellationToken token)
+    {
+        var group = requester.Group;
+        if (group == null || group.Id == 0 || (!_config.DcsTargetSendText && !_config.DcsTargetMarkOnMap)) return;
+
+        var trigger = new TriggerService.TriggerServiceClient(channel);
+        var text = GroundTargets.Text(pick, search, format);
+        try
+        {
+            if (_config.DcsTargetSendText)
+                await trigger.OutTextForGroupAsync(new OutTextForGroupRequest
+                {
+                    GroupId = group.Id,
+                    Text = text,
+                    DisplayTime = Math.Max(15, _config.F10TextSeconds),
+                    ClearView = false,
+                }, headers, deadline, token);
+
+            if (_config.DcsTargetMarkOnMap)
+            {
+                if (_targetMarks.TryGetValue(group.Name, out var previous))
+                {
+                    try { await trigger.RemoveMarkAsync(new RemoveMarkRequest { Id = previous }, headers, deadline, token); }
+                    catch (RpcException) { /* already gone - removed by the mission or a restart */ }
+                }
+
+                var id = TargetMarkIdBase + (uint)(Interlocked.Increment(ref _nextTargetMark) % 10_000);
+                await trigger.MarkToGroupAsync(new MarkToGroupRequest
+                {
+                    Id = id,
+                    Text = text,
+                    Position = new InputPosition { Lat = pick.Target.Lat, Lon = pick.Target.Lon, Alt = pick.Target.AltitudeMeters },
+                    GroupId = group.Id,
+                    ReadOnly = true,
+                    Message = "",
+                }, headers, deadline, token);
+                _targetMarks[group.Name] = id;
+            }
+        }
+        catch (RpcException ex)
+        {
+            Logger.Log($"[Intel] The target's text or map mark for group '{group.Name}' failed: {ex.Status.Detail}");
         }
     }
 
@@ -1067,7 +1377,14 @@ public class DcsIntelService
             return new HostileContactSet { Usable = false, Source = "none (configuration)" };
         }
 
-        if (plan.TryAwacs)
+        if (plan.TryAwacs && !_awacs.ShouldTry(awacsUnit, DateTime.UtcNow))
+        {
+            // Known to be missing, and not yet time to look again: straight to the fallback,
+            // without another failing call and another log line.
+            if (!plan.AllowMissionData)
+                return new HostileContactSet { Usable = false, Source = $"AWACS '{awacsUnit}' sensors (not in the mission)" };
+        }
+        else if (plan.TryAwacs)
         {
             try
             {
@@ -1082,6 +1399,9 @@ public class DcsIntelService
                     .Where(c => c.Unit != null && c.Unit.Coalition == hostile && IsAircraft(c.Unit))
                     .Select(c => ToContact(c.Unit))
                     .ToList();
+
+                if (_awacs.NoteSuccess(awacsUnit))
+                    Logger.Log($"[Intel] '{awacsUnit}' is in the mission again - its sensors are used from now on.");
 
                 // An empty detection table is normal for a player-flown AWACS (DCS only fills it
                 // for AI controllers) and indistinguishable from "genuinely sees nothing". Which
@@ -1103,17 +1423,32 @@ public class DcsIntelService
             }
             catch (RpcException ex)
             {
+                // Said once when the unit goes missing, not on every request and every threat
+                // circle sweep: a mission without the AWACS is a normal case the fallback is
+                // made for. Repeats go to the debug log; the unit is looked for again every
+                // AwacsAvailability.RetryInterval, and its return is logged once too.
+                var first = _awacs.NoteFailure(awacsUnit, DateTime.UtcNow);
+                var retry = (int)AwacsAvailability.RetryInterval.TotalSeconds;
+
                 // Without a fallback this is a hard failure: answering "picture clean" because the
                 // sensor call broke would be the dangerous kind of wrong.
                 if (!plan.AllowMissionData)
                 {
-                    Logger.Log($"[Intel] Could not read '{awacsUnit}' sensors ({ex.StatusCode}) and mission data is disabled " +
-                               "(DcsIntelContactSource=AwacsOnly) - no tactical data. Check DcsIntelAwacsUnitName against the mission editor.");
+                    if (first)
+                        Logger.Log($"[Intel] Could not read '{awacsUnit}' sensors ({ex.StatusCode}) and mission data is disabled " +
+                                   "(DcsIntelContactSource=AwacsOnly) - no tactical data. Check DcsIntelAwacsUnitName against the mission editor. " +
+                                   $"Looking for it again every {retry} s; further failures only in the debug log.");
+                    else
+                        Logger.Debug($"[Intel] '{awacsUnit}' still not readable ({ex.StatusCode}) - no tactical data (AwacsOnly).");
                     return new HostileContactSet { Usable = false, Source = $"AWACS '{awacsUnit}' sensors (failed)" };
                 }
 
-                Logger.Log($"[Intel] Could not read '{awacsUnit}' sensors ({ex.StatusCode}) - " +
-                           "using mission data instead. Check DcsIntelAwacsUnitName against the mission editor.");
+                if (first)
+                    Logger.Log($"[Intel] Could not read '{awacsUnit}' sensors ({ex.StatusCode}) - " +
+                               "using mission data instead. Check DcsIntelAwacsUnitName against the mission editor if the mission should have it. " +
+                               $"Looking for it again every {retry} s; further failures only in the debug log.");
+                else
+                    Logger.Debug($"[Intel] '{awacsUnit}' still not readable ({ex.StatusCode}) - using mission data.");
             }
         }
 
@@ -1133,6 +1468,52 @@ public class DcsIntelService
             "missiondataonly" => ContactSourceMode.MissionDataOnly,
             _ => ContactSourceMode.AwacsThenMissionData
         };
+
+    /// <summary>
+    /// Remembers that the configured AWACS unit could not be read, so a mission without it costs
+    /// one log line instead of one per request and per threat circle sweep - and no failing call
+    /// either, until it is time to look again. Looking again is what notices a late-activated or
+    /// newly-occupied AWACS, or the next mission that has it. Thread-safe; times are UTC.
+    /// </summary>
+    internal sealed class AwacsAvailability
+    {
+        /// <summary>How long a missing unit is not asked for again.</summary>
+        public static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(60);
+
+        private readonly object _lock = new();
+        private string? _missing;
+        private DateTime _retryAt;
+
+        /// <summary>False while <paramref name="unit"/> is known to be missing and not due again.</summary>
+        public bool ShouldTry(string unit, DateTime now)
+        {
+            lock (_lock)
+                return !string.Equals(_missing, unit, StringComparison.Ordinal) || now >= _retryAt;
+        }
+
+        /// <summary>Records a failed read; true if the unit was not already known to be missing - the one to log.</summary>
+        public bool NoteFailure(string unit, DateTime now)
+        {
+            lock (_lock)
+            {
+                var first = !string.Equals(_missing, unit, StringComparison.Ordinal);
+                _missing = unit;
+                _retryAt = now + RetryInterval;
+                return first;
+            }
+        }
+
+        /// <summary>Records a good read; true if the unit had been missing - its return is worth a line.</summary>
+        public bool NoteSuccess(string unit)
+        {
+            lock (_lock)
+            {
+                if (!string.Equals(_missing, unit, StringComparison.Ordinal)) return false;
+                _missing = null;
+                return true;
+            }
+        }
+    }
 
     /// <summary>
     /// Works out which sources a request may use. Kept pure and separate from the RPC calls so the
@@ -1161,7 +1542,39 @@ public class DcsIntelService
         };
     }
 
-    private async Task<List<AirContact>> GetAllHostileAircraftAsync(GrpcChannel channel, Metadata headers,
+    /// <summary>
+    /// Every hostile aircraft, shared between callers asking within <see cref="AirContactsMaxAge"/>
+    /// of each other - including callers asking while the read is still running, which is what a
+    /// threat circle sweep does. The read itself runs on its own deadline and is not cancelled by
+    /// any one caller; each caller stops waiting on its own token. A failed read is not shared:
+    /// the next caller tries again. The list is never changed by the callers, only read.
+    /// </summary>
+    private Task<List<AirContact>> GetAllHostileAircraftAsync(GrpcChannel channel, Metadata headers,
+        DateTime deadline, Coalition hostile, CancellationToken token)
+    {
+        var key = (hostile, _config.DcsIntelIncludeHelicopters);
+        var now = DateTime.UtcNow;
+
+        Task<List<AirContact>> read;
+        lock (_airContactsLock)
+        {
+            if (_airContacts.TryGetValue(key, out var entry) &&
+                now - entry.Started < AirContactsMaxAge &&
+                !entry.Read.IsFaulted && !entry.Read.IsCanceled)
+            {
+                read = entry.Read;
+            }
+            else
+            {
+                read = ReadAllHostileAircraftAsync(channel, headers, deadline, hostile, CancellationToken.None);
+                _airContacts[key] = (now, read);
+            }
+        }
+
+        return read.WaitAsync(token);
+    }
+
+    private async Task<List<AirContact>> ReadAllHostileAircraftAsync(GrpcChannel channel, Metadata headers,
         DateTime deadline, Coalition hostile, CancellationToken token)
     {
         var coalitionClient = new CoalitionService.CoalitionServiceClient(channel);

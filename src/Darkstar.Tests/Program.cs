@@ -135,6 +135,14 @@ Console.WriteLine("======== Taxi networks ========");
 TaxiNetworkTests.Run();
 
 Console.WriteLine();
+Console.WriteLine("======== High value ground targets ========");
+GroundTargetTests.Run();
+
+Console.WriteLine();
+Console.WriteLine("======== Performance ========");
+PerformanceTests.Run();
+
+Console.WriteLine();
 Console.WriteLine("======== Backup and restore ========");
 BackupTests.Run();
 

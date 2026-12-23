@@ -64,7 +64,7 @@ The bot (`src/Darkstar.Bot/`):
 | `Program.cs` | Generic Host setup, console-vs-service hosting, unhandled-exception logging, CLI entry points. |
 | `BotService.cs` | The `BackgroundService`: per-radio sessions, recording state machine, the order requests are classified in, transmitting. The biggest file, and the one to read first. |
 | `SrsConnection.cs`, `SrsModels.cs`, `SrsAudioPacket.cs` | SRS external-AWACS protocol: TCP JSON sync, UDP voice packets. |
-| `OpusCodec.cs` | Opus decode, one decoder per sender GUID (decoder state is per stream and not thread-safe). |
+| `OpusCodec.cs` | Opus decode, one decoder per sender GUID (decoder state is per stream and not thread-safe). Decode only: replies go out through ExternalAudio, which encodes them itself. |
 | `HotwordDetector.cs`, `VoskHotwordDetector.cs` | The detector interface, the Vosk implementation, and the energy-threshold fallback. |
 | `TaxiCheckRunner.cs` | `--taxi-check [airfield]`: loads the running mission's airfields and the map's taxi networks and writes the HTML report (`TaxiCheck`). Reads only. |
 | `HotwordTestRunner.cs` | `--test-hotword`: replays recordings through the real detector, compares audio paths, proposes wake-word variants. |
@@ -80,7 +80,7 @@ The bot (`src/Darkstar.Bot/`):
 | `AppConfig.cs` | Every setting, plus `RadioConfig`, schema-merge, validation, and the vocabulary/trigger conflict check. |
 | `PhraseBook.cs`, `VocabularyBook.cs` | `phrases.json` and `vocabulary.json`. |
 | `Logger.cs` | Console + file logging, the debug ring buffer, throttled flush-to-disk. |
-| `LogFiles.cs` | Picking the newest log by the timestamp in its **name** — see the comment in there about why not by modification time. |
+| `LogFiles.cs` | Picking the newest log by the timestamp in its **name** — see the comment in there about why not by modification time — and reading its last lines from the end of the file, for the log panel. |
 | `FileRetention.cs` | Pruning `recordings\` and `logs\`. Pure decision function plus a best-effort driver. |
 | `BackupUtils.cs` | The pre-write backup every config writer must call. |
 | `SrsPaths.cs` | Finding `DCS-SR-ExternalAudio.exe`. Mirrored in Pascal by the installer; `srstest` asserts the two stay in sync. |
@@ -91,7 +91,7 @@ The bot (`src/Darkstar.Bot/`):
 | `PiperInstaller.cs` | The editor's download buttons: Piper's release zip and the catalogue voices, via `.part` files; unpacking refuses entries that would land outside the Piper folder. The bot never calls it. |
 | `VoicePreview.cs` | The editor's Listen buttons, the testable half: the sample sentence and the operator's own (`{callsign}`), what an empty voice stands for (ExternalAudio's `--gender`/`--culture` fallback), and the line shown when a voice is missing or a cloud voice. The player is `WindowsVoicePlayer` in the editor. |
 | `VoskModelCheck.cs` | Validating a Vosk model folder *before* the native call, which is uncatchable if it fails. |
-| `AudioFrontEnd.cs` | The anti-alias filter, decimation and optional auto-gain feeding the detector. |
+| `AudioFrontEnd.cs` | The anti-alias filter, decimation and optional auto-gain feeding the detector; `AudioRing`, the per-radio pre-roll kept as a ring buffer. |
 | `HotwordVariants.cs` | Accepting several spellings of a wake word, and proposing them from recordings. |
 | `RateLimiter.cs` | Keeping one pilot from using the whole Gemini quota and the frequency. |
 | `TowerPlan.cs` | Turning a mission's airfields into one tower radio each. Pure; the GUI applies the result. |
@@ -115,8 +115,10 @@ The bot (`src/Darkstar.Bot/`):
 |---|---|
 | `TriggerMatcher.cs` | Whole-phrase, word-boundary trigger matching. **Every** new trigger list goes through this, never `Contains`. |
 | `PilotNames.cs` | Matching an SRS name to a DCS player, and speaking callsigns. Read the rule order before touching it. |
-| `DcsIntelService.cs` | Tactical replies: bogey dope, picture, threat, alpha check, friendly positions. Also the bearing/range/altitude helpers. |
+| `DcsIntelService.cs` | Tactical replies: bogey dope, picture, threat, alpha check, friendly positions, ground targets. Also the bearing/range/altitude helpers. |
 | `FriendlyPosition.cs` | "Where is Springfield 2-1?" — target extraction and the safety rules. |
+| `GroundTargets.cs` | High value ground targets: which groups count (name prefix, SAM launcher table), the pick (longest SAM reach, then nearest; near a point or along the route), the waypoint in the call, the read-only route Lua and the reply. Pure; `DcsIntelService` fetches and shows. |
+| `Coordinates.cs` | Latitude/longitude as DMS, DDM and MGRS, for the screen and spoken figure by figure. MGRS is its own WGS84 UTM conversion with the Norway and Svalbard zones — checked against an independent library in the tests. |
 | `RadioCheck.cs` | "Radio check", answered on every radio. |
 | `ThreatCircleService.cs` | The standing watch and its sweep loop. |
 | `DcsAirfieldService.cs`, `AirfieldReport.cs` | Runway in use, ATIS, divert and the taxi requests (classified first; the aircraft located, checked to be on the ground at a field, the taxi data loaded at most every 30 s), including the runway-query Lua. |
@@ -177,6 +179,8 @@ One command, a readable transcript, exit code 0 when every assertion held. No SR
 | `VoicePreviewTests.cs` | The Listen buttons: the sample sentences, `{callsign}` and the length limit, the stand-in for an empty voice, the failure lines, and that the editor plays through one registered player that never throws. |
 | `SpeechUnderstandingTests.cs` | The hint list (order, tags off, no request phrase from the mission, the cap), Whisper's prompt, Gemini's instruction and schema, reading its answer, every case of asking back, the yes/no words against the request phrases, the read-back, and that the bot asks before anything reaches the mission data. |
 | `BackupTests.cs` | Backup and restore round trips, the copy without keys, and every way a restore must refuse with nothing changed: not a ZIP, no `config.json`, a file the bot could not read, a newer format, a duplicate, an oversized entry, paths outside the folder. |
+| `GroundTargetTests.cs` | Coordinates (MGRS against an independent library incl. Norway and Svalbard, DDM/DMS with the carry, spoken), which groups are targets, the pick, the waypoint in the call, the flight-plan JSON and the read-only route Lua, the format per aircraft, the replies, the classifier, the menu and the warnings. |
+| `PerformanceTests.cs` | The cheaper versions give the same answers: the pre-roll ring against the list it replaced, the log tail against reading the whole log, and that mission data is shared between askers and nothing is built for a log level that is off. |
 | `HousekeepingTests.cs` | Retention, alpha check, radio check, voices, wake-word variants, friendly positions, rate limiting, the installer's contents, and the documentation checks. |
 
 **Read files through `ReadSource("relative/path")`, never by absolute path.** A test that hard-codes `/home/you/...` or `C:\Users\you\...` passes on your machine and throws on everybody else's, halfway through the run. `Program.cs` checks for that before any suite runs and stops with the file and line, because the alternative is a stack trace where an explanation belongs.

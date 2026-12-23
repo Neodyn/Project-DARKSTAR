@@ -1,13 +1,16 @@
 using Concentus;
-using Concentus.Enums;
 
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 
 namespace Darkstar;
 
 /// <summary>
 /// SRS uses Opus at 48kHz mono. Concentus is a pure .NET port of Opus, so you don't need a
 /// native opus.dll like the official SRS client does.
+///
+/// Decoding only: replies are sent by DCS-SR-ExternalAudio.exe (ExternalAudioSender), which does
+/// its own encoding, so the bot never encodes a frame itself.
 ///
 /// NOTE: The exact method signatures of OpusCodecFactory/IOpusEncoder/IOpusDecoder may vary
 /// slightly depending on the Concentus package version. After the NuGet restore, please
@@ -19,8 +22,6 @@ public static class OpusCodec
 {
     private const int SampleRate = 48000;
     private const int Channels = 1;
-
-    private static readonly IOpusEncoder Encoder = OpusCodecFactory.CreateEncoder(SampleRate, Channels, OpusApplication.OPUS_APPLICATION_VOIP);
 
     /// <summary>
     /// One decoder per talking client, because an Opus decoder is not a stateless function.
@@ -66,12 +67,8 @@ public static class OpusCodec
             samplesDecoded = decoder.Decode(opusData, pcm, pcm.Length, false);
         }
 
-        var bytes = new byte[samplesDecoded * 2];
-        for (int i = 0; i < samplesDecoded; i++)
-        {
-            BitConverter.TryWriteBytes(bytes.AsSpan(i * 2, 2), pcm[i]);
-        }
-        return bytes;
+        // PCM16 little-endian is exactly how the samples lie in memory on Windows (x86/x64/ARM64).
+        return MemoryMarshal.AsBytes(pcm[..samplesDecoded]).ToArray();
     }
 
     private static IOpusDecoder DecoderFor(string? senderClientGuid)
@@ -90,27 +87,5 @@ public static class OpusCodec
         }
 
         return Decoders.GetOrAdd(key, _ => OpusCodecFactory.CreateDecoder(SampleRate, Channels));
-    }
-
-    /// <summary>Encodes PCM16 audio data into 20ms Opus frames (SRS's usual frame cadence).</summary>
-    public static IEnumerable<byte[]> EncodeInFrames(byte[] pcm16, int frameSamples)
-    {
-        int bytesPerFrame = frameSamples * 2;
-        int frameCount = (int)Math.Ceiling(pcm16.Length / (double)bytesPerFrame);
-
-        for (int f = 0; f < frameCount; f++)
-        {
-            int offset = f * bytesPerFrame;
-            int available = Math.Min(bytesPerFrame, pcm16.Length - offset);
-
-            var samples = new short[frameSamples];
-            for (int i = 0; i < available / 2; i++)
-                samples[i] = BitConverter.ToInt16(pcm16, offset + i * 2);
-            // Remaining samples stay 0 (silence) if the last frame isn't full
-
-            var outBuf = new byte[4000];
-            int len = Encoder.Encode(samples, frameSamples, outBuf, outBuf.Length);
-            yield return outBuf[..len];
-        }
     }
 }

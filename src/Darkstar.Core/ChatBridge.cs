@@ -138,12 +138,13 @@ public static class ChatBridge
     /// The server hook turns it into one chat line per player who uses the wheel, sent to that
     /// player only and only when it changes - the bot itself never talks to a wheel.
     /// </summary>
-    public static string WheelStateContent(bool tactical, bool airfield, IEnumerable<string>? playersWithCircle)
+    public static string WheelStateContent(bool tactical, bool airfield, bool groundTargets, IEnumerable<string>? playersWithCircle)
     {
         var text = new StringBuilder();
         text.Append(WheelStateHeader).Append('\n');
         text.Append("tactical=").Append(tactical ? '1' : '0').Append('\n');
         text.Append("airfield=").Append(airfield ? '1' : '0').Append('\n');
+        text.Append("targets=").Append(groundTargets ? '1' : '0').Append('\n');
 
         foreach (var player in (playersWithCircle ?? Array.Empty<string>())
                      .Select(p => p.Replace('\r', ' ').Replace('\n', ' ').Trim())

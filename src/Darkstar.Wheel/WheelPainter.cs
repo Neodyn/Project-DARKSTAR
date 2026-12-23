@@ -429,6 +429,17 @@ internal sealed class WheelPainter : IDisposable
                 Arc(12, 12, 7, 30, 300);
                 Line(18.1f, 8.5f, 18.6f, 4.4f); Line(18.1f, 8.5f, 14.1f, 7.6f);
                 break;
+            case WheelIcon.Target:
+                // A target on the ground: a diamond with its centre marked, on a ground line.
+                Shape(12, 3, 19, 10, 12, 17, 5, 10);
+                Circle(12, 10, 1.5f);
+                Line(3, 21, 21, 21);
+                break;
+            case WheelIcon.Route:
+                // A flight plan: three waypoints joined by legs.
+                Circle(5, 18, 2); Circle(12, 7, 2); Circle(19, 15, 2);
+                Line(6.1f, 16.3f, 10.9f, 8.7f); Line(13.6f, 8.2f, 17.4f, 13.8f);
+                break;
         }
     }
 

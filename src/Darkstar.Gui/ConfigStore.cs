@@ -707,8 +707,7 @@ public sealed class ConfigStore
             var newest = LogFiles.PickNewest(Directory.GetFiles(logsDir, "*.log"));
             if (newest == null) return new List<string>();
 
-            var lines = LogFiles.ReadAllLinesShared(newest);
-            return lines.Count <= maxLines ? lines : lines.Skip(lines.Count - maxLines).ToList();
+            return LogFiles.ReadLastLinesShared(newest, maxLines);
         }
         catch
         {

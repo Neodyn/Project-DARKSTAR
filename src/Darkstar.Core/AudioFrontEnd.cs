@@ -299,3 +299,78 @@ public sealed class SpeechAutoGain
 
     public void Reset() => _gain = 1.0f;
 }
+
+/// <summary>
+/// The last few seconds of a radio's audio - the pre-roll a recording starts with, so the words
+/// said while the wake word was still being recognised are not lost.
+///
+/// A ring rather than a list: the list version appended every packet and then removed the same
+/// number of bytes from its front, which moves the whole buffer (192 KB at two seconds) fifty
+/// times a second for as long as anybody talks on the frequency. Here a packet costs a copy of
+/// itself and nothing else.
+/// </summary>
+public sealed class AudioRing
+{
+    private readonly byte[] _buffer;
+    private int _start;
+
+    /// <param name="capacityBytes">Rounded down to whole 16-bit samples, so the oldest byte kept is never half a sample.</param>
+    public AudioRing(int capacityBytes) => _buffer = new byte[Math.Max(0, capacityBytes) & ~1];
+
+    /// <summary>The size for <paramref name="seconds"/> of 48 kHz mono PCM16, in whole samples.</summary>
+    public static int BytesForSeconds(double seconds) =>
+        (int)(48000 * 2 * Math.Clamp(seconds, 0, 600)) & ~1;
+
+    /// <summary>How many bytes it holds now.</summary>
+    public int Count { get; private set; }
+
+    /// <summary>The most it holds; anything older is overwritten.</summary>
+    public int Capacity => _buffer.Length;
+
+    public void Append(ReadOnlySpan<byte> data)
+    {
+        var capacity = _buffer.Length;
+        if (capacity == 0 || data.Length == 0) return;
+
+        if (data.Length >= capacity)
+        {
+            data[^capacity..].CopyTo(_buffer);
+            _start = 0;
+            Count = capacity;
+            return;
+        }
+
+        // Write after the newest byte, wrapping round; whatever that overwrites was the oldest.
+        var write = (_start + Count) % capacity;
+        var first = Math.Min(data.Length, capacity - write);
+        data[..first].CopyTo(_buffer.AsSpan(write));
+        data[first..].CopyTo(_buffer);
+
+        var overflow = Count + data.Length - capacity;
+        if (overflow > 0)
+        {
+            _start = (_start + overflow) % capacity;
+            Count = capacity;
+        }
+        else
+        {
+            Count += data.Length;
+        }
+    }
+
+    public void Clear()
+    {
+        _start = 0;
+        Count = 0;
+    }
+
+    /// <summary>Oldest byte first.</summary>
+    public byte[] ToArray()
+    {
+        var result = new byte[Count];
+        var first = Math.Min(Count, _buffer.Length - _start);
+        _buffer.AsSpan(_start, first).CopyTo(result);
+        _buffer.AsSpan(0, Count - first).CopyTo(result.AsSpan(first));
+        return result;
+    }
+}

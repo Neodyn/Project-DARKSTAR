@@ -26,7 +26,7 @@
 -- Radio wheels: a player whose request came from the wheel (it starts with "»") is sent one chat
 -- line - to them only, and again only when it changes - saying what their wheel should grey out:
 --
---     » Overlord wheel: tactical on, airfield off, threat circle off
+--     » Overlord wheel: tactical on, airfield off, threat circle off, ground targets off
 --
 -- Darkstar writes what it answers into wheel.txt beside callsigns.txt; the player's client hook
 -- (Darkstar-Wheel.lua) hands the line to the wheel. A player who never used the wheel gets nothing.
@@ -166,8 +166,9 @@ local function file(id, callsign, text, to)
   return os.rename(path .. '.tmp', path .. '.txt') and true or false
 end
 
--- What Darkstar answers, from wheel.txt: { tactical = bool, airfield = bool, circles = { [name] = true } }.
--- Nil when the file is missing or not in this format; a part that is missing counts as answered.
+-- What Darkstar answers, from wheel.txt: { tactical = bool, airfield = bool, targets = bool, circles = { [name] = true } }.
+-- Nil when the file is missing or not in this format; a part that is missing counts as answered -
+-- except the ground targets, which a bot that does not mention them does not know.
 local function readWheelState()
   local h = io.open(wheelFile, 'r')
   if not h then return nil end
@@ -178,11 +179,12 @@ local function readWheelState()
     return nil
   end
 
-  local state = { tactical = true, airfield = true, circles = {} }
+  local state = { tactical = true, airfield = true, targets = false, circles = {} }
   for line in h:lines() do
     local key, value = line:match('^(%a+)=(.*)$')
     if key == 'tactical' then state.tactical = (value == '1')
     elseif key == 'airfield' then state.airfield = (value == '1')
+    elseif key == 'targets' then state.targets = (value == '1')
     elseif key == 'circle' and value ~= '' then state.circles[value] = true end
   end
   h:close()
@@ -195,8 +197,8 @@ local function onOff(value) return value and 'on' or 'off' end
 -- instead of greying anything out.
 local function wheelLine(callsign, name, state)
   if not state then return MARKERS[1] .. ' ' .. callsign .. ' wheel: offline' end
-  return string.format('%s %s wheel: tactical %s, airfield %s, threat circle %s', MARKERS[1], callsign,
-    onOff(state.tactical), onOff(state.airfield), onOff(state.circles[name] == true))
+  return string.format('%s %s wheel: tactical %s, airfield %s, threat circle %s, ground targets %s', MARKERS[1], callsign,
+    onOff(state.tactical), onOff(state.airfield), onOff(state.circles[name] == true), onOff(state.targets))
 end
 
 -- Sends every wheel user their line when it has changed. Once a second at most, and not at all

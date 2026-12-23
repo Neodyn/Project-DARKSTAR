@@ -19,7 +19,7 @@ internal static class RadioWheelTests
 
         Eq("the top level, clockwise from the top",
             string.Join(", ", top.Select(i => i.Label)),
-            "Bogey dope, Threat check, Picture, Alpha check, Threat circle, Airfield, Radio check");
+            "Bogey dope, Threat check, Picture, Position, Threat circle, Airfield, Radio check");
         Check("no level has more slices than an eight-way hat has directions, minus one to spare",
             top.Count <= RadioWheel.MaxSlices && top.All(i => (i.Children?.Count ?? 0) <= RadioWheel.MaxSlices));
 
@@ -29,11 +29,18 @@ internal static class RadioWheelTests
         var airfield = top.Single(i => i.Label == "Airfield");
         Eq("the airfield calls sit one level down",
             string.Join(", ", airfield.Children!.Select(i => i.Label)), "Runway in use, ATIS, Divert, Request taxi, Taxi to parking, Say again taxi");
-        Check("a door to a sub-wheel sends nothing itself", circle.ChatText == null && airfield.ChatText == null);
+        var position = top.Single(i => i.Label == "Position");
+        Eq("the alpha check and the ground targets share the position wheel",
+            string.Join(", ", position.Children!.Select(i => i.Label)), "Alpha check, Target near me, Target on my route");
+        Check("only the two ground-target calls need them switched on",
+            position.Children!.Count(i => i.NeedsGroundTargets) == 2 && !position.Children![0].NeedsGroundTargets &&
+            top.SelectMany(i => i.Children ?? new[] { i }).Count(i => i.NeedsGroundTargets) == 2);
+        Check("a door to a sub-wheel sends nothing itself",
+            circle.ChatText == null && airfield.ChatText == null && position.ChatText == null);
 
         // Every slice must be reachable by the hat on every level - the reason the airfield calls
         // moved into a sub-wheel when the threat circle arrived.
-        foreach (var level in new[] { ("top", top), ("threat circle", circle.Children!), ("airfield", airfield.Children!) })
+        foreach (var level in new[] { ("top", top), ("position", position.Children!), ("threat circle", circle.Children!), ("airfield", airfield.Children!) })
         {
             var reached = Enumerable.Range(0, 8)
                 .Select(d => RadioWheel.SliceForHat(d * 4500, level.Item2.Count))
@@ -57,7 +64,7 @@ internal static class RadioWheelTests
         // through the same classifier and radius parser as the spoken call.
         var intel = new DcsIntelService(new AppConfig());
         var leaves = top.SelectMany(i => i.OpensSubWheel ? i.Children! : new[] { i }).ToList();
-        Check("there are eleven calls and six circle choices to check", leaves.Count == 17, $"{leaves.Count}");
+        Check("there are thirteen calls and six circle choices to check", leaves.Count == 19, $"{leaves.Count}");
 
         foreach (var leaf in leaves)
         {
@@ -250,12 +257,15 @@ internal static class RadioWheelTests
 
             Section("What the server tells the wheel");
 
-            var full = new WheelState(Tactical: true, Airfield: false, ThreatCircle: true);
-            Eq("in the hook's words", full.Describe(), "tactical on, airfield off, threat circle on");
+            var full = new WheelState(Tactical: true, Airfield: false, ThreatCircle: true, GroundTargets: true);
+            Eq("in the hook's words", full.Describe(), "tactical on, airfield off, threat circle on, ground targets on");
             Check("read back the same", WheelState.Parse(full.Describe()) == full);
-            Check("also from the whole chat line", WheelState.Parse("» Overlord wheel: tactical on, airfield off, threat circle on") == full);
+            Check("also from the whole chat line",
+                WheelState.Parse("» Overlord wheel: tactical on, airfield off, threat circle on, ground targets on") == full);
             Check("a part that is missing counts as answered - a newer server never greys out by accident",
-                WheelState.Parse("tactical off") == new WheelState(false, true, false));
+                WheelState.Parse("tactical off") is { Tactical: false, Airfield: true, ThreatCircle: false });
+            Check("except the ground targets: a server that does not mention them does not know them",
+                WheelState.Parse("tactical on, airfield on, threat circle off") is { GroundTargets: false });
             Check("\"offline\": the bot is not running there", WheelState.Parse("wheel: offline") is { Online: false });
             Check("nonsense is no state", WheelState.Parse("hello") == null && WheelState.Parse("") == null && WheelState.Parse(null) == null);
 
@@ -278,6 +288,15 @@ internal static class RadioWheelTests
             Check("Off needs a circle to cancel", !WheelState.Serves(noAirfield, off) && WheelState.Serves(noAirfield with { ThreatCircle = true }, off));
             Check("and the threat-circle door stays open for starting one", WheelState.Serves(noAirfield, circleDoor));
             Check("the radio check always works", WheelState.Serves(new WheelState(false, false, false), radioCheck));
+
+            var positionDoor = top.First(i => i.Label == "Position");
+            var targetNearMe = positionDoor.Children!.First(i => i.NeedsGroundTargets);
+            Check("ground targets off: their slices are grey", !WheelState.Serves(noAirfield, targetNearMe));
+            Check("but the position wheel stays open for the alpha check", WheelState.Serves(noAirfield, positionDoor));
+            Check("ground targets on: their slices work", WheelState.Serves(noAirfield with { GroundTargets = true }, targetNearMe));
+            Check("unless no radio answers tactical calls at all",
+                !WheelState.Serves(new WheelState(false, true, false, GroundTargets: true), targetNearMe));
+            Eq("a grey target slice says why", WheelState.WhyNot(noAirfield, targetNearMe), "not on this server");
             Check("a bot that is not running greys out nothing - the hub says so instead",
                 top.All(i => WheelState.Serves(new WheelState(false, false, false, Online: false), i)));
             Eq("a grey slice says why", WheelState.WhyNot(noAirfield, airfieldDoor), "not on this server");
@@ -296,19 +315,24 @@ internal static class RadioWheelTests
 
         Section("The way there: bot, server hook, client hook");
 
-        Eq("the bot's file", ChatBridge.WheelStateContent(true, false, new[] { "Mobius 1-1", " ", "Mobius 1-1", "[ISAF] Viper" }),
-            "darkstar-wheel 1\ntactical=1\nairfield=0\ncircle=Mobius 1-1\ncircle=[ISAF] Viper\n");
+        Eq("the bot's file", ChatBridge.WheelStateContent(true, false, true, new[] { "Mobius 1-1", " ", "Mobius 1-1", "[ISAF] Viper" }),
+            "darkstar-wheel 1\ntactical=1\nairfield=0\ntargets=1\ncircle=Mobius 1-1\ncircle=[ISAF] Viper\n");
 
         var bot = ReadSource("src/Darkstar.Bot/BotService.cs");
         Check("the bot writes it when it changes", bot.Contains("if (wheelState != lastWheelState)", StringComparison.Ordinal)
             && bot.Contains("threatCircles?.PlayersWithCircle()", StringComparison.Ordinal));
+        Check("with the ground targets only where a radio answers tactical calls",
+            bot.Contains("anyTactical && config.DcsTargetEnabled", StringComparison.Ordinal));
 
         var server = ReadSource("dcs/Scripts/Hooks/Darkstar-ChatBridge.lua");
         Check("the server hook reads wheel.txt", server.Contains("local wheelFile = base .. '\\\\wheel.txt'", StringComparison.Ordinal)
             && server.Contains("first ~= 'darkstar-wheel 1'", StringComparison.Ordinal));
         Check("and writes the line in the words WheelState reads",
-            server.Contains("'%s %s wheel: tactical %s, airfield %s, threat circle %s'", StringComparison.Ordinal)
-            && new WheelState(true, true, true).Describe() == "tactical on, airfield on, threat circle on");
+            server.Contains("'%s %s wheel: tactical %s, airfield %s, threat circle %s, ground targets %s'", StringComparison.Ordinal)
+            && new WheelState(true, true, true, true).Describe() == "tactical on, airfield on, threat circle on, ground targets on");
+        Check("the server hook reads the ground targets, off when the bot does not mention them",
+            server.Contains("elseif key == 'targets' then state.targets = (value == '1')", StringComparison.Ordinal)
+            && server.Contains("targets = false, circles = {}", StringComparison.Ordinal));
         Check("only to the player, and only when it changed",
             server.Contains("pcall(net.send_chat_to, line, id, serverId)", StringComparison.Ordinal) && server.Contains("if line ~= user.sent then", StringComparison.Ordinal));
         Check("only to players who used the wheel", server.Contains("if trim(msg):sub(1, #MARKERS[1]) == MARKERS[1] then", StringComparison.Ordinal));

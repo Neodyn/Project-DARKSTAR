@@ -388,6 +388,8 @@ public static class RequestNames
         [IntelRequestKind.AlphaCheck] = ("alpha check", "Alpha check"),
         // The answer names the aircraft, which is the part worth hearing back.
         [IntelRequestKind.FriendlyPosition] = ("the position of a friendly", null),
+        // The answer starts with "high value target", which says what was asked.
+        [IntelRequestKind.GroundTarget] = ("a high value ground target", null),
     };
 
     private static readonly Dictionary<AirfieldRequestKind, (string Question, string? ReadBack)> Airfield = new()
@@ -405,10 +407,6 @@ public static class RequestNames
     public static string? Question(AirfieldRequestKind kind) => Airfield.TryGetValue(kind, out var n) ? n.Question : null;
     public static string? ReadBack(IntelRequestKind kind) => Intel.TryGetValue(kind, out var n) ? n.ReadBack : null;
     public static string? ReadBack(AirfieldRequestKind kind) => Airfield.TryGetValue(kind, out var n) ? n.ReadBack : null;
-
-    /// <summary>Every request kind that has names - for the test that holds this list to the enums.</summary>
-    public static IEnumerable<IntelRequestKind> NamedIntelKinds => Intel.Keys;
-    public static IEnumerable<AirfieldRequestKind> NamedAirfieldKinds => Airfield.Keys;
 
     /// <summary>
     /// Puts what was understood in front of the answer: "Bogey dope. Bogey, BRAA two seven zero ...".

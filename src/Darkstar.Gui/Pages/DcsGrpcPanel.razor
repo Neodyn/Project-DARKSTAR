@@ -10,10 +10,10 @@
 <h1>DCS-gRPC — SERVER &amp; TEST</h1>
 <p style="color:var(--muted);font-size:11.5px;margin-top:-8px;margin-bottom:16px">
     The connection to the running mission. Everything the bot knows about the world comes through
-    here: bogey dope, picture, threat check, alpha check, friendly positions, the threat circle,
-    runway in use and ATIS, the generated tower frequencies and their F10 markers. Switch it off and
-    all of that falls back to phrases.json and Gemini. Test it here, then set up the replies and the
-    mission explorer from the two entries beside this one.
+    here: bogey dope, picture, threat check, alpha check, friendly positions, ground targets, the
+    threat circle, runway in use and ATIS, taxi, the generated tower frequencies and their F10
+    markers. Switch it off and all of that falls back to phrases.json and Gemini. Test it here, then
+    set up the replies and the mission explorer from the entries below this one.
 </p>
 
 <div class="toggle-row">
@@ -75,7 +75,8 @@
 <p style="color:var(--muted);font-size:11.5px;margin-top:-8px;margin-bottom:16px">
     What the bot answers from the running mission instead of from phrases.json or Gemini, in the
     order the cards appear: bogey dope, picture, threat check and alpha check, then friendly
-    positions, the threat circle, and a test button that shows a reply without transmitting. The
+    positions, high value ground targets, the threat circle, and a test button that shows a reply
+    without transmitting. The
     airfield calls and taxi have their own page, <em>Airfield &amp; taxi</em>; the ways in without the
     radio — F10 menu, chat, radio wheel — are under <em>F10, chat &amp; wheel</em>.
 </p>
@@ -414,6 +415,130 @@
 
     <div class="card">
         <div class="card-head" style="margin-bottom:6px">
+            <span style="font-size:12.5px;color:var(--text)">High value ground targets ("target near waypoint three")</span>
+            <span class="spacer"></span>
+            <button class="toggle @(Store.Config.DcsTargetEnabled ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
+                    @onclick="() => Store.Config.DcsTargetEnabled = !Store.Config.DcsTargetEnabled">
+                <span class="knob"></span>
+            </button>
+        </div>
+
+        <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:8px 0">
+            <div style="font-size:11.5px;color:var(--accent)">
+                <strong>Off by default: DCS-gRPC sees every unit, not what anybody has scouted.</strong>
+                So the mission decides what pilots may know — ground groups and static objects whose names start
+                with a prefix below, and, if you allow it, SAM sites. One target per answer, the most dangerous:
+                the longest SAM reach, then the nearest. Never aircraft; those are the threat circle's.
+                With coordinates in the format the pilot's aircraft takes, on screen and as a map mark for their flight.
+            </div>
+        </div>
+
+        <div class="row2">
+            <div class="field">
+                <label>TARGET TRIGGERS</label>
+                <input type="text" @bind="TargetTriggers" disabled="@TargetDisabled" />
+                <div class="hint">Near the pilot, unless the call names a waypoint ("near waypoint three",
+                "steerpoint three") or the route.</div>
+            </div>
+            <div class="field">
+                <label>ROUTE TRIGGERS</label>
+                <input type="text" @bind="TargetRouteTriggers" disabled="@TargetDisabled" />
+                <div class="hint">In the same call: along every waypoint of the flight plan, naming the one it is near.</div>
+            </div>
+        </div>
+
+        <div class="row2">
+            <div class="field">
+                <label>NAME PREFIXES THAT MARK A TARGET</label>
+                <input type="text" @bind="TargetPrefixes" disabled="@TargetDisabled" />
+                <div class="hint">Groups and static objects named like this in the mission editor ("HVT-Command Post").
+                The rest of the name is what is said.</div>
+            </div>
+            <div class="field">
+                <label>EXTRA SAM LAUNCHERS</label>
+                <input type="text" @bind="TargetExtraSams" disabled="@TargetDisabled" />
+                <div class="hint">For asset packs: <code>DCS type=NATO name=reach in NM</code>, comma separated.</div>
+            </div>
+        </div>
+
+        <div class="toggle-row">
+            <div>
+                <div>SAM sites count without a prefix</div>
+                <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                    Any ground group with a launcher of a known SAM system — SA-2 to SA-19, Hawk, Patriot, NASAMS,
+                    Roland, Rapier and the rest. Radars alone do not make a site.
+                </div>
+            </div>
+            <button class="toggle @(Store.Config.DcsTargetIncludeSamSites ? "on" : "")" disabled="@TargetDisabled"
+                    @onclick="() => Store.Config.DcsTargetIncludeSamSites = !Store.Config.DcsTargetIncludeSamSites">
+                <span class="knob"></span>
+            </button>
+        </div>
+
+        <div class="row3">
+            <div class="field">
+                <label>"NEAR ME" RADIUS (NM)</label>
+                <input type="number" step="5" min="1" @bind="Store.Config.DcsTargetNearMeRadiusNm" disabled="@TargetDisabled" />
+            </div>
+            <div class="field">
+                <label>WAYPOINT RADIUS (NM)</label>
+                <input type="number" step="1" min="1" @bind="Store.Config.DcsTargetNearWaypointRadiusNm" disabled="@TargetDisabled" />
+            </div>
+            <div class="field">
+                <label>DEFAULT COORDINATE FORMAT</label>
+                <select @bind="Store.Config.DcsTargetDefaultCoordinateFormat" disabled="@TargetDisabled">
+                    <option value="DDM">DDM — N 42°10.512'</option>
+                    <option value="DMS">DMS — N 42°10'31"</option>
+                    <option value="MGRS">MGRS — 37T GG 16618 09774</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="field">
+            <label>COORDINATE FORMAT PER AIRCRAFT</label>
+            <input type="text" @bind="TargetFormats" disabled="@TargetDisabled" />
+            <div class="hint"><code>DCS type=DMS|DDM|MGRS</code>, comma separated — the way that aircraft's navigation
+            system wants them typed in. Types not listed get the default.</div>
+        </div>
+
+        <div class="toggle-row">
+            <div>
+                <div>Coordinates on screen for the asking flight</div>
+                <div style="font-size:11px;color:var(--faint);margin-top:3px">To read them off rather than copy them down from the radio.</div>
+            </div>
+            <button class="toggle @(Store.Config.DcsTargetSendText ? "on" : "")" disabled="@TargetDisabled"
+                    @onclick="() => Store.Config.DcsTargetSendText = !Store.Config.DcsTargetSendText">
+                <span class="knob"></span>
+            </button>
+        </div>
+
+        <div class="toggle-row">
+            <div>
+                <div>A map mark on the target for the asking flight</div>
+                <div style="font-size:11px;color:var(--faint);margin-top:3px">Read-only, seen by that flight only; their next answer replaces it.</div>
+            </div>
+            <button class="toggle @(Store.Config.DcsTargetMarkOnMap ? "on" : "")" disabled="@TargetDisabled"
+                    @onclick="() => Store.Config.DcsTargetMarkOnMap = !Store.Config.DcsTargetMarkOnMap">
+                <span class="knob"></span>
+            </button>
+        </div>
+
+        <div class="row2">
+            <div class="field">
+                <label>REPLY WHEN NO TARGET IS KNOWN THERE</label>
+                <input type="text" @bind="Store.Config.DcsTargetNoneReply" disabled="@TargetDisabled" />
+            </div>
+            <div class="field">
+                <label>REPLY WHEN THE FLIGHT PLAN IS MISSING</label>
+                <input type="text" @bind="Store.Config.DcsTargetNoRouteReply" disabled="@TargetDisabled" />
+                <div class="hint">Waypoints come from the mission through Eval — <code>evalEnabled = true</code>
+                on the DCS-gRPC server. "Near me" works without it.</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-head" style="margin-bottom:6px">
             <span style="font-size:12.5px;color:var(--text)">Threat circle (standing watch)</span>
             <span class="spacer"></span>
             <button class="toggle @(Store.Config.DcsIntelThreatCircleEnabled ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
@@ -514,6 +639,11 @@
                     <option value="BogeyDope">Bogey dope</option>
                     <option value="Picture">Picture</option>
                     <option value="Threat">Threat check</option>
+                    @if (Store.Config.DcsTargetEnabled)
+                    {
+                        <option value="GroundTarget">High value target near me</option>
+                        <option value="GroundTargetRoute">High value target on my route</option>
+                    }
                 </select>
             </div>
             <div class="field">
@@ -530,7 +660,8 @@
         </div>
         <div class="hint" style="font-size:11px">
             Uses the settings as currently shown here (no need to save first) and only displays the
-            reply - nothing is transmitted on SRS.
+            reply - nothing is transmitted on SRS, and a ground target puts no text or map mark in the game.
+            A ground target needs the pilot's SRS name: it is looked for around their aircraft or flight plan.
         </div>
         @if (_intelResult != null)
         {
@@ -1570,6 +1701,45 @@ else
 
     private bool FriendlyDisabled => !Store.Config.DcsIntelEnabled || !Store.Config.DcsIntelFriendlyPositionEnabled;
 
+    private bool TargetDisabled => !Store.Config.DcsIntelEnabled || !Store.Config.DcsTargetEnabled;
+
+    private string TargetTriggers
+    {
+        get => string.Join(", ", Store.Config.DcsTargetTriggers);
+        set => Store.Config.DcsTargetTriggers = SplitTriggers(value);
+    }
+
+    private string TargetRouteTriggers
+    {
+        get => string.Join(", ", Store.Config.DcsTargetRouteTriggers);
+        set => Store.Config.DcsTargetRouteTriggers = SplitTriggers(value);
+    }
+
+    // Prefixes are kept as typed, a trailing space included ("HVT "): splitting trims, so a prefix
+    // that is only "HVT " would lose what makes it a prefix. Hence the quotes it may be written in.
+    private string TargetPrefixes
+    {
+        get => string.Join(", ", Store.Config.DcsTargetNamePrefixes.Select(p => p.EndsWith(' ') ? $"\"{p}\"" : p));
+        set => Store.Config.DcsTargetNamePrefixes = (value ?? "")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Trim())
+            .Select(p => p.Length >= 2 && p.StartsWith('"') && p.EndsWith('"') ? p[1..^1] : p)
+            .Where(p => p.Length > 0)
+            .ToList();
+    }
+
+    private string TargetExtraSams
+    {
+        get => string.Join(", ", Store.Config.DcsTargetExtraSamTypes);
+        set => Store.Config.DcsTargetExtraSamTypes = SplitTriggers(value);
+    }
+
+    private string TargetFormats
+    {
+        get => string.Join(", ", Store.Config.DcsTargetCoordinateFormats);
+        set => Store.Config.DcsTargetCoordinateFormats = SplitTriggers(value);
+    }
+
     private string FriendlyPositionTriggers
     {
         get => string.Join(", ", Store.Config.DcsIntelFriendlyPositionTriggers);
@@ -1635,8 +1805,16 @@ else
 
         try
         {
-            var service = new DcsIntelService(Store.Config);
-            var kind = Enum.TryParse<IntelRequestKind>(_intelKind, out var parsed) ? parsed : IntelRequestKind.BogeyDope;
+            // A ground target puts text and a map mark in the game; a test here must not. A copy of
+            // the settings with both off, so what is shown is exactly what would be said.
+            var settings = System.Text.Json.JsonSerializer.Deserialize<AppConfig>(System.Text.Json.JsonSerializer.Serialize(Store.Config))!;
+            settings.DcsTargetSendText = false;
+            settings.DcsTargetMarkOnMap = false;
+
+            var service = new DcsIntelService(settings);
+            var route = _intelKind == "GroundTargetRoute";
+            var kind = route ? IntelRequestKind.GroundTarget
+                : Enum.TryParse<IntelRequestKind>(_intelKind, out var parsed) ? parsed : IntelRequestKind.BogeyDope;
 
             // The transcript matters for one thing only here: a "bullseye" in it forces the
             // bullseye format. Feeding the first configured trigger keeps the test honest.
@@ -1644,10 +1822,12 @@ else
             {
                 IntelRequestKind.Picture => Store.Config.DcsIntelPictureTriggers.FirstOrDefault() ?? "picture",
                 IntelRequestKind.Threat => Store.Config.DcsIntelThreatTriggers.FirstOrDefault() ?? "threat check",
+                IntelRequestKind.GroundTarget => Store.Config.DcsTargetTriggers.FirstOrDefault() ?? "high value target",
                 _ => Store.Config.DcsIntelBogeyDopeTriggers.FirstOrDefault() ?? "bogey dope"
             };
 
-            var result = await service.AnswerAsync(kind, transcript, _intelPlayerName ?? "", senderCoalition: 0);
+            var result = await service.AnswerAsync(kind, transcript, _intelPlayerName ?? "", senderCoalition: 0,
+                targetSearch: kind == IntelRequestKind.GroundTarget ? (route ? TargetSearch.Route : TargetSearch.NearMe) : null);
             _intelResult = string.IsNullOrWhiteSpace(result.Reply)
                 ? $"No reply produced. ({result.Detail})"
                 : $"{result.Reply}\n\n[{result.Detail}]";

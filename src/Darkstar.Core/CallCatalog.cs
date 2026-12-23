@@ -23,6 +23,9 @@ public enum CallKind
     ThreatCircleStart,
     ThreatCircleCancel,
     AlphaCheck,
+    GroundTargetNearMe,
+    GroundTargetNearWaypoint,
+    GroundTargetOnRoute,
     Declare,
     Spike,
     RunwayInUse,
@@ -94,6 +97,9 @@ public sealed record CallContext
     /// <summary>A hostile is within reporting range, so a bogey dope would actually say something.</summary>
     public bool HostilesNearby { get; init; }
 
+    /// <summary>High value ground targets are switched on (<c>DcsTargetEnabled</c>) - off by default, so off here too.</summary>
+    public bool GroundTargets { get; init; }
+
 }
 
 public static class CallCatalog
@@ -129,6 +135,10 @@ public static class CallCatalog
         // ^ Both carry a number the pilot has to say, so neither becomes a menu entry - see
         //   MenuOffers. They are here because they ARE calls, and the manuals read this list.
         new(CallKind.AlphaCheck,         "alpha_check",          "Alpha check",       RadioCapability.Tactical, "Overlord, alpha check bullseye",                         "alpha check bullseye"),
+        new(CallKind.GroundTargetNearMe, "target_near_me",       "Target near me",    RadioCapability.Tactical, "Overlord, high value target near me",                    "high value target near me"),
+        new(CallKind.GroundTargetNearWaypoint, "target_near_waypoint", "Target near WP", RadioCapability.Tactical, "Overlord, high value target near waypoint three",   "high value target near waypoint three"),
+        new(CallKind.GroundTargetOnRoute, "target_on_route",     "Target on my route", RadioCapability.Tactical, "Overlord, high value target on my route",               "high value target on my route"),
+        // ^ Only with DcsTargetEnabled (IsOffered). The waypoint one carries a number and stays spoken.
         new(CallKind.ThreatCircleStart,  "threat_circle_start",  "Threat circle on",  RadioCapability.Tactical, "Overlord, threat circle forty miles",                    "threat circle forty miles"),
         new(CallKind.ThreatCircleCancel, "threat_circle_cancel", "Threat circle off", RadioCapability.Tactical, "Overlord, cancel threat circle",                         "cancel threat circle"),
         // ^ Both are in the catalogue because they ARE calls a pilot can make; they are kept out of
@@ -166,6 +176,10 @@ public static class CallCatalog
         // thirty-degree steps would be twelve entries to answer a question the pilot could have
         // said in two seconds, and a declare point cannot be expressed in a menu at all.
         CallKind.Declare or CallKind.Spike => false,
+
+        // "Near waypoint three" carries a number, like the spike; near me and along the whole
+        // route are the two a menu can ask.
+        CallKind.GroundTargetNearWaypoint => false,
 
         // Keyed per pilot under their SRS name, exactly like the threat circle, and an F10 click
         // identifies a DCS group instead. The menu makes "say again" largely moot anyway: a pilot
@@ -223,6 +237,9 @@ public static class CallCatalog
             CallKind.ThreatCircleStart => context.ThreatCircleSupported && !context.ThreatCircleActive,
             CallKind.ThreatCircleCancel => context.ThreatCircleSupported && context.ThreatCircleActive,
 
+            // Off unless the server switched them on: otherwise the only answer is "unable".
+            CallKind.GroundTargetNearMe or CallKind.GroundTargetNearWaypoint or CallKind.GroundTargetOnRoute => context.GroundTargets,
+
             // Taxiing is on the ground at a field; anywhere else the answer is "negative".
             CallKind.TaxiRequest or CallKind.TaxiToParking or CallKind.SayAgainTaxi => context.NearAirfield,
             _ => true,
@@ -256,6 +273,9 @@ public static class CallCatalog
         CallKind.ThreatCheck => 110,
         CallKind.Picture => 120,
         CallKind.AlphaCheck => 130,
+        CallKind.GroundTargetNearMe => 133,
+        CallKind.GroundTargetNearWaypoint => 134,
+        CallKind.GroundTargetOnRoute => 136,
         CallKind.ThreatCircleStart => 140,
         CallKind.ThreatCircleCancel => 150,
         CallKind.Declare => 125,

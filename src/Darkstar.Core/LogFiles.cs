@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Darkstar;
@@ -98,5 +99,64 @@ public static class LogFiles
             lines.Add(line);
 
         return lines;
+    }
+
+    /// <summary>
+    /// The last <paramref name="maxLines"/> lines of a log another process is writing to, read from
+    /// the end - the same lines <see cref="ReadAllLinesShared"/> would end with.
+    ///
+    /// The config editor's log panel shows forty lines and refreshes every two seconds. Reading the
+    /// whole file for that meant reading a debug log of a long server session - easily a hundred
+    /// megabytes - every two seconds. This reads the last 64 KB, and more only when forty lines do
+    /// not fit in it. Cut only after a line feed, which never occurs inside a UTF-8 character.
+    /// </summary>
+    public static List<string> ReadLastLinesShared(string path, int maxLines, int firstChunkBytes = 64 * 1024)
+    {
+        var lines = new List<string>();
+        if (maxLines <= 0) return lines;
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        var length = stream.Length;
+        var chunk = (long)Math.Max(16, firstChunkBytes);
+
+        while (true)
+        {
+            var start = Math.Max(0, length - chunk);
+            var buffer = new byte[length - start];
+            stream.Position = start;
+            var read = stream.ReadAtLeast(buffer, buffer.Length, throwOnEndOfStream: false);
+
+            // A trailing line feed ends the last line rather than starting an empty one.
+            var end = read;
+            if (end > 0 && buffer[end - 1] == (byte)'\n') end--;
+
+            var from = -1;
+            var breaks = 0;
+            for (var i = end - 1; i >= 0; i--)
+            {
+                if (buffer[i] == (byte)'\n' && ++breaks == maxLines)
+                {
+                    from = i + 1;
+                    break;
+                }
+            }
+
+            if (from >= 0 || start == 0)
+            {
+                var offset = Math.Max(0, from);
+                if (start == 0 && offset == 0 && read >= 3 && buffer[0] == 0xEF && buffer[1] == 0xBB && buffer[2] == 0xBF)
+                    offset = 3; // the byte order mark, which StreamReader would have swallowed too
+
+                using var reader = new StringReader(Encoding.UTF8.GetString(buffer, offset, read - offset));
+                while (reader.ReadLine() is { } line)
+                    lines.Add(line);
+
+                // A file with bare carriage returns has more lines than line feeds.
+                return lines.Count <= maxLines ? lines : lines.GetRange(lines.Count - maxLines, maxLines);
+            }
+
+            chunk *= 4;
+        }
     }
 }

@@ -563,9 +563,14 @@ public sealed class SrsConnection : IAsyncDisposable
                     // Guarded: this runs per UDP packet, and building the string is most of what
                     // it costs. Measured at ~123 MB of garbage an hour per talking pilot.
                     if (Logger.IsDebugEnabled)
+                    {
                         Logger.Debug($"[SRS UDP] Packet received ({result.Buffer.Length} bytes) - " +
                                      "parsing failed (format differs or it's not a voice packet).");
-                    DumpForensics(result.Buffer);
+
+                        // Only for the debug log, which is the only place it goes: a hex dump of
+                        // the whole packet is built string by string and was thrown away unread.
+                        DumpForensics(result.Buffer);
+                    }
                     continue;
                 }
 
@@ -641,23 +646,6 @@ public sealed class SrsConnection : IAsyncDisposable
         catch (Exception ex)
         {
             Logger.Log($"[SRS UDP] Unexpected error in the receive loop: {ex.GetType().Name}: {ex.Message}");
-        }
-    }
-
-    /// <summary>Sends recorded PCM16 audio data (48kHz, mono) as a reply on the given frequency.</summary>
-    public async Task SendAudioAsync(byte[] pcm16Mono48k, double frequencyHz, CancellationToken token = default)
-    {
-        if (_udp == null || _udpRemoteEndPoint == null) return;
-
-        const int frameSamples = 960; // 20ms at 48kHz
-        var opusChunks = OpusCodec.EncodeInFrames(pcm16Mono48k, frameSamples);
-
-        ulong packetId = 0;
-        foreach (var opus in opusChunks)
-        {
-            var packet = SrsAudioPacket.Build(opus, new[] { frequencyHz }, _clientGuid, packetId++);
-            await _udp.SendAsync(packet, packet.Length, _udpRemoteEndPoint);
-            await Task.Delay(20, token); // Real-time pacing, like actual radio traffic
         }
     }
 

@@ -317,7 +317,7 @@ Bearings are read digit by digit ("zero niner zero") so TTS doesn't turn `090` i
 |---|---|---|
 | `DcsIntelEnabled` | `false` | Master switch. Needs `DcsGrpcEnabled` as well. |
 | `DcsIntelContactSource` | `"AwacsThenMissionData"` | Where contacts may come from: `AwacsThenMissionData` (sensors, mission data as fallback), `AwacsOnly` (**god's eye off** — strictly what the unit detects), `MissionDataOnly` (always god's eye, unit name ignored). Anything else falls back to the default with a warning. |
-| `DcsIntelAwacsUnitName` | `""` | Mission-editor name of the unit whose sensors decide what may be reported (typically an **AI** AWACS). Empty = god's eye, unless the mode forbids it. |
+| `DcsIntelAwacsUnitName` | `""` | Mission-editor name of the unit whose sensors decide what may be reported (typically an **AI** AWACS). Empty = god's eye, unless the mode forbids it. A unit the mission does not have is logged **once**; the bot then leaves it alone for 60 s at a time (no call, repeats only in the debug log) and logs once when it appears — a late-activated AWACS or the next mission. |
 | `DcsIntelMaxRangeNm` | `120` | Contacts further away than this are not reported. `0` disables the limit. Measured from the pilot's aircraft, or from the bullseye if the pilot couldn't be identified. |
 | `DcsIntelMaxGroups` | `3` | How many groups a picture call reports before summarizing the rest as "N further groups not reported". |
 | `DcsIntelMagneticBearings` | `true` | Report magnetic bearings (what the pilot reads on their instruments) instead of true bearings, using the map's declination. |
@@ -405,6 +405,33 @@ On a match, bearings are given from the pilot's own aircraft (BRAA including asp
 **The target is found by position in the sentence, not by scanning it.** A request like this names two pilots, and `PilotNames.FindMatchInTranscript` deliberately refuses to choose when more than one candidate is named — the safeguard that stopped a wingman being reported as their flight lead. So `TriggerMatcher.FindMatchWithTail` returns what follows the trigger, and only that is searched. Nothing was loosened. The practical consequence is that the name must come after the phrase, and that pronouns are treated as naming nobody.
 
 The reply is built by `BuildFriendlyPosition`, measuring from the caller's aircraft when known and the bullseye otherwise. The friendly's heading is included (half of what a rejoin needs); aspect never is, since it describes a contact closing on you and is meaningless about a wingman.
+
+### High value ground targets ("target near waypoint three")
+
+| Field | Default | Description |
+|---|---|---|
+| `DcsTargetEnabled` | `false` | Master switch. Also needs `DcsIntelEnabled`. |
+| `DcsTargetTriggers` | `["high value target", "hvt", "ground target", "target near", "sam site near"]` | Classified after friendly positions, before declare and spike — the waypoint number must not be read as either. |
+| `DcsTargetRouteTriggers` | `["on my route", "along my route", "on route", "on my flight plan"]` | In the same call: search the whole flight plan. |
+| `DcsTargetNamePrefixes` | `["HVT-", "HVT_", "HVT "]` | Any case; the longest matching prefix is stripped for the label. In the GUI a prefix ending in a space is written in quotes. |
+| `DcsTargetIncludeSamSites` | `true` | Groups with a launcher from the SAM table count without a prefix. |
+| `DcsTargetExtraSamTypes` | `[]` | `"DCS type=NATO name=reach in NM"`; wins over a built-in entry of the same type. |
+| `DcsTargetNearMeRadiusNm` | `30` | Search radius around the caller. |
+| `DcsTargetNearWaypointRadiusNm` | `10` | Search radius around a waypoint, and around each waypoint of the route. |
+| `DcsTargetCoordinateFormats` | `["A-10A=MGRS", "A-10C=MGRS", "A-10C_2=MGRS", "AH-64D_BLK_II=MGRS", "OH58D=MGRS", "SA342M=MGRS", "F-16C_50=DDM", "FA-18C_hornet=DDM", "F-15ESE=DDM", "F-14B=DDM", "F-14A-135-GR=DDM", "AV8BNA=DMS", "M-2000C=DDM", "JF-17=DDM", "Ka-50=DMS", "Ka-50_3=DMS", "Mi-24P=DMS"]` | `"DCS type=DMS|DDM|MGRS"`, matched against the caller's unit type (any case). |
+| `DcsTargetDefaultCoordinateFormat` | `"DDM"` | Types not in the list. |
+| `DcsTargetSendText` | `true` | `TriggerService.OutTextForGroup` to the caller's group, at least 15 s or `F10TextSeconds`. |
+| `DcsTargetMarkOnMap` | `true` | `TriggerService.MarkToGroup`, read-only; the group's previous target mark is removed first. Ids from 760000. |
+| `DcsTargetNoneReply` | `"Negative, no high value ground targets known there."` | Nothing within the radius. |
+| `DcsTargetNoRouteReply` | `"Unable, your flight plan is not available."` | No route for the caller's group, or Eval refused (`evalEnabled = false`). |
+
+**What is a target is the mission's decision.** There is no detection RPC in DCS-gRPC, so the bot cannot know what the caller's side has found. Only two things count: groups and statics carrying a prefix, and SAM sites by launcher type (`GroundTargets.SamSystems`, SA-2 to SA-19 and the western systems, each with its reach in NM). Ships and aircraft never. Ground groups are read with `CoalitionService.GetGroups(Ground)` and `GroupService.GetUnits` (at most 400 groups, cached 30 s); statics with `GetStaticObjects` only when prefixes are set.
+
+**The pick** is one target: highest `ThreatNm` (the SAM reach; 0 for a marked non-SAM target), then nearest. A SAM site is placed on its longest-reach launcher. Along the route, waypoint 0 (the start) is skipped and the nearest waypoint per target is named.
+
+**Waypoints** are read with `CustomService.Eval` of `GroundTargets.RouteQueryLua` — a compile-time constant like the runway query, read-only, with nothing from the call interpolated. It returns every player group's ME route as latitude/longitude (`coord.LOtoLL`); the caller's group is picked in C#. Cached 5 minutes. Numbering is the ME's (start = 0); cockpit edits are not visible. Without `evalEnabled` only *near me* works, and the log says so once.
+
+**Coordinates** are formatted by `Coordinates` (DMS, DDM, MGRS; rounding carries into the next minute or degree, MGRS truncates to the metre). The menu entries `target_near_me` and `target_on_route` pass the search explicitly; `target_near_waypoint` is spoken only.
 
 ### Runway in use and ATIS
 
@@ -516,7 +543,7 @@ The radius may be spoken as digits or as words ("forty", "twenty five", "one hun
 | `DcsIntelThreatCircleEnabled` | `true` | Master switch for the standing watch (needs `DcsIntelEnabled`). |
 | `DcsIntelThreatCircleDefaultRadiusNm` | `40` | Radius used when the pilot names none. |
 | `DcsIntelThreatCircleMaxRadiusNm` | `150` | Upper limit for a requested radius. |
-| `DcsIntelThreatCirclePollSeconds` | `15` | Seconds between sweeps. Every sweep costs one set of mission queries **per active circle** — don't set it too low on a busy server. |
+| `DcsIntelThreatCirclePollSeconds` | `15` | Seconds between sweeps. A sweep reads the hostile aircraft once for all circles (one query per hostile air group, shared for two seconds with any other request), plus each circle's own aircraft — don't set it too low on a busy server. |
 | `DcsIntelThreatCircleDurationMinutes` | `30` | A circle expires automatically after this long. |
 | `DcsIntelThreatCircleMaxActive` | `8` | How many pilots can have a circle at the same time. |
 | `DcsIntelThreatCircleMaxAlertsPerSweep` | `2` | Warnings transmitted per circle and sweep; the rest follow on later sweeps instead of occupying the frequency all at once. |
@@ -595,8 +622,8 @@ What the wheel types is `<Marker> <Callsign>: <request>`, e.g. `» Overlord: Thr
 
 Neither is a setting; both are rewritten all the time and safe to delete.
 
-- **`wheel.txt`**, in `ChatBridgeFolder` on the server, written by the bot whenever it changes: a first line `darkstar-wheel 1`, then `tactical=1` or `0` (any radio answers tactical calls), `airfield=1` or `0` (any radio answers airfield calls and the airfield data is loaded — the same rule as the F10 menu), and one `circle=<pilot name>` per running threat circle. A missing line counts as answered.
-- The server hook reads it once a second, but only while somebody has used a wheel, and sends each wheel user their own line — `» Overlord wheel: tactical on, airfield off, threat circle on`, or `wheel: offline` when `callsigns.txt` is stale — again only when it changed.
+- **`wheel.txt`**, in `ChatBridgeFolder` on the server, written by the bot whenever it changes: a first line `darkstar-wheel 1`, then `tactical=1` or `0` (any radio answers tactical calls), `airfield=1` or `0` (any radio answers airfield calls and the airfield data is loaded — the same rule as the F10 menu), `targets=1` or `0` (`DcsTargetEnabled` and a radio answering tactical calls), and one `circle=<pilot name>` per running threat circle. A missing line counts as answered — except `targets`, which only a bot that knows ground targets writes.
+- The server hook reads it once a second, but only while somebody has used a wheel, and sends each wheel user their own line — `» Overlord wheel: tactical on, airfield off, threat circle on, ground targets off`, or `wheel: offline` when `callsigns.txt` is stale — again only when it changed.
 - **`%TEMP%\Darkstar-Wheel\State.txt`** on the pilot's PC is that line, written by the client hook from chat lines that come **from the server** only, deleted at every mission load, mission end and disconnect. The wheel reads it at every opening and ignores it after six hours.
 
 ## Backups

@@ -239,6 +239,8 @@ public enum WheelIcon
     Taxi,
     Parking,
     Repeat,
+    Target,
+    Route,
 }
 
 /// <summary>One slice of the wheel: a request, or a door to a sub-wheel.</summary>
@@ -248,13 +250,18 @@ public enum WheelIcon
 /// <param name="ChatText">What follows "Overlord:" in the chat. Null for a door to a sub-wheel.</param>
 /// <param name="Spoken">What the pilot voice reads back on the frequency, for the preview in the hub.</param>
 /// <param name="Children">The sub-wheel this slice opens, if it is a door.</param>
+/// <param name="NeedsGroundTargets">
+/// A ground-target call: tactical, but switched on separately on the server (<c>DcsTargetEnabled</c>,
+/// off by default), so it has a state of its own in <see cref="WheelState"/>.
+/// </param>
 public sealed record WheelItem(
     string Label,
     WheelGroup Group,
     WheelIcon Icon,
     string? ChatText = null,
     string? Spoken = null,
-    IReadOnlyList<WheelItem>? Children = null)
+    IReadOnlyList<WheelItem>? Children = null,
+    bool NeedsGroundTargets = false)
 {
     /// <summary>Whether picking this slice opens another wheel instead of sending.</summary>
     public bool OpensSubWheel => Children is { Count: > 0 };
@@ -269,9 +276,10 @@ public sealed record WheelItem(
 /// <c>dcs\Scripts\Hooks\Darkstar-Wheel.lua</c> sends it as chat, and from there it is a chat
 /// request like any other (<see cref="ChatBridge"/>).
 ///
-/// Seven slices at the top, so that every one has a direction on an eight-way hat: the four
-/// tactical calls, the threat circle and the airfield calls as two sub-wheels, and the radio check.
-/// A sub-wheel never has more than seven slices either, for the same reason.
+/// Seven slices at the top, so that every one has a direction on an eight-way hat: the three
+/// air-picture calls, then position (alpha check and the ground targets), the threat circle and
+/// the airfield calls as three sub-wheels, and the radio check. A sub-wheel never has more than
+/// seven slices either, for the same reason.
 /// </summary>
 public static class RadioWheel
 {
@@ -288,11 +296,11 @@ public static class RadioWheel
     /// </summary>
     public static IReadOnlyList<WheelItem> Build(WheelSettings settings)
     {
-        WheelItem Call(string id, WheelGroup group, WheelIcon icon)
+        WheelItem Call(string id, WheelGroup group, WheelIcon icon, bool groundTargets = false)
         {
             var call = CallCatalog.ById(id)
                        ?? throw new InvalidOperationException($"The call catalogue has no \"{id}\".");
-            return new WheelItem(call.MenuLabel, group, icon, call.MenuLabel, call.EchoPhrase);
+            return new WheelItem(call.MenuLabel, group, icon, call.MenuLabel, call.EchoPhrase, NeedsGroundTargets: groundTargets);
         }
 
         var radii = (settings.ThreatCircleRadii is { Count: > 0 } configured ? configured : WheelSettings.DefaultRadii.ToList())
@@ -313,12 +321,22 @@ public static class RadioWheel
             Call("say_again_taxi", WheelGroup.Airfield, WheelIcon.Repeat),
         };
 
+        // Where am I, and what is down there: the alpha check went one level down when the ground
+        // targets arrived, because the top was full. The air-picture calls stay on top - they are
+        // the ones made with the least time to spare.
+        var position = new List<WheelItem>
+        {
+            Call("alpha_check", WheelGroup.Tactical, WheelIcon.Pin),
+            Call("target_near_me", WheelGroup.Tactical, WheelIcon.Target, groundTargets: true),
+            Call("target_on_route", WheelGroup.Tactical, WheelIcon.Route, groundTargets: true),
+        };
+
         return new List<WheelItem>
         {
             Call("bogey_dope", WheelGroup.Tactical, WheelIcon.Crosshair),
             Call("threat_check", WheelGroup.Tactical, WheelIcon.Shield),
             Call("picture", WheelGroup.Tactical, WheelIcon.Radar),
-            Call("alpha_check", WheelGroup.Tactical, WheelIcon.Pin),
+            new("Position", WheelGroup.Tactical, WheelIcon.Pin, Children: position),
             new("Threat circle", WheelGroup.Tactical, WheelIcon.ThreatCircle, Children: radii),
             new("Airfield", WheelGroup.Airfield, WheelIcon.Tower, Children: airfield),
             Call("radio_check", WheelGroup.Radio, WheelIcon.Radio),
@@ -383,14 +401,15 @@ public static class RadioWheel
 /// <list type="number">
 /// <item>Darkstar writes <c>wheel.txt</c> into its chat-bridge folder (<see cref="ChatBridge.WheelStateContent"/>).</item>
 /// <item>The server hook sends each player who has used the wheel one chat line, only to them and only
-/// when it changes: <c>» Overlord wheel: tactical on, airfield off, threat circle off</c>.</item>
+/// when it changes: <c>» Overlord wheel: tactical on, airfield off, threat circle off, ground targets off</c>.</item>
 /// <item>The client hook writes what follows "wheel:" into <c>%TEMP%\Darkstar-Wheel\State.txt</c>,
 /// and deletes it when a mission starts or ends, so a server's answer never outlives its mission.</item>
 /// </list>
 /// Without the file - a first wheel use, an older hook - nothing is greyed, as before.
 /// </summary>
+/// <param name="GroundTargets">Whether the server answers ground-target calls (<c>DcsTargetEnabled</c>).</param>
 /// <param name="Online">False when the server hook says Darkstar is not running there.</param>
-public sealed record WheelState(bool Tactical, bool Airfield, bool ThreatCircle, bool Online = true)
+public sealed record WheelState(bool Tactical, bool Airfield, bool ThreatCircle, bool GroundTargets = false, bool Online = true)
 {
     /// <summary>Where the client hook leaves the state for the wheel.</summary>
     public static string FilePath => Path.Combine(Path.GetTempPath(), "Darkstar-Wheel", "State.txt");
@@ -403,15 +422,20 @@ public sealed record WheelState(bool Tactical, bool Airfield, bool ThreatCircle,
 
     /// <summary>What the server writes after "wheel:" for this state.</summary>
     public string Describe() => Online
-        ? $"tactical {OnOff(Tactical)}, airfield {OnOff(Airfield)}, threat circle {OnOff(ThreatCircle)}"
+        ? $"tactical {OnOff(Tactical)}, airfield {OnOff(Airfield)}, threat circle {OnOff(ThreatCircle)}, ground targets {OnOff(GroundTargets)}"
         : "offline";
 
     private static string OnOff(bool value) => value ? "on" : "off";
 
     /// <summary>
-    /// Reads what follows "wheel:" - "tactical on, airfield off, threat circle on" or "offline".
-    /// A part it does not know is ignored, a part that is missing counts as on: an older or newer
-    /// server must never grey out something it did not explicitly switch off. Null for no state.
+    /// Reads what follows "wheel:" - "tactical on, airfield off, threat circle on, ground targets off"
+    /// or "offline". A part it does not know is ignored, a part that is missing counts as on: an
+    /// older or newer server must never grey out something it did not explicitly switch off. Null
+    /// for no state.
+    ///
+    /// Ground targets are the one exception: missing counts as off. A server that does not mention
+    /// them is older than them and does not know the call, and the feature is off by default
+    /// anyway - so a grey slice is the truth there, not an accident.
     /// </summary>
     public static WheelState? Parse(string? text)
     {
@@ -421,9 +445,9 @@ public sealed record WheelState(bool Tactical, bool Airfield, bool ThreatCircle,
         var marker = t.IndexOf("wheel:", StringComparison.Ordinal);
         if (marker >= 0) t = t[(marker + 6)..].Trim();
         if (t.Length == 0) return null;
-        if (t.StartsWith("offline", StringComparison.Ordinal)) return new WheelState(true, true, true, Online: false);
+        if (t.StartsWith("offline", StringComparison.Ordinal)) return new WheelState(true, true, true, true, Online: false);
 
-        bool tactical = true, airfield = true, circle = false;
+        bool tactical = true, airfield = true, circle = false, targets = false;
         var known = false;
         foreach (var part in t.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
@@ -434,9 +458,10 @@ public sealed record WheelState(bool Tactical, bool Airfield, bool ThreatCircle,
             if (part.StartsWith("tactical", StringComparison.Ordinal)) { tactical = on; known = true; }
             else if (part.StartsWith("airfield", StringComparison.Ordinal)) { airfield = on; known = true; }
             else if (part.StartsWith("threat circle", StringComparison.Ordinal)) { circle = on; known = true; }
+            else if (part.StartsWith("ground targets", StringComparison.Ordinal)) { targets = on; known = true; }
         }
 
-        return known ? new WheelState(tactical, airfield, circle) : null;
+        return known ? new WheelState(tactical, airfield, circle, targets) : null;
     }
 
     /// <summary>The state the client hook left, or null when there is none, or it is too old to trust.</summary>
@@ -457,13 +482,15 @@ public sealed record WheelState(bool Tactical, bool Airfield, bool ThreatCircle,
     /// <summary>
     /// Whether a slice does anything right now. Unknown state, or a bot that is not running: every
     /// slice - greying out everything would only hide the wheel's own message that nobody answers.
-    /// "Off" in the threat-circle wheel needs a circle; a sub-wheel needs one slice that does.
+    /// "Off" in the threat-circle wheel needs a circle; a ground target needs the tactical calls and
+    /// the ground targets switched on; a sub-wheel needs one slice that does.
     /// </summary>
     public static bool Serves(WheelState? state, WheelItem item)
     {
         if (state == null || !state.Online) return true;
         if (item.OpensSubWheel) return item.Children!.Any(c => Serves(state, c));
         if (string.Equals(item.ChatText, RadioWheel.CancelCircleText, StringComparison.OrdinalIgnoreCase)) return state.ThreatCircle;
+        if (item.NeedsGroundTargets) return state.Tactical && state.GroundTargets;
 
         return item.Group switch
         {

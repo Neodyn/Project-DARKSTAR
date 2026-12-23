@@ -12,9 +12,6 @@ public readonly record struct MapPoint(double X, double Z)
         return degrees < 0 ? degrees + 360 : degrees;
     }
 
-    /// <summary>Distance from this point to the segment a-b.</summary>
-    public double DistanceToSegment(MapPoint a, MapPoint b) => DistanceTo(ClosestOnSegment(a, b, out _));
-
     /// <summary>The point of segment a-b nearest to this one; <paramref name="t"/> is how far along (0-1).</summary>
     public MapPoint ClosestOnSegment(MapPoint a, MapPoint b, out double t)
     {
@@ -141,9 +138,6 @@ public sealed class TaxiNetwork
 
     /// <summary>How many taxiway lines meet at a node - 3 or more is a junction.</summary>
     public int Degree(int node) => _adjacent[node].Count;
-
-    /// <summary>The edges at a node.</summary>
-    public IReadOnlyList<int> EdgesAt(int node) => _adjacent[node];
 
     // ---------------------------------------------------------------------------------------
     // Reading a .rn4 file

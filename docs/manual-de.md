@@ -461,7 +461,7 @@ Der Bot funkt nie dazwischen: Läuft die Zeit ab, während der Pilot noch sendet
 |---|---|---|
 | `DcsIntelEnabled` | `false` | Hauptschalter. Braucht zusätzlich `DcsGrpcEnabled`. |
 | `DcsIntelContactSource` | `"AwacsThenMissionData"` | `AwacsThenMissionData`, `AwacsOnly` (God's Eye aus) oder `MissionDataOnly`. Siehe [Kapitel 8.3](#83-taktische-antworten-aktivieren). |
-| `DcsIntelAwacsUnitName` | `""` | Missionseditor-Name der Einheit, deren Sensoren bestimmen, was gemeldet werden darf. Leer = God's Eye, sofern der Modus es erlaubt. |
+| `DcsIntelAwacsUnitName` | `""` | Missionseditor-Name der Einheit, deren Sensoren bestimmen, was gemeldet werden darf. Leer = God's Eye, sofern der Modus es erlaubt. Fehlt die Einheit in der Mission, steht das **einmal** im Log; danach sucht der Bot sie still alle 60 s wieder und meldet einmal, wenn sie auftaucht. |
 | `DcsIntelMaxRangeNm` | `120` | Weiter entfernte Kontakte werden nicht gemeldet. `0` = keine Grenze. |
 | `DcsIntelMaxGroups` | `3` | Gruppen pro Picture-Meldung, bevor der Rest zusammengefasst wird. |
 | `DcsIntelMagneticBearings` | `true` | Magnetische statt rechtweisende Peilungen (das, was der Pilot am Instrument abliest). |
@@ -493,6 +493,20 @@ Der Bot funkt nie dazwischen: Läuft die Zeit ab, während der Pilot noch sendet
 | `DcsIntelFriendlyNoCoalitionReply` | `"Negative, unable to identify your coalition."` | Die Seite des Anrufers war nicht bestimmbar, die Anfrage wird abgelehnt. |
 | `DcsIntelFriendlySayHeading` | `true` | Den Kurs des Freundes mitansagen — die halbe Information für einen Rejoin. |
 | `Radios[].AnswerFriendlyPositionRequests` | `null` | Dreiwertig wie die anderen zwei Rollen: `null` folgt dem globalen Schalter. |
+| `DcsTargetEnabled` | `false` | Piloten die Koordinaten eines **Bodenziels** geben, das die Mission markiert, oder einer SAM-Stellung. Standardmäßig aus — siehe [7 → Hochwertige Bodenziele](#hochwertige-bodenziele). |
+| `DcsTargetTriggers` | `["high value target", "hvt", "ground target", "target near", "sam site near"]` | Um den Anrufer herum, außer der Ruf nennt einen Wegpunkt oder die Route. |
+| `DcsTargetRouteTriggers` | `["on my route", "along my route", "on route", "on my flight plan"]` | Im selben Ruf gesagt: stattdessen entlang des ganzen Flugplans. |
+| `DcsTargetNamePrefixes` | `["HVT-", "HVT_", "HVT "]` | So benannte Bodengruppen und statische Objekte sind Ziele; der Rest des Namens wird angesagt. |
+| `DcsTargetIncludeSamSites` | `true` | Jede Gruppe mit dem Starter eines bekannten SAM-Systems zählt, mit oder ohne Präfix. |
+| `DcsTargetExtraSamTypes` | `[]` | Weitere Starter als `"DCS-Typ=NATO-Name=Reichweite in NM"` — für Asset-Packs. |
+| `DcsTargetNearMeRadiusNm` | `30` | Wie weit um den Anrufer gesucht wird. |
+| `DcsTargetNearWaypointRadiusNm` | `10` | Wie weit um einen Wegpunkt gesucht wird. |
+| `DcsTargetCoordinateFormats` | die gängigen Module (siehe 7) | `"DCS-Typ=DMS|DDM|MGRS"`: das Format, das das Navigationssystem des Musters annimmt. |
+| `DcsTargetDefaultCoordinateFormat` | `"DDM"` | Für Muster, die nicht in der Liste stehen. |
+| `DcsTargetSendText` | `true` | Die Koordinaten als Bildschirmtext, nur für den fragenden Flight. |
+| `DcsTargetMarkOnMap` | `true` | Eine schreibgeschützte F10-Kartenmarkierung auf dem Ziel, nur für den fragenden Flight. |
+| `DcsTargetNoneReply` | `"Negative, no high value ground targets known there."` | Nichts im Umkreis. |
+| `DcsTargetNoRouteReply` | `"Unable, your flight plan is not available."` | Kein Flugplan für die Gruppe des Anrufers — oder `evalEnabled = false` am DCS-gRPC-Server. |
 | `DcsIntelNoContactsReply` | `"Picture clean."` | Wenn nichts auf die Filter passt. |
 | `UnintelligibleReply` | `"Say again, your last was unreadable."` | Wird gesagt, wenn nichts Verständliches transkribiert wurde — statt eine Anfrage zu erraten. |
 | `SpeechMissionHints` | `true` | Der Spracherkennung sagen, welche Namen sie wahrscheinlich hört: die Rufzeichen des Bots, die Piloten auf SRS, die Flugplätze der Mission. Nur Namen, nie eine Anfrage. Gemini und Whisper. Siehe Kapitel 7, „Wenn der Bot nicht sicher ist“. |
@@ -531,7 +545,7 @@ Der Bot funkt nie dazwischen: Läuft die Zeit ab, während der Pilot noch sendet
 | `DcsIntelThreatCircleEnabled` | `true` | Hauptschalter (braucht `DcsIntelEnabled`). |
 | `DcsIntelThreatCircleDefaultRadiusNm` | `40` | Radius, wenn der Pilot keinen nennt. |
 | `DcsIntelThreatCircleMaxRadiusNm` | `150` | Obergrenze für einen angeforderten Radius. |
-| `DcsIntelThreatCirclePollSeconds` | `15` | Sekunden zwischen zwei Durchläufen. Jeder Durchlauf kostet einen Satz Missionsabfragen pro aktivem Kreis. |
+| `DcsIntelThreatCirclePollSeconds` | `15` | Sekunden zwischen zwei Durchläufen. Ein Durchlauf liest die feindlichen Flugzeuge einmal für alle Kreise, dazu je Kreis das eigene Flugzeug. |
 | `DcsIntelThreatCircleDurationMinutes` | `30` | Automatisches Ende. |
 | `DcsIntelThreatCircleMaxActive` | `8` | Gleichzeitig laufende Kreise. |
 | `DcsIntelThreatCircleMaxAlertsPerSweep` | `2` | Warnungen pro Kreis und Durchlauf; der Rest folgt später. |
@@ -726,6 +740,7 @@ auf **CH6 Phrases**, die festen Phrasen in `phrases.json`.
 | Spike *Peilung* | Was auf dieser Peilung liegt, inklusive **buddy spike**, wenn es einer von uns ist. | `spike`, `spiked`, `nails` |
 | Alpha check | Die **eigene** Position vom Bullseye aus — Navigationsabgleich. | `alpha check`, `position check`, `say my position` |
 | Where is *Rufzeichen* | Die Position eines **menschlichen** Spielers der eigenen Seite. Standardmäßig aus. | `where is`, `where's`, `position of`, `say position of`, `posit on`, `locate` |
+| High value target *near me / near waypoint N / on my route* | Das gefährlichste markierte Bodenziel oder die gefährlichste SAM-Stellung dort, mit Koordinaten im Format deines Musters. Standardmäßig aus. | `high value target`, `hvt`, `ground target`, `target near`, `sam site near`; entlang der Route zusätzlich `on my route`, `along my route`, `on route`, `on my flight plan` |
 | Threat circle *N* miles | Aktiviert eine stehende Wache um das eigene Flugzeug; sie warnt, sobald ein Feind hineinfliegt. | `threat circle`, `threat ring`, `set threat circle`, `thread circle`, `thread ring`, `set thread circle` |
 | Cancel threat circle | Beendet sie. | `cancel threat circle`, `stop threat circle`, `threat circle off`, `cancel threat ring`, `cancel thread circle`, `stop thread circle`, `thread circle off`, `cancel thread ring` |
 | Check in / check out | Auf Station kommen und sie verlassen. Auschecken beendet auch einen eigenen Threat Circle. | `check in`, `checking in`, `on station` / `check out`, `checking out`, `off station`, `returning to base` |
@@ -969,6 +984,36 @@ Ein Kreis endet per Sprachkommando, nach dem konfigurierten Zeitlimit oder wenn 
 - Ein Pilot, der gerade nicht in der Mission ist, ergibt `DcsIntelFriendlyNotFoundReply`. Der Bot meldet nie eine Position, die er nicht messen konnte.
 
 Wie jede andere taktische Antwort lässt sich auch diese auf bestimmte Frequenzen beschränken (CH4 → *friendly positions*) — so landet sie auf einem Staffelkanal und sonst nirgends.
+
+### Hochwertige Bodenziele
+
+*„Overlord, Enfield 1-1, high value target near waypoint three"* → *„Enfield 1-1, high value target near waypoint three: SA-11 site, four miles north-east of waypoint three. Coordinates three seven tango, golf golf, one six six one eight, zero niner seven seven four, elevation 1240 feet."*
+
+**Standardmäßig aus** (`DcsTargetEnabled`, CH8 → Tactical replies). DCS-gRPC sieht jede Einheit der Mission, nicht das, was jemand aufgeklärt hat — deshalb gibt der Bot nur heraus, was der Missionsbauer bekannt machen will:
+
+- **Bodengruppen und statische Objekte, deren Name mit einem Präfix beginnt**, standardmäßig `HVT-`. *HVT-Command_Post-2* wird als *„Command Post"* angesagt: Präfix, Trennzeichen und eine Zählnummer am Ende fallen weg.
+- **SAM-Stellungen**, mit oder ohne Präfix, solange `DcsTargetIncludeSamSites` an ist. Eine Stellung ist eine Gruppe mit Starter; ein einzelnes Radar ist keine. Sie heißt nach ihrem System (*„SA-11 site"*) und liegt auf ihrem Starter.
+- **Nie Flugzeuge und nie Schiffe.** Luftbedrohungen sind Sache von Threat Circle und Bogey Dope.
+
+**Wo gesucht wird**, entscheidet der Ruf:
+
+- *„high value target near me"* (oder gar kein Ort): im Umkreis von `DcsTargetNearMeRadiusNm` um dein Flugzeug, angesagt als Peilung und Entfernung von dir.
+- *„… near waypoint three"* / *„… steerpoint 12"*: im Umkreis von `DcsTargetNearWaypointRadiusNm` um diesen Wegpunkt, angesagt als Entfernung und Richtung von ihm.
+- *„… on my route"*: bei irgendeinem Wegpunkt deines Flugplans nach dem Start; die Antwort nennt den Wegpunkt.
+
+**Ein Ziel, das gefährlichste**: zuerst die größte SAM-Reichweite, dann das nächste. Ein markiertes Ziel, das keine SAM-Stellung ist, rangiert hinter jeder SAM-Stellung im Gebiet — eine SA-10 neben deinem Ziel ist das, was du zuerst wissen musst.
+
+**Die Koordinaten kommen im Format deines Musters**, nach DCS-Typ (`DcsTargetCoordinateFormats`): MGRS für A-10, Apache, Kiowa und Gazelle; Grad und Dezimalminuten (DDM) für Viper, Hornet, Strike Eagle, Tomcat, Mirage und JF-17; Grad, Minuten, Sekunden (DMS) für Harrier, Black Shark und Hind. Jeder andere Typ bekommt `DcsTargetDefaultCoordinateFormat`. Ziffer für Ziffer gesprochen und — mit `DcsTargetSendText` und `DcsTargetMarkOnMap` — auch als Bildschirmtext und Kartenmarkierung, beides nur für deinen Flight. Von dort schreibst du sie ab; der Funk ist die Gegenprobe.
+
+**Wegpunkte kommen aus der Missionsdatei**, mit drei Folgen, die man kennen sollte, bevor man sich darauf verlässt:
+
+- Sie sind nummeriert wie im Missionseditor und auf der F10-Karte, der Start ist 0. Die F-16 zählt Steerpoints ab 1, ihr STPT 4 ist also Wegpunkt 3.
+- Eine im Cockpit geänderte Route sieht der Bot nicht; er kennt den Plan, nicht was du eingetippt hast.
+- Zum Lesen braucht es `evalEnabled = true` am DCS-gRPC-Server ([8.4](#84-bahn-in-benutzung-und-atis)). Ohne das bekommen *near waypoint* und *on my route* `DcsTargetNoRouteReply`; *near me* funktioniert so oder so.
+
+**Für den Missionsbauer:** eine Bodengruppe oder ein statisches Objekt `HVT-Irgendwas` nennen, mehr braucht es nicht. SAM-Stellungen werden am Startertyp erkannt, von SA-2 bis SA-19, Hawk, Patriot, NASAMS, Roland, Rapier, Chaparral, Avenger, Linebacker und HQ-7. Starter aus Asset-Packs kommen über `DcsTargetExtraSamTypes` dazu, z. B. `"CHAP_TorM2=SA-15C=8"`.
+
+**Im F10-Menü** als *Target near me* und *Target on my route*. *Near waypoint N* bleibt gesprochen — eine Zahl ist kein Menüeintrag. Im Funkrad stehen beide unter *Position ▸*, neben dem Alpha Check, und sind grau, solange der Server sie aus hat. Wie jede taktische Antwort folgt sie der taktischen Rolle des Radios auf CH4.
 
 ### Wenn der Bot beschäftigt ist
 
@@ -1403,14 +1448,14 @@ Die Spracherkennung ist der eine Teil dieses Bots, der aus Gründen versagt, die
 
 **Was im Menü steht**, richtet sich nach dem Funkplan und nach der Lage, der gewünschte Eintrag ist also meist `F1`:
 
-- Ein Flugplatz-Radio bietet *Runway in use*, *ATIS* und *Divert*, am Boden in Platznähe auch *Request taxi*, *Taxi to parking* und *Say again taxi*; ein taktisches *Bogey dope*, *Threat check*, *Picture* und *Alpha check*. Bei allen zusammen setzt DCS die letzten Einträge auf eine zweite Seite (*Next page*).
+- Ein Flugplatz-Radio bietet *Runway in use*, *ATIS* und *Divert*, am Boden in Platznähe auch *Request taxi*, *Taxi to parking* und *Say again taxi*; ein taktisches *Bogey dope*, *Threat check*, *Picture* und *Alpha check*, mit eingeschalteten Bodenzielen auch *Target near me* und *Target on my route*. Bei allen zusammen setzt DCS die letzten Einträge auf eine zweite Seite (*Next page*).
 - Am Boden in Flugplatznähe stehen die Flugplatz-Calls oben — eine BRAA-Ansage vom Vorfeld ist Lärm.
 - In der Luft stehen die taktischen Calls oben.
 - *Radio check* ist immer da und immer ganz unten. Das ist der Call für den Verdacht, dass gar nichts geht, nicht einer, an dem man vorbeiscrollen will.
 
 **Manche Calls bleiben nur gesprochen**, aus zwei Gründen:
 
-- **Sie tragen etwas, das ein Menüeintrag nicht trägt.** *Where is …* braucht den Namen eines anderen Piloten, ein *Declare* einen Punkt, ein *Spike* eine Peilung. Ein Untermenü mit zwölf Peilungen wären zwölf Tastendrücke für einen Satz von zwei Sekunden.
+- **Sie tragen etwas, das ein Menüeintrag nicht trägt.** *Where is …* braucht den Namen eines anderen Piloten, ein *Declare* einen Punkt, ein *Spike* eine Peilung, ein *Target near waypoint* seine Nummer. Ein Untermenü mit zwölf Peilungen wären zwölf Tastendrücke für einen Satz von zwei Sekunden.
 - **Sie werden pro Pilot unter dem SRS-Namen geführt**, während ein Menüklick eine DCS-Gruppe ausweist: der *Threat Circle* und *check in* / *check out* / *say again*. Beides gleichzeitig zu schlüsseln ist ein Eingriff in genau den Dienst, dessen Fehlverhalten Piloten am schnellsten auffällt. Für eine Wiederholung ist es ohnehin kaum nötig — wer eine Antwort aus dem Menü verpasst hat, klickt denselben Eintrag noch einmal.
 
 **Die Frequenz hört beide Seiten.** Ein Klick ist lautlos, ohne Zutun bekämen die anderen Piloten also eine Antwort auf eine Frage, die niemand gehört hat — auf einer geteilten Frequenz liest sich das wie ein Ruf an jemand anderen. Deshalb geht der Spruch zuerst hinaus, in einer zweiten Stimme:
@@ -1484,13 +1529,13 @@ DCS muss **im Fenster oder randlos** laufen (Standard). Ein exklusives Vollbild-
 | `Backspace` oder der Rad-Knopf ohne Markierung im Unterrad | Zurück zur obersten Ebene. |
 | `Esc` | Schließt das Rad. |
 
-Sieben Segmente, immer an derselben Stelle, damit der Daumen sie ohne Hinsehen findet, jedes mit eigener Hat-Richtung: *Bogey dope*, *Threat check*, *Picture*, *Alpha check*, *Threat circle ▸*, *Airfield ▸*, *Radio check*. Die beiden mit ▸ öffnen ein Unterrad: *Threat circle* bietet die Radien aus `ThreatCircleRadii` (20, 30, 40, 60, 80 NM) und *Off*; *Airfield* bietet *Runway in use*, *ATIS*, *Divert*, *Request taxi*, *Taxi to parking* und *Say again taxi*.
+Sieben Segmente, immer an derselben Stelle, damit der Daumen sie ohne Hinsehen findet, jedes mit eigener Hat-Richtung: *Bogey dope*, *Threat check*, *Picture*, *Position ▸*, *Threat circle ▸*, *Airfield ▸*, *Radio check*. Die drei mit ▸ öffnen ein Unterrad: *Position* bietet *Alpha check*, *Target near me* und *Target on my route* (die [Bodenziele](#hochwertige-bodenziele)); *Threat circle* bietet die Radien aus `ThreatCircleRadii` (20, 30, 40, 60, 80 NM) und *Off*; *Airfield* bietet *Runway in use*, *ATIS*, *Divert*, *Request taxi*, *Taxi to parking* und *Say again taxi*.
 
 Taktische Segmente sind bernsteinfarben, Platz-Segmente blau, der Radio Check grau; die Mitte zeigt die markierte Zeile, wie sie getippt wird, und was die Pilotenstimme sagt. Lange Beschriftungen werden kleiner, bis sie ins Segment passen; die Schrift ist Bahnschrift, wo Windows sie hat. Tasten erreichen das Rad nur bei DCS im Vordergrund und offenem Rad — sonst tippen sie normal.
 
-**Ausgegraute Segmente.** Ein Segment, das der Bot nicht beantworten würde, bleibt an seinem Platz — der Hat findet es weiter blind —, wird aber blass gezeichnet, mit dem Grund darunter: *not answered on this server*, wenn kein Funkgerät taktische bzw. Platz-Calls beantwortet, *no threat circle running* bei *Off*. Wählen zeigt nur diesen Grund; gesendet wird nichts. *Radio check* wird nie ausgegraut. Läuft der Bot gar nicht, sagt die Mitte *Darkstar is not running on this server*, und nichts wird ausgegraut — eine Auswahl geht also wie bisher raus.
+**Ausgegraute Segmente.** Ein Segment, das der Bot nicht beantworten würde, bleibt an seinem Platz — der Hat findet es weiter blind —, wird aber blass gezeichnet, mit dem Grund darunter: *not answered on this server*, wenn kein Funkgerät taktische bzw. Platz-Calls beantwortet, oder bei den beiden Ziel-Segmenten, wenn der Server die Bodenziele aus hat; *no threat circle running* bei *Off*. Wählen zeigt nur diesen Grund; gesendet wird nichts. *Radio check* wird nie ausgegraut. Läuft der Bot gar nicht, sagt die Mitte *Darkstar is not running on this server*, und nichts wird ausgegraut — eine Auswahl geht also wie bisher raus.
 
-Woher das kommt: Nach der ersten Auswahl eines Piloten aus dem Rad schickt der Server-Hook diesem Piloten — nur ihm — eine Zeile wie `» Overlord wheel: tactical on, airfield off, threat circle off`, und wieder, sobald sie sich ändert. Sein Client-Hook reicht sie an das Rad weiter. Vor der ersten Auswahl oder mit einem älteren Server-Hook graut das Rad nichts aus. Eine getippte Zeile dieser Form wird versteckt und ignoriert; niemand kann so das Rad eines anderen Piloten ausgrauen.
+Woher das kommt: Nach der ersten Auswahl eines Piloten aus dem Rad schickt der Server-Hook diesem Piloten — nur ihm — eine Zeile wie `» Overlord wheel: tactical on, airfield off, threat circle off, ground targets off`, und wieder, sobald sie sich ändert. Sein Client-Hook reicht sie an das Rad weiter. Vor der ersten Auswahl oder mit einem älteren Server-Hook graut das Rad nichts aus. Eine getippte Zeile dieser Form wird versteckt und ignoriert; niemand kann so das Rad eines anderen Piloten ausgrauen.
 
 **Was der Pilot sieht:** die Anfrage im eigenen Chat, als `» Overlord: Picture` — sonst sieht sie niemand, wie in 8.7 — und die Zeile `» Overlord wheel: …` des Servers, wenn sich der Zustand ändert. Wurde eine Auswahl nicht gesendet, meldet das Symbol im Infobereich das innerhalb von drei Sekunden: DCS muss in einer Mehrspielermission sein, **als Client mit einem Server verbunden**, und der Hook muss installiert sein. Wer die Mission selbst hostet, ist der Server und kann das Rad so nicht nutzen.
 

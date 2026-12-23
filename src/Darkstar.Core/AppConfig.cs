@@ -474,6 +474,91 @@ public sealed class AppConfig
     /// </summary>
     public bool DcsIntelFriendlySayHeading { get; set; } = true;
 
+    // ----- High value ground targets ("high value target near waypoint three") ----------------
+
+    /// <summary>
+    /// Whether the bot names a ground target with its coordinates, near the pilot, near a waypoint
+    /// of their flight plan, or along it.
+    ///
+    /// OFF BY DEFAULT ON PURPOSE. DCS-gRPC sees every unit, not what anybody has scouted, so this
+    /// tells pilots exactly what the mission maker decides they may know: groups and static objects
+    /// whose names start with one of <see cref="DcsTargetNamePrefixes"/>, and - with
+    /// <see cref="DcsTargetIncludeSamSites"/> - SAM sites. Never aircraft: those are the threat
+    /// circle's and the picture's. See <see cref="GroundTargets"/>.
+    /// </summary>
+    public bool DcsTargetEnabled { get; set; } = false;
+
+    /// <summary>
+    /// Phrases asking for a target. "Near waypoint three" or "steerpoint three" in the same call
+    /// looks near that waypoint, <see cref="DcsTargetRouteTriggers"/> along the whole flight plan,
+    /// anything else near the pilot.
+    /// </summary>
+    public List<string> DcsTargetTriggers { get; set; } = new()
+    {
+        "high value target", "hvt", "ground target", "target near", "sam site near"
+    };
+
+    /// <summary>Phrases in the same call that ask along the flight plan instead of near the pilot.</summary>
+    public List<string> DcsTargetRouteTriggers { get; set; } = new()
+    {
+        "on my route", "along my route", "on route", "on my flight plan"
+    };
+
+    /// <summary>
+    /// Names the mission maker marks targets with: a ground group or static object whose name
+    /// starts with one of these (any case) can be asked for. Empty: only SAM sites.
+    /// </summary>
+    public List<string> DcsTargetNamePrefixes { get; set; } = new() { "HVT-", "HVT_", "HVT " };
+
+    /// <summary>
+    /// Whether SAM sites count as targets without being marked: any ground group with a launcher of
+    /// a known SAM system (<see cref="GroundTargets.SamSystems"/>, plus <see cref="DcsTargetExtraSamTypes"/>).
+    /// The one target reported is the one with the longest reach - the most dangerous.
+    /// </summary>
+    public bool DcsTargetIncludeSamSites { get; set; } = true;
+
+    /// <summary>
+    /// SAM launchers the built-in list does not know - units from asset packs. Each entry
+    /// "DCS type name=NATO name=reach in NM", e.g. "CHAP_TorM2=SA-15C=8". The reach decides which
+    /// of several targets is reported.
+    /// </summary>
+    public List<string> DcsTargetExtraSamTypes { get; set; } = new();
+
+    /// <summary>How far from the pilot "near me" looks, in NM.</summary>
+    public double DcsTargetNearMeRadiusNm { get; set; } = 30;
+
+    /// <summary>How far from a waypoint "near waypoint three" and "on my route" look, in NM.</summary>
+    public double DcsTargetNearWaypointRadiusNm { get; set; } = 10;
+
+    /// <summary>
+    /// The coordinate format per aircraft type, each "DCS type=DMS|DDM|MGRS". Types not listed get
+    /// <see cref="DcsTargetDefaultCoordinateFormat"/>.
+    /// </summary>
+    public List<string> DcsTargetCoordinateFormats { get; set; } = new()
+    {
+        "A-10A=MGRS", "A-10C=MGRS", "A-10C_2=MGRS", "AH-64D_BLK_II=MGRS", "OH58D=MGRS", "SA342M=MGRS",
+        "F-16C_50=DDM", "FA-18C_hornet=DDM", "F-15ESE=DDM", "F-14B=DDM", "F-14A-135-GR=DDM",
+        "AV8BNA=DMS", "M-2000C=DDM", "JF-17=DDM", "Ka-50=DMS", "Ka-50_3=DMS", "Mi-24P=DMS"
+    };
+
+    /// <summary>DMS, DDM or MGRS for aircraft types not in <see cref="DcsTargetCoordinateFormats"/>.</summary>
+    public string DcsTargetDefaultCoordinateFormat { get; set; } = "DDM";
+
+    /// <summary>Whether the coordinates also go on screen for the asking flight, to read them off rather than copy them down.</summary>
+    public bool DcsTargetSendText { get; set; } = true;
+
+    /// <summary>Whether a read-only F10 map mark goes on the target, for the asking flight only. Replaced by their next one.</summary>
+    public bool DcsTargetMarkOnMap { get; set; } = true;
+
+    /// <summary>Reply when no target is known in the area asked about.</summary>
+    public string DcsTargetNoneReply { get; set; } = "Negative, no high value ground targets known there.";
+
+    /// <summary>
+    /// Reply when the flight plan is needed but could not be read - no route for the pilot's group,
+    /// or Eval refused by the DCS-gRPC server (the route comes from the mission through it).
+    /// </summary>
+    public string DcsTargetNoRouteReply { get; set; } = "Unable, your flight plan is not available.";
+
     // ----- One tower per airfield, and telling the pilots about it --------------------------
 
     /// <summary>
@@ -1345,6 +1430,7 @@ public sealed class AppConfig
         Add(config.DcsTaxiSayAgainTriggers);
         Add(config.RadioCheckTriggers);
         Add(config.DcsIntelFriendlyPositionTriggers);
+        Add(config.DcsTargetTriggers);
 
         return allTriggers;
     }
@@ -1592,6 +1678,22 @@ public sealed class AppConfig
 
             if (config.DcsIntelTimeoutSeconds <= 0)
                 Warn($"DcsIntelTimeoutSeconds ({config.DcsIntelTimeoutSeconds}) should be greater than 0.");
+
+            if (config.DcsTargetEnabled)
+            {
+                if (config.DcsTargetNamePrefixes.All(string.IsNullOrWhiteSpace) && !config.DcsTargetIncludeSamSites)
+                    Warn("DcsTargetEnabled is true, but there are no DcsTargetNamePrefixes and DcsTargetIncludeSamSites is false - " +
+                         "nothing can ever be reported as a target.");
+                if (config.DcsTargetNearMeRadiusNm <= 0 || config.DcsTargetNearWaypointRadiusNm <= 0)
+                    Warn($"DcsTargetNearMeRadiusNm ({config.DcsTargetNearMeRadiusNm}) and DcsTargetNearWaypointRadiusNm " +
+                         $"({config.DcsTargetNearWaypointRadiusNm}) should be greater than 0.");
+                if (Coordinates.ParseFormat(config.DcsTargetDefaultCoordinateFormat) == null)
+                    Warn($"DcsTargetDefaultCoordinateFormat ('{config.DcsTargetDefaultCoordinateFormat}') is not DMS, DDM or MGRS - DDM is used.");
+                foreach (var entry in config.DcsTargetCoordinateFormats.Where(e => GroundTargets.ParseFormatEntry(e) == null))
+                    Warn($"DcsTargetCoordinateFormats: '{entry}' is not \"DCS type=DMS|DDM|MGRS\" - ignored.");
+                foreach (var entry in config.DcsTargetExtraSamTypes.Where(e => GroundTargets.ParseSamEntry(e) == null))
+                    Warn($"DcsTargetExtraSamTypes: '{entry}' is not \"DCS type=NATO name=reach in NM\" - ignored.");
+            }
 
             // A feature that is on globally but switched off on every radio answers nothing, and
             // nothing else would ever say so.

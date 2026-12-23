@@ -4,7 +4,25 @@ All notable changes to this project are documented here. Format loosely follows 
 
 ## [Unreleased]
 
+### Changed
+- **A missing AWACS is logged once.** When the mission has no unit named `DcsIntelAwacsUnitName`, the fallback to mission data was right, but every request and every threat circle sweep logged it again. Now the first failure is logged, the unit is left alone for 60 s at a time (no failing call; repeats only in the debug log), and its appearance — a late-activated AWACS, an occupied slot, the next mission — is logged once. With `DcsIntelContactSource=AwacsOnly` it is still *no tactical data*, never a clean picture.
+- **Performance and clean-up** — the same answers for less work:
+  - The hostile aircraft are read once for everybody asking within two seconds, including while the read is still running. A threat circle sweep read them again for every circle — one RPC per hostile air group, eight circles meaning eight identical reads every 15 s.
+  - The airfield list is kept per mission together with the runways, instead of read again (every airbase, FARP and ship on the map) for each airfield request and each F10 menu sweep.
+  - The pre-roll of each radio is a ring buffer (`AudioRing`). The list it replaces moved its whole content — 192 KB at two seconds — for every voice packet while anybody talked on the frequency. Its size is now always whole samples.
+  - The config editor's log panel reads the last lines from the end of the log instead of the whole file every two seconds, which with a long debug log was megabytes each time.
+  - The hex dump of an unreadable SRS packet is only built when debug logging is on; it was built and discarded for every such packet.
+  - Removed what nothing used: the bot's own Opus encoder and send path (replies always go out through ExternalAudio), two taxi-network helpers, and three members kept "for tests" that no test used.
+- **Radio wheel: a *Position ▸* sub-wheel.** The top level was full, so *Alpha check* moved one level down, beside the new *Target near me* and *Target on my route* (own icons). The air-picture calls stay on top. The server now tells the wheel whether it answers ground targets (`targets=` in `wheel.txt`, *ground targets on/off* in the wheel line); a server that does not say counts as off, so the two slices are grey there, and *Position* stays open for the alpha check.
+
 ### Added
+- **High value ground targets with coordinates** — *"high value target near me"*, *"… near waypoint three"*, *"… on my route"* (`DcsTargetEnabled`, off by default; CH8 → Tactical replies, card *High value ground targets*):
+  - Targets are what the mission marks — ground groups and static objects named with a prefix (`HVT-` by default) — and SAM sites by launcher type, prefix or not (`DcsTargetIncludeSamSites`). Land only; never aircraft or ships. Launchers from asset packs via `DcsTargetExtraSamTypes`.
+  - One target per answer, the most dangerous: the longest SAM reach, then the nearest. Near the caller (`DcsTargetNearMeRadiusNm`, bearing and range), near a named waypoint or along the flight plan (`DcsTargetNearWaypointRadiusNm`, distance and direction from the waypoint).
+  - Coordinates in the caller's aircraft format, by DCS type (`DcsTargetCoordinateFormats`: MGRS for A-10, Apache, Kiowa, Gazelle; DDM for Viper, Hornet, Strike Eagle, Tomcat, Mirage, JF-17; DMS for Harrier, Ka-50, Mi-24), spoken figure by figure, plus on screen and as a read-only map mark for the asking flight (`DcsTargetSendText`, `DcsTargetMarkOnMap`).
+  - Waypoints are read from the mission with a read-only constant Lua query and need `evalEnabled = true` on the DCS-gRPC server; numbered as in the mission editor (start = 0). *Near me* works without Eval.
+  - In the F10 menu and the chat as *Target near me* and *Target on my route*. The test button on CH8 offers both, without putting anything in the game.
+  - `Coordinates` and `GroundTargets` in Core, tested — MGRS against an independent library, including the Norway and Svalbard zones.
 - **The radio wheel has a status window and a reset.** It opens by itself at the first start (a short guide: what opens the wheel, press it, try it, check), later by double-clicking the tray icon, *Status and keys…*, or starting the wheel again.
   - It shows the wheel key and joystick button with a lamp that lights while each is held, and learns or clears either. Learning targets one of them (*Learn key* / *Learn button*), so typing does not get taken for the button.
   - Its checks (`WheelChecks` in Core, tested) cover the keyboard hook, the joystick being plugged in, the hook in every DCS under `Saved Games` (missing or older than the one installed), DCS running, the server's last answer, and picks never sent. *Discard unsent picks* deletes the last kind, so they do not go out at the next mission start.

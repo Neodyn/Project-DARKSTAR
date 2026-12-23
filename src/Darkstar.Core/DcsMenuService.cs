@@ -116,9 +116,6 @@ public sealed class DcsMenuService
     public string RootName =>
         string.IsNullOrWhiteSpace(_config.F10MenuRootName) ? "Darkstar" : _config.F10MenuRootName.Trim();
 
-    /// <summary>Groups that currently have a menu, for the log and for tests.</summary>
-    public IReadOnlyCollection<string> GroupsWithMenu => _written.Keys.ToList();
-
     /// <summary>
     /// Brings the menus in line with what each group should currently see.
     /// </summary>

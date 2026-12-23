@@ -6,8 +6,8 @@
 -- hook (Darkstar-ChatBridge.lua) hides it from everybody else and hands it to Darkstar.
 --
 -- The other way round, the server hook sends this player one chat line about what the wheel
--- should grey out ("» Overlord wheel: tactical on, airfield off, threat circle off"). This hook
--- writes what follows "wheel:" to %TEMP%\Darkstar-Wheel\State.txt for the wheel, and deletes the
+-- should grey out ("» Overlord wheel: tactical on, airfield off, threat circle off, ground targets
+-- off"). This hook writes what follows "wheel:" to %TEMP%\Darkstar-Wheel\State.txt for the wheel, and deletes the
 -- file whenever a mission starts or ends: one server's answer must not grey out another's wheel.
 --
 -- Only while connected to a server as a client: in single player there is nobody to send it to, and

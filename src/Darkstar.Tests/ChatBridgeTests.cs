@@ -77,6 +77,8 @@ internal static class ChatBridgeTests
         Means("Request taxi", "request_taxi");       // the wheel's taxi slices
         Means("Taxi to parking", "taxi_to_parking");
         Means("say again taxi", "say_again_taxi");
+        Means("Target near me", "target_near_me");    // the ground targets, from the menu's labels
+        Means("Target on my route", "target_on_route");
 
         // Only what the F10 menu offers: everything else needs an argument or is keyed by SRS name.
         Means("spike", null);
@@ -106,7 +108,9 @@ internal static class ChatBridgeTests
         var answerable = new[]
         {
             CallKind.RadioCheck, CallKind.RunwayInUse, CallKind.Atis, CallKind.Divert,
+            CallKind.TaxiRequest, CallKind.TaxiToParking, CallKind.SayAgainTaxi,
             CallKind.BogeyDope, CallKind.Picture, CallKind.ThreatCheck, CallKind.AlphaCheck,
+            CallKind.GroundTargetNearMe, CallKind.GroundTargetOnRoute,
         };
         var unanswerable = CallCatalog.All
             .Where(CallCatalog.MenuOffers)

@@ -520,7 +520,7 @@ Five sidebar entries, one component:
 | Entry | Holds |
 |---|---|
 | **Server & test** | The connection and the test button. |
-| **Tactical replies** | Bogey dope, picture, threat check, alpha check, friendly positions, the threat circle, and a test button. |
+| **Tactical replies** | Bogey dope, picture, threat check, alpha check, friendly positions, high value ground targets, the threat circle, and a test button. |
 | **Airfield & taxi** | Runway in use, ATIS, divert and the taxi instructions, with their test button. |
 | **F10, chat & wheel** | The ways in without the radio: the F10 menu, requests typed into the chat, and the radio wheel. |
 | **Mission explorer** | The read-only query browser. |
@@ -570,6 +570,15 @@ It leads with a warning card rather than a hint, because this is the one feature
 says something about the server rather than about convenience: it is off, only human players on
 the caller's own side are ever reported, and a caller whose coalition cannot be determined is
 refused outright.
+
+**High value ground targets** turns on "high value target near waypoint three": the master switch,
+the trigger phrases (and the ones that mean the whole route), the name prefixes that mark a target,
+whether SAM sites count without one, extra SAM launchers for asset packs, the two search radii, the
+coordinate format per aircraft type and the default, whether the coordinates also go on screen and
+on the map for the asking flight, and the two refusal replies. It too leads with a warning card:
+DCS-gRPC sees every unit, so only what the mission marks — and SAM sites, if allowed — is ever given
+away. The test button below offers *near me* and *on my route* while it is on; a test puts no text
+or mark in the game.
 
 **Threat circle** configures the standing watch pilots can request by radio: radius defaults and
 limits, sweep interval, expiry, how many circles may run at once, how many warnings one sweep may

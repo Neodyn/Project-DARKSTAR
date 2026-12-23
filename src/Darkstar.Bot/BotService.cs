@@ -145,7 +145,7 @@ public sealed class BotService : BackgroundService
 
         public readonly object Lock = new();
         public readonly List<byte> RecordingBuffer = new();
-        public readonly List<byte> PreRollBuffer = new();
+        public AudioRing PreRollBuffer = new(0);
         public bool IsRecording;
         public int SilenceFrames;
         public DateTime LastAudioReceivedAt = DateTime.UtcNow;
@@ -617,7 +617,8 @@ public sealed class BotService : BackgroundService
                 Hotword = hotword,
                 AnswersTactical = RadioConfig.Answers(radioConfig.AnswerTacticalRequests, tacticalGloballyOn),
                 AnswersAirfield = RadioConfig.Answers(radioConfig.AnswerAirfieldRequests, airfieldGloballyOn),
-                AnswersFriendlyPosition = RadioConfig.Answers(radioConfig.AnswerFriendlyPositionRequests, friendlyGloballyOn)
+                AnswersFriendlyPosition = RadioConfig.Answers(radioConfig.AnswerFriendlyPositionRequests, friendlyGloballyOn),
+                PreRollBuffer = new AudioRing(AudioRing.BytesForSeconds(config.PreRollSeconds)),
             };
         }
 
@@ -758,9 +759,8 @@ public sealed class BotService : BackgroundService
             eamPassword);
         var srs = _srs;
 
-        // Shared across all radios: how many seconds of audio to always keep before a hotword
-        // detection, and how long to wait for more audio before ending a recording via timeout.
-        var preRollMaxBytes = (int)(48000 * 2 * config.PreRollSeconds); // 48kHz mono 16-bit
+        // Shared across all radios: how long to wait for more audio before ending a recording via
+        // timeout. (How much audio is kept before a hotword detection is each radio's AudioRing.)
         var noAudioTimeout = TimeSpan.FromMilliseconds(config.SilenceFramesToStopRecording * 20);
 
         // Transmits one piece of text on a radio, serialized per radio and with the bot's own
@@ -1454,9 +1454,7 @@ public sealed class BotService : BackgroundService
                 if (!session.IsRecording)
                 {
                     // Keep the pre-roll up to date at all times while not recording.
-                    session.PreRollBuffer.AddRange(pcm);
-                    int excess = session.PreRollBuffer.Count - preRollMaxBytes;
-                    if (excess > 0) session.PreRollBuffer.RemoveRange(0, excess);
+                    session.PreRollBuffer.Append(pcm);
 
                     if (session.Hotword.ProcessAudio(pcm))
                     {
@@ -1466,7 +1464,7 @@ public sealed class BotService : BackgroundService
                         session.CurrentSenderRawName = senderName ?? "";
                         session.CurrentSenderCoalition = senderCoalition;
                         session.RecordingBuffer.Clear();
-                        session.RecordingBuffer.AddRange(session.PreRollBuffer); // everything said shortly before/during the detection
+                        session.RecordingBuffer.AddRange(session.PreRollBuffer.ToArray()); // everything said shortly before/during the detection
                         session.PreRollBuffer.Clear();
                         session.SilenceFrames = 0;
                     }
@@ -1645,6 +1643,8 @@ public sealed class BotService : BackgroundService
                 // coalition, and the only thing it buys is moving the bogey dope above the threat
                 // check - which are already next to each other. Not worth the traffic.
                 HostilesNearby = false,
+
+                GroundTargets = config.DcsTargetEnabled,
             };
 
             _ = Task.Run(async () =>
@@ -1801,7 +1801,16 @@ public sealed class BotService : BackgroundService
                         CallKind.Picture => IntelRequestKind.Picture,
                         CallKind.ThreatCheck => IntelRequestKind.Threat,
                         CallKind.AlphaCheck => IntelRequestKind.AlphaCheck,
+                        CallKind.GroundTargetNearMe or CallKind.GroundTargetOnRoute => IntelRequestKind.GroundTarget,
                         _ => IntelRequestKind.None,
+                    };
+
+                    // No transcript to read "on my route" from: the entry says where to look.
+                    TargetSearch? targetSearch = call.Kind switch
+                    {
+                        CallKind.GroundTargetNearMe => TargetSearch.NearMe,
+                        CallKind.GroundTargetOnRoute => TargetSearch.Route,
+                        _ => null,
                     };
 
                     if (kind != IntelRequestKind.None)
@@ -1811,7 +1820,7 @@ public sealed class BotService : BackgroundService
                         // can. This path gets BRAA where a spoken call sometimes falls back to the
                         // bullseye.
                         var result = await intel.AnswerAsync(kind, "", rawPlayerName, coalition, token,
-                            knownGroupName: knownGroup);
+                            knownGroupName: knownGroup, targetSearch: targetSearch);
                         reply = result.Handled ? result.Reply : config.DcsIntelUnavailableReply;
                     }
                 }
@@ -2277,9 +2286,11 @@ public sealed class BotService : BackgroundService
                                 nextBeat = now + ChatBridge.HeartbeatInterval;
                             }
 
+                            var anyTactical = sessions.Values.Any(radio => radio.AnswersTactical);
                             var wheelState = ChatBridge.WheelStateContent(
-                                sessions.Values.Any(radio => radio.AnswersTactical),
+                                anyTactical,
                                 airfields != null && sessions.Values.Any(radio => radio.AnswersAirfield),
+                                anyTactical && config.DcsTargetEnabled,
                                 threatCircles?.PlayersWithCircle());
                             if (wheelState != lastWheelState)
                             {

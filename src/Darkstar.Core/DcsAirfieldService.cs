@@ -572,15 +572,33 @@ public sealed class DcsAirfieldService
         }
     }
 
+    /// <summary>
+    /// The airfields of the running mission, kept for as long as the runways are: an airdrome does
+    /// not move, and the list was read again for every airfield request and every F10 menu sweep -
+    /// on Syria several hundred airbases, FARPs and ships each time, to keep a few dozen. Only a
+    /// list built with the runways in it is kept, so a failed runway read is still retried - and
+    /// with Eval refused nothing is kept, because then no session is read to tell missions apart.
+    /// Each caller gets its own copy of the list; the airfields in it are immutable.
+    /// </summary>
+    private List<Airfield>? _airfieldCache;
+    private long _airfieldCacheSession = long.MinValue;
+
     private async Task<List<Airfield>> GetAirfieldsAsync(GrpcChannel channel, Metadata headers,
         DateTime deadline, CancellationToken token)
     {
+        var runways = await GetRunwaysAsync(channel, headers, deadline, token);
+
+        // GetRunwaysAsync has just checked the session, and hands back its cache only while the
+        // session is the one the runways were read in - so a list kept with that session is current.
+        var cached = _airfieldCache;
+        var session = _runwayCacheSession;
+        if (cached != null && _airfieldCacheSession == session && ReferenceEquals(runways, _runwayCache))
+            return new List<Airfield>(cached);
+
         var response = await new WorldService.WorldServiceClient(channel)
             .GetAirbasesAsync(new GetAirbasesRequest { Coalition = Coalition.All }, headers, deadline, token);
 
-        var runways = await GetRunwaysAsync(channel, headers, deadline, token);
-
-        return response.Airbases
+        var airfields = response.Airbases
             // Airdromes only: helipads have no runway to speak of and carriers are a different
             // conversation entirely.
             .Where(a => a.Category == AirbaseCategory.Airdrome)
@@ -595,6 +613,15 @@ public sealed class DcsAirfieldService
             })
             .Where(a => a.Lat != 0 || a.Lon != 0)
             .ToList();
+
+        if (airfields.Count > 0 && ReferenceEquals(runways, _runwayCache))
+        {
+            _airfieldCache = airfields;
+            _airfieldCacheSession = session;
+            return new List<Airfield>(airfields);
+        }
+
+        return airfields;
     }
 
     /// <summary>
