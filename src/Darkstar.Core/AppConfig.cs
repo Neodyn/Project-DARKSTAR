@@ -232,6 +232,20 @@ public sealed class AppConfig
     public bool DcsIntelIncludeHelicopters { get; set; } = true;
 
     /// <summary>
+    /// Keep every aircraft's position current with DCS-gRPC's unit stream (MissionService.StreamUnits)
+    /// instead of reading the hostile side group by group for every request and threat circle sweep.
+    /// Answers come without waiting for the mission; while the stream starts up or is down, the bot
+    /// reads per request as before. Not used with DcsIntelContactSource=AwacsOnly.
+    /// </summary>
+    public bool DcsIntelLiveUnitStream { get; set; } = true;
+
+    /// <summary>
+    /// How often DCS-gRPC looks at the moving aircraft for the stream, 1 to 10 s. Parked ones are
+    /// looked at less often, at least every 10 s. Lower is fresher and more work for the DCS server.
+    /// </summary>
+    public int DcsIntelLiveUnitPollSeconds { get; set; } = 2;
+
+    /// <summary>
     /// Name the contact's aircraft/helicopter type in replies ("type MiG-29"). DCS type ids carry
     /// variant suffixes that are meaningless on the radio ("F-16C_50"), so everything from the
     /// first underscore on is dropped before speaking. In a picture call, a group flying more
@@ -382,6 +396,41 @@ public sealed class AppConfig
     /// following sweeps instead of being dropped.
     /// </summary>
     public int DcsIntelThreatCircleMaxAlertsPerSweep { get; set; } = 2;
+
+    /// <summary>
+    /// "Merged": said when a hostile jet comes within <see cref="DcsIntelThreatCircleMergedRangeNm"/>
+    /// of a pilot with a circle. Once per contact, at most every 30 seconds, never for helicopters.
+    /// </summary>
+    public bool DcsIntelThreatCircleMergedCalls { get; set; } = true;
+
+    /// <summary>How close a hostile jet has to be for "merged" - the same visual arena. 0.5 to 10 NM.</summary>
+    public double DcsIntelThreatCircleMergedRangeNm { get; set; } = 3;
+
+    /// <summary>
+    /// "Faded": said when a contact the pilot was warned about has been off the scope for
+    /// <see cref="DcsIntelThreatCircleFadedSeconds"/>. Radar contact lost - not a kill.
+    /// </summary>
+    public bool DcsIntelThreatCircleFadedCalls { get; set; } = true;
+
+    /// <summary>How long a contact must be gone before it is called faded. 10 to 600 s.</summary>
+    public int DcsIntelThreatCircleFadedSeconds { get; set; } = 30;
+
+    /// <summary>
+    /// "Splash one MiG-29": said when a contact the pilot was warned about is destroyed, and
+    /// "Good kill, splash one ..." when the pilot shot down a hostile aircraft themselves. From
+    /// DCS-gRPC's kill, crash and dead events.
+    /// </summary>
+    public bool DcsIntelThreatCircleSplashCalls { get; set; } = true;
+
+    /// <summary>
+    /// With a hostile jet this close, the circle is swept every
+    /// <see cref="DcsIntelThreatCircleClosePollSeconds"/> instead of every
+    /// <see cref="DcsIntelThreatCirclePollSeconds"/> - otherwise a merge falls between two sweeps.
+    /// </summary>
+    public double DcsIntelThreatCircleCloseRangeNm { get; set; } = 10;
+
+    /// <summary>Seconds between sweeps while a jet is inside the close range. 2 to 60.</summary>
+    public int DcsIntelThreatCircleClosePollSeconds { get; set; } = 3;
 
     /// <summary>Phrases that start a threat circle. A number in the same transmission sets the radius.</summary>
     public List<string> DcsIntelThreatCircleTriggers { get; set; } = new()
@@ -1652,6 +1701,9 @@ public sealed class AppConfig
 
         if (config.DcsIntelEnabled)
         {
+            if (config.DcsIntelLiveUnitStream && config.DcsIntelLiveUnitPollSeconds is < 1 or > 10)
+                Warn($"DcsIntelLiveUnitPollSeconds ({config.DcsIntelLiveUnitPollSeconds}) is outside 1 to 10 s and will be clamped.");
+
             if (!config.DcsGrpcEnabled)
                 Warn("DcsIntelEnabled is true but DcsGrpcEnabled is false - tactical requests (bogey dope/picture/threat) cannot be answered without DCS-gRPC.");
 
@@ -1729,6 +1781,23 @@ public sealed class AppConfig
 
                 if (config.DcsIntelThreatCircleDurationMinutes <= 0)
                     Warn($"DcsIntelThreatCircleDurationMinutes ({config.DcsIntelThreatCircleDurationMinutes}) must be greater than 0.");
+
+                if (config.DcsIntelThreatCircleMergedCalls &&
+                    (config.DcsIntelThreatCircleMergedRangeNm < 0.5 || config.DcsIntelThreatCircleMergedRangeNm > 10))
+                    Warn($"DcsIntelThreatCircleMergedRangeNm ({config.DcsIntelThreatCircleMergedRangeNm}) is outside 0.5 to 10 NM and will be clamped.");
+
+                if (config.DcsIntelThreatCircleFadedCalls &&
+                    (config.DcsIntelThreatCircleFadedSeconds < 10 || config.DcsIntelThreatCircleFadedSeconds > 600))
+                    Warn($"DcsIntelThreatCircleFadedSeconds ({config.DcsIntelThreatCircleFadedSeconds}) is outside 10 to 600 s and will be clamped.");
+
+                if (config.DcsIntelThreatCircleMergedCalls &&
+                    (config.DcsIntelThreatCircleClosePollSeconds < 2 || config.DcsIntelThreatCircleClosePollSeconds > 60))
+                    Warn($"DcsIntelThreatCircleClosePollSeconds ({config.DcsIntelThreatCircleClosePollSeconds}) is outside 2 to 60 s and will be clamped.");
+
+                if (config.DcsIntelThreatCircleMergedCalls &&
+                    config.DcsIntelThreatCircleCloseRangeNm < config.DcsIntelThreatCircleMergedRangeNm)
+                    Warn($"DcsIntelThreatCircleCloseRangeNm ({config.DcsIntelThreatCircleCloseRangeNm}) is smaller than the merged range " +
+                         $"({config.DcsIntelThreatCircleMergedRangeNm}) - the faster sweeps would start too late to catch a merge; the merged range is used instead.");
 
                 if ((config.DcsIntelThreatCircleTriggers?.Count ?? 0) == 0)
                     Warn("DcsIntelThreatCircleEnabled is true but no trigger phrases are configured - a threat circle can never be requested.");

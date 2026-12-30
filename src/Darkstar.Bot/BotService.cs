@@ -494,6 +494,12 @@ public sealed class BotService : BackgroundService
         if (config.DcsIntelEnabled && config.DcsGrpcEnabled)
         {
             intel = new DcsIntelService(config);
+
+            // The hostile aircraft streamed instead of asked for - except where only the AWACS's
+            // own sensors may be used, which the stream knows nothing about.
+            if (config.DcsIntelLiveUnitStream &&
+                !string.Equals(config.DcsIntelContactSource?.Trim(), "AwacsOnly", StringComparison.OrdinalIgnoreCase))
+                intel.LivePicture = new LiveAirPicture(config);
             if (config.DcsIntelThreatCircleEnabled)
                 threatCircles = new ThreatCircleService(config, intel);
             var source = string.IsNullOrWhiteSpace(config.DcsIntelAwacsUnitName)
@@ -1564,6 +1570,14 @@ public sealed class BotService : BackgroundService
             }
         }, stoppingToken);
 
+        // The live unit stream: two DCS-gRPC subscriptions that keep the air picture current.
+        if (intel?.LivePicture is { } livePicture)
+        {
+            Logger.Log($"[Intel] Live unit stream starting (moving aircraft every {Math.Clamp(config.DcsIntelLiveUnitPollSeconds, 1, 10)} s) - " +
+                       "replies read the mission per request until it is ready.");
+            _ = Task.Run(() => livePicture.RunAsync(stoppingToken), stoppingToken);
+        }
+
         // Threat circles: sweeps run independently of any transmission, and a warning is the one
         // case where the bot starts talking on its own initiative.
         if (threatCircles != null)
@@ -1602,6 +1616,11 @@ public sealed class BotService : BackgroundService
 
                 await TransmitAsync(session, $"{prefix} {ForSpeech(alert.SpokenText)}", stoppingToken);
             }, stoppingToken), stoppingToken);
+
+            // Splash calls need to know when an aircraft is lost: DCS-gRPC's kill, crash and dead
+            // events, on a subscription of their own (see DcsCombatEvents).
+            if (config.DcsIntelThreatCircleSplashCalls)
+                _ = Task.Run(() => threatCircles.WatchLossesAsync(stoppingToken), stoppingToken);
         }
 
         // The F10 menu: the same calls, reachable without being understood. Two loops, because the

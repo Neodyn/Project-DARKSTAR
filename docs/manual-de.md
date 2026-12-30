@@ -466,6 +466,8 @@ Der Bot funkt nie dazwischen: Läuft die Zeit ab, während der Pilot noch sendet
 | `DcsIntelMaxGroups` | `3` | Gruppen pro Picture-Meldung, bevor der Rest zusammengefasst wird. |
 | `DcsIntelMagneticBearings` | `true` | Magnetische statt rechtweisende Peilungen (das, was der Pilot am Instrument abliest). |
 | `DcsIntelIncludeHelicopters` | `true` | Feindliche Hubschrauber einbeziehen. |
+| `DcsIntelLiveUnitStream` | `true` | Das Lagebild über den Einheiten-Stream von DCS-gRPC aktuell halten, statt die Mission bei jeder Anfrage und jedem Threat-Circle-Durchlauf abzufragen — schnellere Antworten, weniger Last für den Server. Solange der Stream startet oder ausgefallen ist, fragt der Bot wie bisher pro Anfrage. Nicht bei `AwacsOnly`. |
+| `DcsIntelLiveUnitPollSeconds` | `2` | Wie oft DCS-gRPC bewegte Flugzeuge für den Stream abfragt, 1 bis 10 s; geparkte mindestens alle 10 s. |
 | `DcsIntelSayContactType` | `true` | Flugzeug- bzw. Helikoptertyp ansagen. DCS-Variantensuffixe werden entfernt (`F-16C_50` → `F-16C`); eine Gruppe mit mehreren Typen wird als „mixed, lead <Typ>“ gemeldet. |
 | `DcsIntelSlowSpeech` | `true` | Bremst die Zahlen aus: Komma zwischen den Ziffern einer Peilung, Entfernungen/Höhen/Anzahlen als Wörter ausgeschrieben. Aus = knappere, schnellere Formulierung. |
 | `DcsIntelTimeoutSeconds` | `5` | Zeitlimit je Missionsdaten-Abfrage. |
@@ -549,6 +551,13 @@ Der Bot funkt nie dazwischen: Läuft die Zeit ab, während der Pilot noch sendet
 | `DcsIntelThreatCircleDurationMinutes` | `30` | Automatisches Ende. |
 | `DcsIntelThreatCircleMaxActive` | `8` | Gleichzeitig laufende Kreise. |
 | `DcsIntelThreatCircleMaxAlertsPerSweep` | `2` | Warnungen pro Kreis und Durchlauf; der Rest folgt später. |
+| `DcsIntelThreatCircleMergedCalls` | `true` | *„Merged"*, wenn ein feindlicher Jet in die Merged-Reichweite kommt. Einmal pro Kontakt, höchstens alle 30 s, nie bei Hubschraubern. |
+| `DcsIntelThreatCircleMergedRangeNm` | `3` | Die Merged-Reichweite, 0,5 bis 10 NM. |
+| `DcsIntelThreatCircleCloseRangeNm` | `10` | Mit einem feindlichen Jet so nah wird der Kreis im Nahbereichstakt abgefragt. |
+| `DcsIntelThreatCircleClosePollSeconds` | `3` | Dieser Takt, 2 bis 60 s — bei den normalen 15 s fällt ein Merge zwischen zwei Durchläufe. |
+| `DcsIntelThreatCircleFadedCalls` | `true` | *„Faded"*, wenn ein Kontakt, vor dem gewarnt wurde, vom Schirm verschwindet. |
+| `DcsIntelThreatCircleFadedSeconds` | `30` | Wie lange er weg sein muss, 10 bis 600 s. |
+| `DcsIntelThreatCircleSplashCalls` | `true` | *„Splash one …"*, wenn so ein Kontakt zerstört wird, *„Good kill, splash one …"*, wenn der Pilot selbst ein feindliches Flugzeug abgeschossen hat. |
 | `DcsIntelThreatCircleTriggers` | `["threat circle", "threat ring", "set threat circle", "thread circle", "thread ring", "set thread circle"]` | Startphrasen. |
 | `DcsIntelThreatCircleCancelTriggers` | `["cancel threat circle", "stop threat circle", "threat circle off", "cancel threat ring", "cancel thread circle", "stop thread circle", "thread circle off", "cancel thread ring"]` | Abbruchphrasen. |
 | `DcsIntelThreatCircleNoPilotReply` | `"Unable to set the threat circle, cannot locate your aircraft."` | |
@@ -962,11 +971,22 @@ Statt immer wieder nachzufragen, kann ein Pilot eine Überwachung um sein eigene
 | *„Overlord, threat circle forty miles“* | *„Threat circle active, forty miles.“* — dazu, wie viele Kontakte schon drin sind. |
 | *„Overlord, threat circle“* | Dasselbe mit dem konfigurierten Standardradius. |
 | *(ein Feind dringt ein)* | *„Enfield 1-1, this is Overlord… Threat, bearing zero, niner, five, twenty two miles, twenty two thousand, hot, type MiG-29.“* |
+| *(ein feindlicher Jet unter drei Meilen)* | *„… Merged, MiG-29.“* |
+| *(ein Kontakt 30 s vom Schirm verschwunden)* | *„… Faded, MiG-29, last seen bearing zero, niner, five, eight miles.“* |
+| *(er wird abgeschossen)* | *„… Splash one MiG-29.“* — oder *„Good kill, splash one MiG-29.“*, wenn du es warst. |
 | *„Overlord, cancel threat circle“* | *„Threat circle cancelled.“* |
 
 Der Kreis **fliegt mit** — sein Mittelpunkt ist immer dort, wo der Pilot gerade ist, nicht dort, wo er bei der Anforderung war. Der Radius darf als Ziffern oder als Wort gesprochen werden („forty“, „twenty five“, „one hundred“).
 
-Jeder Kontakt wird **einmal pro Kreis** gemeldet: Ein Bandit, der den Kreis verlässt und zurückkommt, löst keine zweite Warnung aus — so wird aus einem Kontakt am Rand keine Dauerbeschallung. Dringen mehrere gleichzeitig ein, kommen die nächstgelegenen zuerst und der Rest in den folgenden Durchläufen, statt die Frequenz auf einen Schlag zu belegen.
+Jeder Kontakt wird **einmal pro Kreis** gemeldet: Ein Bandit, der den Kreis verlässt und zurückkommt, löst keine zweite Warnung aus — so wird aus einem Kontakt am Rand keine Dauerbeschallung. Nur einer, der **gefadet** ist — vom Schirm verschwunden, nicht bloß aus dem Kreis —, wird bei seiner Rückkehr erneut gemeldet. Dringen mehrere gleichzeitig ein, kommen die nächstgelegenen zuerst und der Rest in den folgenden Durchläufen, statt die Frequenz auf einen Schlag zu belegen.
+
+Nach der Warnung **bleibt der Kreis beim Gefecht**:
+
+- **Merged** — ein feindlicher Jet unter 3 NM, derselbe Sichtbereich. Einmal pro Kontakt und höchstens alle 30 Sekunden, damit aus einem Dogfight keine Merged-Dauerschleife wird. Nie bei Hubschraubern. Ist ein Jet näher als 10 NM, wird der Kreis alle 3 statt alle 15 Sekunden geprüft, sonst fiele der Merge zwischen zwei Prüfungen.
+- **Faded** — ein Kontakt, vor dem du gewarnt wurdest, ist seit 30 Sekunden vom Schirm verschwunden, mit dem Ort, an dem er zuletzt war. Radarkontakt verloren, **kein** Abschuss: DCS entfernt Flugzeuge auch aus anderen Gründen.
+- **Splash** — ein Kontakt, vor dem du gewarnt wurdest, wird zerstört, egal von wem; *good kill*, wenn du selbst ein feindliches Flugzeug abgeschossen hast, auch eines, das nie in deinem Kreis war. Aus den Kill- und Crash-Ereignissen von DCS.
+
+Jeder der drei lässt sich einzeln abschalten (CH8 → Tactical replies → Threat circle).
 
 Ein Kreis endet per Sprachkommando, nach dem konfigurierten Zeitlimit oder wenn der Pilot die Mission verlässt (Slotwechsel, Logout, Abschuss). Warnungen warten kurz, wenn der Pilot gerade sendet — aber nur kurz, denn eine verspätete Bedrohungsmeldung ist schlimmer als eine leicht überlappende.
 

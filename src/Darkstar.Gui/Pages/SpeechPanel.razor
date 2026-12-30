@@ -3,610 +3,699 @@
 @inject IPathPicker Picker
 
 <h1>SPEECH — TRANSCRIPTION &amp; REPLY</h1>
+<p style="color:var(--muted);font-size:11.5px;margin-top:-8px;margin-bottom:16px">
+    From a transmission to the reply, in the order it happens: the wake word, how well it is heard,
+    the transcription, understanding what was asked, the limit per pilot, and the voice that answers.
+    Each section opens on a click and says in its head what is set.
+</p>
 
-<div class="card">
-    <div class="card-head">
-        <span style="font-size:12.5px;color:var(--text)">Which engine turns a transmission into text</span>
-    </div>
-
-    <div class="row2">
-        <div class="field" style="margin-bottom:0">
-            <label>ENGINE</label>
-            <select @bind="Store.Config.SpeechEngine">
-                <option value="Gemini">Gemini — transcription and reply in one call (default)</option>
-                <option value="Whisper">Whisper — transcribed locally, no account</option>
-            </select>
-        </div>
-        <div class="field" style="margin-bottom:0">
-            <label>&nbsp;</label>
-            <div class="hint" style="margin-top:8px">
-                Vosk keeps doing the wake word either way — that runs on every 20 ms frame, which is
-                not something either of these is for.
-            </div>
-        </div>
-    </div>
-
-    @if (WhisperSelected)
-    {
-        <div class="hint" style="margin-top:10px">
-            Transcription stays on this machine: no API key, no per-transmission cost, no daily quota,
-            and no recording of anybody's voice leaving the PC. <strong>Freely worded replies are off
-            with this engine</strong> &mdash; mission data, the radio check, <code>phrases.json</code>
-            and the fallback reply answer everything, which on a server running the tactical replies
-            is nearly all of it.
-        </div>
-
-        <div class="field" style="margin-top:10px">
-            <label>WHISPER MODEL FILE (ggml-*.bin)</label>
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Wake word (Vosk)</span>
+        <span class="badge">@(string.IsNullOrWhiteSpace(Store.Config.VoskModelPath) ? "no Vosk model — volume fallback" : $"“{Store.Config.VoskKeyword}”")</span>
+    </summary>
+    <div class="section-body">
+        <div class="field">
+            <label>VOSK MODEL FOLDER</label>
             <div class="path-row">
-                <input type="text" @bind="Store.Config.WhisperModelPath"
-                       placeholder="e.g. models\ggml-small.en.bin" />
-                <button class="browse" @onclick="BrowseWhisperModel">Browse...</button>
+                <input type="text" @bind="Store.Config.VoskModelPath" placeholder="(empty = volume-based fallback, no real wake word)" />
+                <button class="browse" @onclick="BrowseVoskModel">Browse...</button>
             </div>
         </div>
 
-        <div class="hint" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <button class="btn small" @onclick="CheckWhisperModel">
-                <BtnIcon Name="check" />
-                <span>Check the model</span>
+        <div class="row2">
+            <div class="field">
+                <label>GLOBAL WAKE WORD</label>
+                <input type="text" @bind="Store.Config.VoskKeyword" />
+                <div class="hint">Used by radios that don't set their own wake word.</div>
+            </div>
+            <div class="field">
+                <label>ALSO ACCEPT AS THE WAKE WORD (comma separated)</label>
+                <input type="text" value="@GlobalVariants" placeholder="(none)"
+                       @onchange="e => SetGlobalVariants(e.Value?.ToString() ?? string.Empty)" />
+                <div class="hint">
+                    For how the recognizer really hears the word. On a server where most pilots aren't native
+                    English speakers, "Overlord" often arrives as <code>over lord</code> — and the space alone
+                    makes the whole-word match fail, so the bot never reacts and nothing says why.
+                </div>
+                <div class="hint">
+                    <strong>Don't guess this list.</strong> Every entry also raises the false-trigger rate.
+                    Turn on <em>Save every transmission</em> below, fly a session, then run
+                    <code>Darkstar.exe --test-hotword recordings --suggest-variants</code>: it reads what the
+                    model heard on the transmissions it missed, proposes only the candidates that never turned
+                    up when nobody called, and prints a line ready to paste here. Radios with their own wake
+                    word don't inherit these — set theirs on CH4.
+                </div>
+            </div>
+            <div class="field">
+                <label>SILENCE FRAMES TO STOP RECORDING</label>
+                <input type="number" min="1" @bind="Store.Config.SilenceFramesToStopRecording" />
+            </div>
+        </div>
+
+
+        <div class="field">
+            <label>PRE-ROLL (SECONDS)</label>
+            <input type="number" step="0.5" min="0" @bind="Store.Config.PreRollSeconds" />
+            <div class="hint">Audio kept from before the wake word was recognised, so the start of the request is not cut off.</div>
+        </div>
+    </div>
+</details>
+
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Wake word accuracy</span>
+        <span class="badge">@(AccuracyBadge)</span>
+    </summary>
+    <div class="section-body">
+        <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
+            How the 48 kHz radio audio is prepared before Vosk sees it. If wake words are missed or fire
+            on their own, this is the first place to look — after the model size.
+        </div>
+
+        <div class="field" style="max-width:420px">
+            <label>AUDIO PREPARATION</label>
+            <div class="row2">
+                <button class="choice"
+                        style="justify-content:center;border:1px solid @(Store.Config.HotwordAudioFilter == HotwordAudioFilter.LowPass ? "var(--ok-line)" : "var(--line)");border-radius:4px;padding:8px;color:@(Store.Config.HotwordAudioFilter == HotwordAudioFilter.LowPass ? "var(--ok)" : "var(--faint)");background:@(Store.Config.HotwordAudioFilter == HotwordAudioFilter.LowPass ? "var(--ok-bg)" : "transparent")"
+                        @onclick="() => Store.Config.HotwordAudioFilter = HotwordAudioFilter.LowPass">Low-pass (recommended)</button>
+                <button class="choice"
+                        style="justify-content:center;border:1px solid @(Store.Config.HotwordAudioFilter == HotwordAudioFilter.Average ? "var(--amber-line)" : "var(--line)");border-radius:4px;padding:8px;color:@(Store.Config.HotwordAudioFilter == HotwordAudioFilter.Average ? "var(--amber)" : "var(--faint)");background:@(Store.Config.HotwordAudioFilter == HotwordAudioFilter.Average ? "var(--amber-bg)" : "transparent")"
+                        @onclick="() => Store.Config.HotwordAudioFilter = HotwordAudioFilter.Average">Average (old)</button>
+            </div>
+            <div class="hint">
+                Low-pass filters properly before discarding samples, so sounds above 8 kHz can't fold down
+                into the speech range and be misheard. <strong>Average</strong> is the old behaviour and is
+                only here so the two can be compared on the same recordings.
+            </div>
+        </div>
+
+        <div class="toggle-row">
+            <div>
+                <div>Even out quiet pilots (automatic gain)</div>
+                <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                    Helps transmissions that arrive too quiet — but any automatic gain also lifts background
+                    noise, which can produce wake words nobody said. Turn on only if quiet pilots are a real
+                    problem, then check for false triggers.
+                </div>
+            </div>
+            <button class="toggle @(Store.Config.HotwordAutoGain ? "on" : "")" @onclick="() => Store.Config.HotwordAutoGain = !Store.Config.HotwordAutoGain">
+                <span class="knob"></span>
             </button>
-            <span>Reads the file's size and header — which is what catches a half-finished download.</span>
         </div>
 
-        @if (_whisperResult != null)
-        {
-            <div style="font-size:11.5px;color:@(_whisperResult.IsUsable ? "var(--ok)" : "var(--accent)");margin-top:6px">
-                @(_whisperResult.IsUsable ? WhisperModelCheck.Describe(_whisperResult) : _whisperResult.Message)
+        <div class="toggle-row">
+            <div>
+                <div>Save every transmission to <code>recordings\</code></div>
+                <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                    Builds a set of real recordings to measure against, including the ones where the wake word
+                    did <em>not</em> fire. Then run
+                    <code>Darkstar.exe --test-hotword recordings --compare</code>.
+                    Roughly 100 KB per second of speech - the limits below keep the folder from growing forever.
+                </div>
             </div>
-
-            @foreach (var hint in _whisperResult.Hints)
-            {
-                <div class="hint" style="margin-top:2px">@hint</div>
-            }
-        }
+            <button class="toggle @(Store.Config.SaveRecordings ? "on" : "")" @onclick="() => Store.Config.SaveRecordings = !Store.Config.SaveRecordings">
+                <span class="knob"></span>
+            </button>
+        </div>
 
         <div class="row2" style="margin-top:10px">
             <div class="field" style="margin-bottom:0">
-                <label>LANGUAGE</label>
-                <input type="text" @bind="Store.Config.WhisperLanguage" placeholder="en" />
+                <label>DELETE RECORDINGS OLDER THAN (DAYS, 0 = NEVER)</label>
+                <input type="number" min="0" step="1" @bind="Store.Config.RecordingRetentionDays" />
+            </div>
+            <div class="field" style="margin-bottom:0">
+                <label>KEEP <code>recordings\</code> UNDER (MB, 0 = NO LIMIT)</label>
+                <input type="number" min="0" step="10" @bind="Store.Config.RecordingRetentionMaxMb" />
+            </div>
+        </div>
+        <div style="font-size:11px;color:var(--faint);margin-top:6px">
+            Checked at start and once an hour. Age first, then size: what survives the age limit is trimmed
+            oldest-first until the folder fits. Set both to 0 to keep everything.
+        </div>
+    </div>
+</details>
+
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Fallback hotword (used only if no Vosk model is set)</span>
+        <span class="badge @(string.IsNullOrWhiteSpace(Store.Config.VoskModelPath) ? "" : "muted")">@(string.IsNullOrWhiteSpace(Store.Config.VoskModelPath) ? "in use" : "not in use")</span>
+    </summary>
+    <div class="section-body">
+        <div class="row2" style="margin-top:10px">
+            <div class="field" style="margin-bottom:0">
+                <label>ENERGY THRESHOLD (0-32767)</label>
+                <input type="number" min="0" max="32767" @bind="Store.Config.HotwordEnergyThreshold" />
+            </div>
+            <div class="field" style="margin-bottom:0">
+                <label>CONSECUTIVE LOUD FRAMES NEEDED</label>
+                <input type="number" min="1" @bind="Store.Config.HotwordConsecutiveFramesNeeded" />
+            </div>
+        </div>
+    </div>
+</details>
+
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Which engine turns a transmission into text</span>
+        <span class="badge">@(WhisperSelected ? "Whisper, on this PC" : $"Gemini · {Store.Config.GeminiModel}")</span>
+    </summary>
+    <div class="section-body">
+            <div class="row2">
+                <div class="field" style="margin-bottom:0">
+                    <label>ENGINE</label>
+                    <select @bind="Store.Config.SpeechEngine">
+                        <option value="Gemini">Gemini — transcription and reply in one call (default)</option>
+                        <option value="Whisper">Whisper — transcribed locally, no account</option>
+                    </select>
+                </div>
+                <div class="field" style="margin-bottom:0">
+                    <label>&nbsp;</label>
+                    <div class="hint" style="margin-top:8px">
+                        Vosk keeps doing the wake word either way — that runs on every 20 ms frame, which is
+                        not something either of these is for.
+                    </div>
+                </div>
+            </div>
+
+            @if (WhisperSelected)
+            {
+                <div class="hint" style="margin-top:10px">
+                    Transcription stays on this machine: no API key, no per-transmission cost, no daily quota,
+                    and no recording of anybody's voice leaving the PC. <strong>Freely worded replies are off
+                    with this engine</strong> &mdash; mission data, the radio check, <code>phrases.json</code>
+                    and the fallback reply answer everything, which on a server running the tactical replies
+                    is nearly all of it.
+                </div>
+
+                <div class="field" style="margin-top:10px">
+                    <label>WHISPER MODEL FILE (ggml-*.bin)</label>
+                    <div class="path-row">
+                        <input type="text" @bind="Store.Config.WhisperModelPath"
+                               placeholder="e.g. models\ggml-small.en.bin" />
+                        <button class="browse" @onclick="BrowseWhisperModel">Browse...</button>
+                    </div>
+                </div>
+
+                <div class="hint" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <button class="btn small" @onclick="CheckWhisperModel">
+                        <BtnIcon Name="check" />
+                        <span>Check the model</span>
+                    </button>
+                    <span>Reads the file's size and header — which is what catches a half-finished download.</span>
+                </div>
+
+                @if (_whisperResult != null)
+                {
+                    <div style="font-size:11.5px;color:@(_whisperResult.IsUsable ? "var(--ok)" : "var(--accent)");margin-top:6px">
+                        @(_whisperResult.IsUsable ? WhisperModelCheck.Describe(_whisperResult) : _whisperResult.Message)
+                    </div>
+
+                    @foreach (var hint in _whisperResult.Hints)
+                    {
+                        <div class="hint" style="margin-top:2px">@hint</div>
+                    }
+                }
+
+                <div class="row2" style="margin-top:10px">
+                    <div class="field" style="margin-bottom:0">
+                        <label>LANGUAGE</label>
+                        <input type="text" @bind="Store.Config.WhisperLanguage" placeholder="en" />
+                        <div class="hint">
+                            <code>en</code> because radio phraseology is English whatever the crew speaks — saying
+                            so is what stops a German-accented call coming back as German. <code>auto</code> lets
+                            it decide.
+                        </div>
+                    </div>
+                </div>
+
+                <details class="voice-sources" style="margin-top:12px">
+                    <summary>Where do I get a model?</summary>
+
+                    <div class="route">
+                        <strong>The models are not on GitHub</strong> — the <em>script</em> that fetches them is.
+                        <code>models\download-ggml-model.cmd</code> in the whisper.cpp repository downloads from
+                        Hugging Face, which is where the files actually live. Either works; the script just saves
+                        you picking the right file name.
+                        <a href="https://github.com/ggml-org/whisper.cpp/blob/master/models/download-ggml-model.cmd" target="_blank">download-ggml-model.cmd</a>
+                        &middot;
+                        <a href="https://huggingface.co/ggerganov/whisper.cpp" target="_blank">huggingface.co/ggerganov/whisper.cpp</a>
+                    </div>
+
+                    <div class="route">
+                        <strong>Which one.</strong> <code>tiny.en</code> 75 MB, <code>base.en</code> 142 MB,
+                        <code>small.en</code> 466 MB, <code>medium.en</code> 1.5 GB — each needing roughly twice
+                        its size in memory while it runs. The <code>.en</code> variants are English-only and
+                        better at it than the multilingual ones of the same size.
+                    </div>
+
+                    <div class="route warn">
+                        <strong>Check the machine first.</strong> The Whisper runtime needs Windows 11 or Server
+                        2022 and a CPU with AVX2 — a DCS server on Server 2019 or Windows 10 cannot run it. It
+                        also needs the Visual C++ Redistributable, which this installer already puts there for
+                        Vosk.
+                    </div>
+                </details>
+            }
+
+        <div class="section-label">GEMINI</div>
+        <div class="field">
+            <label>API KEY</label>
+            <input type="password" @bind="Store.Config.GeminiApiKey" />
+            <div class="hint">Free to create at aistudio.google.com/apikey</div>
+        </div>
+
+        <div class="row2">
+            <div class="field">
+                <label>MODEL</label>
+                <input type="text" @bind="Store.Config.GeminiModel" />
+            </div>
+            <div class="field">
+                <label>FALLBACK MODEL (optional)</label>
+                <input type="text" @bind="Store.Config.GeminiFallbackModel" placeholder="none" />
+            </div>
+        </div>
+
+        <div class="row2">
+            <div class="field">
+                <label>MAX RETRIES</label>
+                <input type="number" min="0" @bind="Store.Config.GeminiMaxRetries" />
+            </div>
+            <div class="field">
+                <label>RETRY DELAY (MS)</label>
+                <input type="number" min="0" @bind="Store.Config.GeminiRetryDelayMs" />
+            </div>
+        </div>
+    </div>
+</details>
+
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Understanding requests</span>
+        <span class="badge">@(UnderstandingBadge)</span>
+    </summary>
+    <div class="section-body">
+            <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
+                Hearing better, and not acting on a guess. The transcriber is told which names it is likely to
+                hear - never a request, which would turn mumbling into that request. And when a request was
+                not clearly heard, the bot asks back instead of answering what it thinks it heard.
+            </div>
+
+            <div class="toggle-row">
+                <div>
+                    <div>Tell the transcriber which names to expect</div>
+                    <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                        The bot's own callsigns, the pilots on SRS and - with airfield replies on - the mission's airfields,
+                        with every transmission. Gemini and Whisper alike; the vocabulary list (CH7) is always passed along.
+                    </div>
+                </div>
+                <button class="toggle @(Store.Config.SpeechMissionHints ? "on" : "")" @onclick="() => Store.Config.SpeechMissionHints = !Store.Config.SpeechMissionHints">
+                    <span class="knob"></span>
+                </button>
+            </div>
+
+            <div class="toggle-row">
+                <div>
+                    <div>Correct known spellings and near-miss callsigns</div>
+                    <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                        "bogie" becomes "bogey", "A T I S" becomes "ATIS", "Mobeus 1-1" becomes "Mobius 1-1" when Mobius is on SRS.
+                        Request words are never changed. Your own corrections (CH7) apply either way.
+                    </div>
+                </div>
+                <button class="toggle @(Store.Config.CorrectTranscripts ? "on" : "")" @onclick="() => Store.Config.CorrectTranscripts = !Store.Config.CorrectTranscripts">
+                    <span class="knob"></span>
+                </button>
+            </div>
+
+            <div class="toggle-row">
+                <div>
+                    <div>Ask back when a request was not clearly heard</div>
+                    <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                        Gemini only. "Say again, did you request bogey dope?" - carried out once the pilot answers
+                        "Overlord, affirm" within 30 seconds. Applies to the requests answered from mission data.
+                    </div>
+                </div>
+                <button class="toggle @(Store.Config.ConfirmUnclearRequests ? "on" : "")" @onclick="() => Store.Config.ConfirmUnclearRequests = !Store.Config.ConfirmUnclearRequests">
+                    <span class="knob"></span>
+                </button>
+            </div>
+
+            <div style="opacity:@(Store.Config.ConfirmUnclearRequests ? "1" : "0.5")">
+                <div class="row2">
+                    <div class="field">
+                        <label>QUESTION</label>
+                        <input type="text" @bind="Store.Config.ConfirmUnclearReply" disabled="@(!Store.Config.ConfirmUnclearRequests)" />
+                        <div class="hint"><code>{call}</code> = the request in words, e.g. "bogey dope".</div>
+                    </div>
+                    <div class="field">
+                        <label>REPLY TO A NO</label>
+                        <input type="text" @bind="Store.Config.ConfirmDisregardReply" disabled="@(!Store.Config.ConfirmUnclearRequests)" />
+                    </div>
+                </div>
+                <div class="row2">
+                    <div class="field">
+                        <label>WORDS FOR YES (comma separated)</label>
+                        <input type="text" @bind="ConfirmAffirmTriggers" disabled="@(!Store.Config.ConfirmUnclearRequests)" />
+                    </div>
+                    <div class="field">
+                        <label>WORDS FOR NO (comma separated)</label>
+                        <input type="text" @bind="ConfirmNegativeTriggers" disabled="@(!Store.Config.ConfirmUnclearRequests)" />
+                    </div>
+                </div>
+            </div>
+
+            <div class="toggle-row" style="margin-bottom:0">
+                <div>
+                    <div>Read back what was understood</div>
+                    <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                        "Bogey dope. Bogey, BRAA ..." - a pilot who hears the wrong request named knows at once they were misheard.
+                    </div>
+                </div>
+                <button class="toggle @(Store.Config.ReadBackRequests ? "on" : "")" @onclick="() => Store.Config.ReadBackRequests = !Store.Config.ReadBackRequests">
+                    <span class="knob"></span>
+                </button>
+            </div>
+
+        <div class="section-label">WHILE THE REPLY IS WORKED ON</div>
+        <div class="toggle-row" style="margin-top:8px">
+            <div>
+                <div>"Message received, standby" while the reply is being worked on</div>
+                <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                    Sent only if the reply isn't ready in time - and never while the pilot is still transmitting.
+                </div>
+            </div>
+            <button class="toggle @(Store.Config.AckEnabled ? "on" : "")" @onclick="() => Store.Config.AckEnabled = !Store.Config.AckEnabled">
+                <span class="knob"></span>
+            </button>
+        </div>
+
+        <div class="row2" style="opacity:@(Store.Config.AckEnabled ? "1" : "0.5")">
+            <div class="field">
+                <label>SEND AFTER (SECONDS)</label>
+                <input type="number" step="0.5" min="0.5" @bind="Store.Config.AckAfterSeconds" disabled="@(!Store.Config.AckEnabled)" />
+                <div class="hint">Measured from the moment the wake word was heard.</div>
+            </div>
+            <div class="field">
+                <label>ACKNOWLEDGEMENT TEXT</label>
+                <input type="text" @bind="Store.Config.AckMessage" disabled="@(!Store.Config.AckEnabled)" />
                 <div class="hint">
-                    <code>en</code> because radio phraseology is English whatever the crew speaks — saying
-                    so is what stops a German-accented call coming back as German. <code>auto</code> lets
-                    it decide.
+                    <code>{pilot}</code> = the pilot's callsign (parsed from their SRS name),
+                    <code>{callsign}</code> = this radio's own callsign.
+                </div>
+            </div>
+        </div>
+    </div>
+</details>
+
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Rate limit per pilot</span>
+        <span class="badge @(Store.Config.RateLimitMaxRequests > 0 ? "" : "muted")">@(Store.Config.RateLimitMaxRequests > 0 ? $"{Store.Config.RateLimitMaxRequests} per {Store.Config.RateLimitWindowSeconds} s" : "no limit")</span>
+    </summary>
+    <div class="section-body">
+        <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
+            Every transmission costs a Gemini call and occupies the frequency while the reply is spoken. One
+            pilot repeating the wake word — bored, annoyed at being misheard, or with a stuck transmit key
+            feeding cockpit noise — can use up the quota for everybody and block the channel at the same time.
+        </div>
+
+        <div class="row2">
+            <div class="field" style="margin-bottom:0">
+                <label>REQUESTS PER PILOT (0 = NO LIMIT)</label>
+                <input type="number" min="0" step="1" @bind="Store.Config.RateLimitMaxRequests" />
+            </div>
+            <div class="field" style="margin-bottom:0">
+                <label>WITHIN (SECONDS)</label>
+                <input type="number" min="1" step="10" @bind="Store.Config.RateLimitWindowSeconds" />
+            </div>
+        </div>
+
+        <div class="field" style="margin-top:10px;margin-bottom:0">
+            <label>WHAT TO SAY WHEN A PILOT IS OVER THE LIMIT</label>
+            <input type="text" @bind="Store.Config.RateLimitReply" placeholder="(say nothing)" />
+            <div class="hint">
+                <code>{pilot}</code> and <code>{seconds}</code> are filled in. Said <strong>once</strong> —
+                further transmissions get no reply, because repeating it would occupy exactly the frequency
+                the limit protects. Leaving it empty is not recommended: a bot that silently stops answering
+                looks broken, and the pilot's next move is to transmit more.
+            </div>
+        </div>
+
+        <div class="hint" style="margin-top:8px">
+            A sliding window, not a pause after each call — asking three things in quick succession and then
+            flying for ten minutes is never held up. Rejected transmissions are not counted, so the wait can
+            never be extended by trying again.
+        </div>
+    </div>
+</details>
+
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">The reply voice</span>
+        <span class="badge">@(string.IsNullOrWhiteSpace(Store.Config.VoiceName) ? "ExternalAudio picks" : Store.Config.VoiceName)</span>
+    </summary>
+    <div class="section-body">
+        @if (Store.AllVoices.Count > 0)
+        {
+            <datalist id="tts-voices">
+                @foreach (var voice in Store.AllVoices)
+                {
+                    <option value="@voice.Name">@voice.Describe()</option>
+                }
+            </datalist>
+        }
+
+        <div>
+            <div class="field">
+                <label>TTS VOICE (used by any radio that doesn't set its own)</label>
+                <input type="text" @bind="Store.Config.VoiceName" list="tts-voices" placeholder="whatever ExternalAudio picks" />
+                <div class="hint" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <button class="btn small" disabled="@Store.TtsVoicesLoading"
+                            @onclick="() => Store.LoadTtsVoicesAsync(force: true)">
+                        <BtnIcon Name="refresh" Busy="@Store.TtsVoicesLoading" />
+                        <span>@(Store.TtsVoicesLoading ? "Asking..." : "List available voices")</span>
+                    </button>
+                    <VoiceListen Voice="@Store.Config.VoiceName" Text="Listen" />
+                    @if (Store.TtsVoiceStatus != null)
+                    {
+                        <span style="color:@(Store.TtsVoiceStatusIsError ? "var(--accent)" : "var(--ok)")">@Store.TtsVoiceStatus</span>
+                    }
+                </div>
+                @* Unambiguous here, unlike on CH4: there is exactly one field on this panel, so a chip can
+                   simply write into it. Clicking the field drops the same list down, but an <input list>
+                   gives no sign of that, and a voice name typed from memory fails silently. *@
+                @if (Store.AllVoices.Count > 0)
+                {
+                    <div class="voice-chips">
+                        @foreach (var voice in Store.AllVoices)
+                        {
+                            var name = voice.Name;
+                            <span class="voice-pair">
+                                <button type="button"
+                                        class="@(string.Equals(name, Store.Config.VoiceName, StringComparison.OrdinalIgnoreCase) ? "voice-chip is-current" : "voice-chip")"
+                                        @onclick="() => Store.Config.VoiceName = name">
+                                    @voice.Describe()
+                                </button>
+                                <VoiceListen Voice="@name" />
+                            </span>
+                        }
+                        @* Back to letting ExternalAudio choose, which is what an empty field means. *@
+                        <span class="voice-pair">
+                            <button type="button"
+                                    class="@(string.IsNullOrWhiteSpace(Store.Config.VoiceName) ? "voice-chip is-current" : "voice-chip")"
+                                    @onclick="() => Store.Config.VoiceName = string.Empty">
+                                let ExternalAudio pick
+                            </button>
+                            <VoiceListen Voice="" />
+                        </span>
+                    </div>
+                }
+
+                <div class="hint">
+                    A per-radio voice on <strong>CH4</strong> overrides this, which is how the AWACS, the tanker
+                    and the tower end up sounding like three different people.
                 </div>
             </div>
         </div>
 
-        <details class="voice-sources" style="margin-top:12px">
-            <summary>Where do I get a model?</summary>
 
-            <div class="route">
-                <strong>The models are not on GitHub</strong> — the <em>script</em> that fetches them is.
-                <code>models\download-ggml-model.cmd</code> in the whisper.cpp repository downloads from
-                Hugging Face, which is where the files actually live. Either works; the script just saves
-                you picking the right file name.
-                <a href="https://github.com/ggml-org/whisper.cpp/blob/master/models/download-ggml-model.cmd" target="_blank">download-ggml-model.cmd</a>
-                &middot;
-                <a href="https://huggingface.co/ggerganov/whisper.cpp" target="_blank">huggingface.co/ggerganov/whisper.cpp</a>
+        <div class="field">
+            <label>TEST SENTENCE FOR THE LISTEN BUTTONS</label>
+            <input type="text" @bind="Store.VoiceTestText" maxlength="@VoicePreview.MaxTextLength"
+                   placeholder="@VoicePreview.ControllerSample(VoicePreview.CallsignPlaceholder)" />
+            <div class="hint">
+                What the speaker buttons here, on CH4 and on CH8 say. Empty is a picture call. <code>{callsign}</code>
+                becomes the radio's callsign. They play on <strong>this PC's speakers</strong>, through the same
+                Windows voices ExternalAudio uses, so a voice that plays here works on the radio. Kept in
+                <code>editor.json</code>, not in <code>config.json</code>. Cloud voices (Azure, Google) can only be
+                heard over SRS.
             </div>
+        </div>
 
-            <div class="route">
-                <strong>Which one.</strong> <code>tiny.en</code> 75 MB, <code>base.en</code> 142 MB,
-                <code>small.en</code> 466 MB, <code>medium.en</code> 1.5 GB — each needing roughly twice
-                its size in memory while it runs. The <code>.en</code> variants are English-only and
-                better at it than the multilingual ones of the same size.
+        <div class="field">
+            <label>EXTRA ARGUMENTS FOR DCS-SR-ExternalAudio.exe</label>
+            <input type="text" @bind="Store.Config.ExternalAudioExtraArgs" placeholder="(none)" />
+            <div class="hint">
+                Appended to every transmission. Use it for options this bot doesn't set itself — whether your
+                SRS build has a speaking-rate flag, and what it's called, depends on its version:
+                run <code>DCS-SR-ExternalAudio.exe --help</code> to check. A wrong flag shows up as an
+                [ExternalAudio] error in the log.
             </div>
-
-            <div class="route warn">
-                <strong>Check the machine first.</strong> The Whisper runtime needs Windows 11 or Server
-                2022 and a CPU with AVX2 — a DCS server on Server 2019 or Windows 10 cannot run it. It
-                also needs the Visual C++ Redistributable, which this installer already puts there for
-                Vosk.
+            <div class="hint">
+                It is also how you reach the cloud voices, which sound far better than anything installed
+                locally: <code>--azureCredentials="KEY;westeurope"</code> or
+                <code>--googleCredentials="C:\path\credentials.json"</code>, and then the provider's own
+                voice name in the field above (e.g. <code>en-US-AndrewNeural</code>). Those names never show
+                up in the list button — this machine has never heard of them. <code>--gender=male</code> or
+                <code>--culture=en-GB</code> work too, if you'd rather ask for a kind of voice than a
+                specific one.
             </div>
-        </details>
-    }
-</div>
-
-<div class="field">
-    <label>API KEY</label>
-    <input type="password" @bind="Store.Config.GeminiApiKey" />
-    <div class="hint">Free to create at aistudio.google.com/apikey</div>
-</div>
-
-<div class="row2">
-    <div class="field">
-        <label>MODEL</label>
-        <input type="text" @bind="Store.Config.GeminiModel" />
-    </div>
-    <div class="field">
-        <label>FALLBACK MODEL (optional)</label>
-        <input type="text" @bind="Store.Config.GeminiFallbackModel" placeholder="none" />
-    </div>
-</div>
-
-<div class="row2">
-    <div class="field">
-        <label>MAX RETRIES</label>
-        <input type="number" min="0" @bind="Store.Config.GeminiMaxRetries" />
-    </div>
-    <div class="field">
-        <label>RETRY DELAY (MS)</label>
-        <input type="number" min="0" @bind="Store.Config.GeminiRetryDelayMs" />
-    </div>
-</div>
-
-<div class="card" style="margin-bottom:8px">
-    <div style="font-size:12.5px;color:var(--text);font-weight:600;margin-bottom:4px">Rate limit per pilot</div>
-    <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
-        Every transmission costs a Gemini call and occupies the frequency while the reply is spoken. One
-        pilot repeating the wake word — bored, annoyed at being misheard, or with a stuck transmit key
-        feeding cockpit noise — can use up the quota for everybody and block the channel at the same time.
-    </div>
-
-    <div class="row2">
-        <div class="field" style="margin-bottom:0">
-            <label>REQUESTS PER PILOT (0 = NO LIMIT)</label>
-            <input type="number" min="0" step="1" @bind="Store.Config.RateLimitMaxRequests" />
         </div>
-        <div class="field" style="margin-bottom:0">
-            <label>WITHIN (SECONDS)</label>
-            <input type="number" min="1" step="10" @bind="Store.Config.RateLimitWindowSeconds" />
-        </div>
-    </div>
 
-    <div class="field" style="margin-top:10px;margin-bottom:0">
-        <label>WHAT TO SAY WHEN A PILOT IS OVER THE LIMIT</label>
-        <input type="text" @bind="Store.Config.RateLimitReply" placeholder="(say nothing)" />
-        <div class="hint">
-            <code>{pilot}</code> and <code>{seconds}</code> are filled in. Said <strong>once</strong> —
-            further transmissions get no reply, because repeating it would occupy exactly the frequency
-            the limit protects. Leaving it empty is not recommended: a bot that silently stops answering
-            looks broken, and the pilot's next move is to transmit more.
-        </div>
-    </div>
 
-    <div class="hint" style="margin-top:8px">
-        A sliding window, not a pause after each call — asking three things in quick succession and then
-        flying for ten minutes is never held up. Rejected transmissions are not counted, so the wait can
-        never be extended by trying again.
+        <VoiceSourcesCard />
     </div>
-</div>
-
-@if (Store.AllVoices.Count > 0)
-{
-    <datalist id="tts-voices">
-        @foreach (var voice in Store.AllVoices)
-        {
-            <option value="@voice.Name">@voice.Describe()</option>
-        }
-    </datalist>
-}
-
-<div class="row2">
-    <div class="field">
-        <label>TTS VOICE (used by any radio that doesn't set its own)</label>
-        <input type="text" @bind="Store.Config.VoiceName" list="tts-voices" placeholder="whatever ExternalAudio picks" />
-        <div class="hint" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            <button class="btn small" disabled="@Store.TtsVoicesLoading"
-                    @onclick="() => Store.LoadTtsVoicesAsync(force: true)">
-                <BtnIcon Name="refresh" Busy="@Store.TtsVoicesLoading" />
-                <span>@(Store.TtsVoicesLoading ? "Asking..." : "List available voices")</span>
-            </button>
-            <VoiceListen Voice="@Store.Config.VoiceName" Text="Listen" />
-            @if (Store.TtsVoiceStatus != null)
-            {
-                <span style="color:@(Store.TtsVoiceStatusIsError ? "var(--accent)" : "var(--ok)")">@Store.TtsVoiceStatus</span>
-            }
-        </div>
-        @* Unambiguous here, unlike on CH4: there is exactly one field on this panel, so a chip can
-           simply write into it. Clicking the field drops the same list down, but an <input list>
-           gives no sign of that, and a voice name typed from memory fails silently. *@
-        @if (Store.AllVoices.Count > 0)
-        {
-            <div class="voice-chips">
-                @foreach (var voice in Store.AllVoices)
-                {
-                    var name = voice.Name;
-                    <span class="voice-pair">
-                        <button type="button"
-                                class="@(string.Equals(name, Store.Config.VoiceName, StringComparison.OrdinalIgnoreCase) ? "voice-chip is-current" : "voice-chip")"
-                                @onclick="() => Store.Config.VoiceName = name">
-                            @voice.Describe()
-                        </button>
-                        <VoiceListen Voice="@name" />
-                    </span>
-                }
-                @* Back to letting ExternalAudio choose, which is what an empty field means. *@
-                <span class="voice-pair">
-                    <button type="button"
-                            class="@(string.IsNullOrWhiteSpace(Store.Config.VoiceName) ? "voice-chip is-current" : "voice-chip")"
-                            @onclick="() => Store.Config.VoiceName = string.Empty">
-                        let ExternalAudio pick
-                    </button>
-                    <VoiceListen Voice="" />
-                </span>
-            </div>
-        }
-
-        <div class="hint">
-            A per-radio voice on <strong>CH4</strong> overrides this, which is how the AWACS, the tanker
-            and the tower end up sounding like three different people.
-        </div>
-    </div>
-    <div class="field">
-        <label>PRE-ROLL (SECONDS)</label>
-        <input type="number" step="0.5" min="0" @bind="Store.Config.PreRollSeconds" />
-    </div>
-</div>
-
-<div class="field">
-    <label>TEST SENTENCE FOR THE LISTEN BUTTONS</label>
-    <input type="text" @bind="Store.VoiceTestText" maxlength="@VoicePreview.MaxTextLength"
-           placeholder="@VoicePreview.ControllerSample(VoicePreview.CallsignPlaceholder)" />
-    <div class="hint">
-        What the speaker buttons here, on CH4 and on CH8 say. Empty is a picture call. <code>{callsign}</code>
-        becomes the radio's callsign. They play on <strong>this PC's speakers</strong>, through the same
-        Windows voices ExternalAudio uses, so a voice that plays here works on the radio. Kept in
-        <code>editor.json</code>, not in <code>config.json</code>. Cloud voices (Azure, Google) can only be
-        heard over SRS.
-    </div>
-</div>
-
-<div class="field">
-    <label>EXTRA ARGUMENTS FOR DCS-SR-ExternalAudio.exe</label>
-    <input type="text" @bind="Store.Config.ExternalAudioExtraArgs" placeholder="(none)" />
-    <div class="hint">
-        Appended to every transmission. Use it for options this bot doesn't set itself — whether your
-        SRS build has a speaking-rate flag, and what it's called, depends on its version:
-        run <code>DCS-SR-ExternalAudio.exe --help</code> to check. A wrong flag shows up as an
-        [ExternalAudio] error in the log.
-    </div>
-    <div class="hint">
-        It is also how you reach the cloud voices, which sound far better than anything installed
-        locally: <code>--azureCredentials="KEY;westeurope"</code> or
-        <code>--googleCredentials="C:\path\credentials.json"</code>, and then the provider's own
-        voice name in the field above (e.g. <code>en-US-AndrewNeural</code>). Those names never show
-        up in the list button — this machine has never heard of them. <code>--gender=male</code> or
-        <code>--culture=en-GB</code> work too, if you'd rather ask for a kind of voice than a
-        specific one.
-    </div>
-</div>
+</details>
 
 @* Piper: optional, and nothing here runs unless clicked. The catalogue is PiperVoices.Catalog,
    pinned to the voice revision the last Windows build of Piper understands - see there. *@
-<div class="card" style="margin-bottom:8px">
-    <div style="font-size:12.5px;color:var(--text);font-weight:600;margin-bottom:4px">Piper voices (natural, made on this PC)</div>
-    <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
-        Neural voices that sound like a person rather than a sat-nav, made on this PC: no account, no
-        network while speaking. Optional — a voice named <code>piper:…</code> speaks with Piper, every
-        other name stays with ExternalAudio. Piper writes the reply as a file and ExternalAudio sends it,
-        so SRS sees nothing new. Costs about half a second per reply.
-    </div>
-
-    <div class="actions" style="margin-bottom:10px">
-        @if (Store.PiperInstalled)
-        {
-            <span class="badge">Piper @PiperVoices.Release installed</span>
-        }
-        else
-        {
-            <button class="btn small primary" disabled="@(Store.PiperBusy != null)" @onclick="Store.InstallPiperAsync">
-                <BtnIcon Name="download" Busy="@(Store.PiperBusy == "Piper")" />
-                <span>Download Piper (@PiperVoices.PiperSizeMb MB)</span>
-            </button>
-        }
-        @if (Store.PiperBusy != null)
-        {
-            <button class="btn small text" @onclick="Store.CancelPiperDownload"><span>Cancel</span></button>
-        }
-        @if (Store.PiperStatus != null)
-        {
-            <span style="font-size:11.5px;color:@(Store.PiperStatusIsError ? "var(--accent)" : "var(--ok)")">@Store.PiperStatus</span>
-        }
-    </div>
-
-    @* Not a setting: Piper always lives in the bot's own folder, beside logs, recordings and
-       models, so a server has everything of the bot in one place and the service account
-       reaches it. See PiperVoices.FolderIn. *@
-    <div class="hint" style="margin-bottom:10px">
-        Everything of Piper stays in the bot's folder: <code>@Store.Piper.Folder</code> — the program,
-        <code>@PiperVoices.VoicesFolderName</code> for the voices and <code>@PiperVoices.TempFolderName</code>
-        for the files of the moment. Nothing goes anywhere else on this PC.
-    </div>
-
-    <div class="field" style="max-width:420px">
-        <label>PIPER PACE (1 = THE VOICE'S OWN, SMALLER = FASTER)</label>
-        <input type="number" step="0.05" min="@PiperVoices.MinLengthScale" max="@PiperVoices.MaxLengthScale"
-               @bind="Store.Config.PiperLengthScale" />
-        <div class="hint">0.9 is a little brisker than the voice would read a book — as on the radio.</div>
-    </div>
-
-    <div class="piper-list">
-        @foreach (var voice in PiperVoices.Catalog)
-        {
-            var installed = Store.PiperVoiceList.Any(v => string.Equals(v.Name, voice.VoiceName, StringComparison.OrdinalIgnoreCase));
-            <div class="piper-row">
-                <span class="piper-name">@voice.Describe()</span>
-                <span class="@(voice.NonCommercial ? "piper-license nc" : "piper-license")">
-                    @(voice.License + (voice.NonCommercial ? " · non-commercial" : ""))
-                </span>
-                <span class="piper-actions">
-                    @if (installed)
-                    {
-                        <VoiceListen Voice="@voice.VoiceName" />
-                        <button class="btn small" @onclick="() => Store.Config.VoiceName = voice.VoiceName">
-                            <BtnIcon Name="check" /><span>Use as TTS voice</span>
-                        </button>
-                        <button class="icon-btn" title="Delete this voice" disabled="@(Store.PiperBusy != null)"
-                                @onclick="() => Store.RemovePiperVoice(voice.Model)">
-                            <BtnIcon Name="trash" Size="12" />
-                        </button>
-                    }
-                    else
-                    {
-                        <button class="btn small" disabled="@(Store.PiperBusy != null)" @onclick="() => Store.InstallPiperVoiceAsync(voice)">
-                            <BtnIcon Name="download" Busy="@(Store.PiperBusy == voice.Model)" />
-                            <span>@(Store.PiperBusy == voice.Model ? "Downloading..." : $"Download ({PiperVoices.VoiceSizeMb} MB)")</span>
-                        </button>
-                    }
-                </span>
-            </div>
-        }
-        @foreach (var voice in Store.PiperVoiceList.Where(v => PiperVoices.Find(PiperVoices.ModelOf(v.Name)) == null))
-        {
-            <div class="piper-row">
-                <span class="piper-name">@PiperVoices.ModelOf(voice.Name)</span>
-                <span class="piper-license">added by hand — see its model card</span>
-                <span class="piper-actions"><VoiceListen Voice="@voice.Name" /></span>
-            </div>
-        }
-    </div>
-
-    <div class="hint" style="margin-top:8px">
-        Downloaded voices appear in every voice list — here, in <strong>Pick a voice</strong> on CH4 and for the
-        pilot voice on CH8 — with <code>piper:</code> in front. The licence is each voice's own, from its model
-        card on Hugging Face; <em>non-commercial</em> means what it says. Voices come from revision
-        <code>@PiperVoices.VoicesRevision</code>, the set built for this Piper — the newer ones need a Piper
-        that has no Windows program.
-    </div>
-</div>
-
-<VoiceSourcesCard />
-
-<div class="field">
-    <label>VOSK MODEL FOLDER</label>
-    <div class="path-row">
-        <input type="text" @bind="Store.Config.VoskModelPath" placeholder="(empty = volume-based fallback, no real wake word)" />
-        <button class="browse" @onclick="BrowseVoskModel">Browse...</button>
-    </div>
-</div>
-
-<div class="row2">
-    <div class="field">
-        <label>GLOBAL WAKE WORD</label>
-        <input type="text" @bind="Store.Config.VoskKeyword" />
-        <div class="hint">Used by radios that don't set their own wake word.</div>
-    </div>
-    <div class="field">
-        <label>ALSO ACCEPT AS THE WAKE WORD (comma separated)</label>
-        <input type="text" value="@GlobalVariants" placeholder="(none)"
-               @onchange="e => SetGlobalVariants(e.Value?.ToString() ?? string.Empty)" />
-        <div class="hint">
-            For how the recognizer really hears the word. On a server where most pilots aren't native
-            English speakers, "Overlord" often arrives as <code>over lord</code> — and the space alone
-            makes the whole-word match fail, so the bot never reacts and nothing says why.
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Piper voices (natural, made on this PC)</span>
+        <span class="badge @(Store.PiperInstalled ? "" : "muted")">@(Store.PiperInstalled ? $"installed · {Store.PiperVoiceList.Count} voice(s)" : "not installed")</span>
+    </summary>
+    <div class="section-body">
+        <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
+            Neural voices that sound like a person rather than a sat-nav, made on this PC: no account, no
+            network while speaking. Optional — a voice named <code>piper:…</code> speaks with Piper, every
+            other name stays with ExternalAudio. Piper writes the reply as a file and ExternalAudio sends it,
+            so SRS sees nothing new. Costs about half a second per reply.
         </div>
-        <div class="hint">
-            <strong>Don't guess this list.</strong> Every entry also raises the false-trigger rate.
-            Turn on <em>Save every transmission</em> below, fly a session, then run
-            <code>Darkstar.exe --test-hotword recordings --suggest-variants</code>: it reads what the
-            model heard on the transmissions it missed, proposes only the candidates that never turned
-            up when nobody called, and prints a line ready to paste here. Radios with their own wake
-            word don't inherit these — set theirs on CH4.
+
+        <div class="actions" style="margin-bottom:10px">
+            @if (Store.PiperInstalled)
+            {
+                <span class="badge">Piper @PiperVoices.Release installed</span>
+            }
+            else
+            {
+                <button class="btn small primary" disabled="@(Store.PiperBusy != null)" @onclick="Store.InstallPiperAsync">
+                    <BtnIcon Name="download" Busy="@(Store.PiperBusy == "Piper")" />
+                    <span>Download Piper (@PiperVoices.PiperSizeMb MB)</span>
+                </button>
+            }
+            @if (Store.PiperBusy != null)
+            {
+                <button class="btn small text" @onclick="Store.CancelPiperDownload"><span>Cancel</span></button>
+            }
+            @if (Store.PiperStatus != null)
+            {
+                <span style="font-size:11.5px;color:@(Store.PiperStatusIsError ? "var(--accent)" : "var(--ok)")">@Store.PiperStatus</span>
+            }
+        </div>
+
+        @* Not a setting: Piper always lives in the bot's own folder, beside logs, recordings and
+           models, so a server has everything of the bot in one place and the service account
+           reaches it. See PiperVoices.FolderIn. *@
+        <div class="hint" style="margin-bottom:10px">
+            Everything of Piper stays in the bot's folder: <code>@Store.Piper.Folder</code> — the program,
+            <code>@PiperVoices.VoicesFolderName</code> for the voices and <code>@PiperVoices.TempFolderName</code>
+            for the files of the moment. Nothing goes anywhere else on this PC.
+        </div>
+
+        <div class="field" style="max-width:420px">
+            <label>PIPER PACE (1 = THE VOICE'S OWN, SMALLER = FASTER)</label>
+            <input type="number" step="0.05" min="@PiperVoices.MinLengthScale" max="@PiperVoices.MaxLengthScale"
+                   @bind="Store.Config.PiperLengthScale" />
+            <div class="hint">0.9 is a little brisker than the voice would read a book — as on the radio.</div>
+        </div>
+
+        <div class="piper-list">
+            @foreach (var voice in PiperVoices.Catalog)
+            {
+                var installed = Store.PiperVoiceList.Any(v => string.Equals(v.Name, voice.VoiceName, StringComparison.OrdinalIgnoreCase));
+                <div class="piper-row">
+                    <span class="piper-name">@voice.Describe()</span>
+                    <span class="@(voice.NonCommercial ? "piper-license nc" : "piper-license")">
+                        @(voice.License + (voice.NonCommercial ? " · non-commercial" : ""))
+                    </span>
+                    <span class="piper-actions">
+                        @if (installed)
+                        {
+                            <VoiceListen Voice="@voice.VoiceName" />
+                            <button class="btn small" @onclick="() => Store.Config.VoiceName = voice.VoiceName">
+                                <BtnIcon Name="check" /><span>Use as TTS voice</span>
+                            </button>
+                            <button class="icon-btn" title="Delete this voice" disabled="@(Store.PiperBusy != null)"
+                                    @onclick="() => Store.RemovePiperVoice(voice.Model)">
+                                <BtnIcon Name="trash" Size="12" />
+                            </button>
+                        }
+                        else
+                        {
+                            <button class="btn small" disabled="@(Store.PiperBusy != null)" @onclick="() => Store.InstallPiperVoiceAsync(voice)">
+                                <BtnIcon Name="download" Busy="@(Store.PiperBusy == voice.Model)" />
+                                <span>@(Store.PiperBusy == voice.Model ? "Downloading..." : $"Download ({PiperVoices.VoiceSizeMb} MB)")</span>
+                            </button>
+                        }
+                    </span>
+                </div>
+            }
+            @foreach (var voice in Store.PiperVoiceList.Where(v => PiperVoices.Find(PiperVoices.ModelOf(v.Name)) == null))
+            {
+                <div class="piper-row">
+                    <span class="piper-name">@PiperVoices.ModelOf(voice.Name)</span>
+                    <span class="piper-license">added by hand — see its model card</span>
+                    <span class="piper-actions"><VoiceListen Voice="@voice.Name" /></span>
+                </div>
+            }
+        </div>
+
+        <div class="hint" style="margin-top:8px">
+            Downloaded voices appear in every voice list — here, in <strong>Pick a voice</strong> on CH4 and for the
+            pilot voice on CH8 — with <code>piper:</code> in front. The licence is each voice's own, from its model
+            card on Hugging Face; <em>non-commercial</em> means what it says. Voices come from revision
+            <code>@PiperVoices.VoicesRevision</code>, the set built for this Piper — the newer ones need a Piper
+            that has no Windows program.
         </div>
     </div>
-    <div class="field">
-        <label>SILENCE FRAMES TO STOP RECORDING</label>
-        <input type="number" min="1" @bind="Store.Config.SilenceFramesToStopRecording" />
-    </div>
-</div>
-
-<div class="card" style="margin-top:8px">
-    <div style="font-size:12.5px;color:var(--text);font-weight:600;margin-bottom:4px">Understanding requests</div>
-    <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
-        Hearing better, and not acting on a guess. The transcriber is told which names it is likely to
-        hear - never a request, which would turn mumbling into that request. And when a request was
-        not clearly heard, the bot asks back instead of answering what it thinks it heard.
-    </div>
-
-    <div class="toggle-row">
-        <div>
-            <div>Tell the transcriber which names to expect</div>
-            <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                The bot's own callsigns, the pilots on SRS and - with airfield replies on - the mission's airfields,
-                with every transmission. Gemini and Whisper alike; the vocabulary list (CH7) is always passed along.
-            </div>
-        </div>
-        <button class="toggle @(Store.Config.SpeechMissionHints ? "on" : "")" @onclick="() => Store.Config.SpeechMissionHints = !Store.Config.SpeechMissionHints">
-            <span class="knob"></span>
-        </button>
-    </div>
-
-    <div class="toggle-row">
-        <div>
-            <div>Correct known spellings and near-miss callsigns</div>
-            <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                "bogie" becomes "bogey", "A T I S" becomes "ATIS", "Mobeus 1-1" becomes "Mobius 1-1" when Mobius is on SRS.
-                Request words are never changed. Your own corrections (CH7) apply either way.
-            </div>
-        </div>
-        <button class="toggle @(Store.Config.CorrectTranscripts ? "on" : "")" @onclick="() => Store.Config.CorrectTranscripts = !Store.Config.CorrectTranscripts">
-            <span class="knob"></span>
-        </button>
-    </div>
-
-    <div class="toggle-row">
-        <div>
-            <div>Ask back when a request was not clearly heard</div>
-            <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                Gemini only. "Say again, did you request bogey dope?" - carried out once the pilot answers
-                "Overlord, affirm" within 30 seconds. Applies to the requests answered from mission data.
-            </div>
-        </div>
-        <button class="toggle @(Store.Config.ConfirmUnclearRequests ? "on" : "")" @onclick="() => Store.Config.ConfirmUnclearRequests = !Store.Config.ConfirmUnclearRequests">
-            <span class="knob"></span>
-        </button>
-    </div>
-
-    <div style="opacity:@(Store.Config.ConfirmUnclearRequests ? "1" : "0.5")">
-        <div class="row2">
-            <div class="field">
-                <label>QUESTION</label>
-                <input type="text" @bind="Store.Config.ConfirmUnclearReply" disabled="@(!Store.Config.ConfirmUnclearRequests)" />
-                <div class="hint"><code>{call}</code> = the request in words, e.g. "bogey dope".</div>
-            </div>
-            <div class="field">
-                <label>REPLY TO A NO</label>
-                <input type="text" @bind="Store.Config.ConfirmDisregardReply" disabled="@(!Store.Config.ConfirmUnclearRequests)" />
-            </div>
-        </div>
-        <div class="row2">
-            <div class="field">
-                <label>WORDS FOR YES (comma separated)</label>
-                <input type="text" @bind="ConfirmAffirmTriggers" disabled="@(!Store.Config.ConfirmUnclearRequests)" />
-            </div>
-            <div class="field">
-                <label>WORDS FOR NO (comma separated)</label>
-                <input type="text" @bind="ConfirmNegativeTriggers" disabled="@(!Store.Config.ConfirmUnclearRequests)" />
-            </div>
-        </div>
-    </div>
-
-    <div class="toggle-row" style="margin-bottom:0">
-        <div>
-            <div>Read back what was understood</div>
-            <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                "Bogey dope. Bogey, BRAA ..." - a pilot who hears the wrong request named knows at once they were misheard.
-            </div>
-        </div>
-        <button class="toggle @(Store.Config.ReadBackRequests ? "on" : "")" @onclick="() => Store.Config.ReadBackRequests = !Store.Config.ReadBackRequests">
-            <span class="knob"></span>
-        </button>
-    </div>
-</div>
-
-<div class="toggle-row" style="margin-top:8px">
-    <div>
-        <div>"Message received, standby" while the reply is being worked on</div>
-        <div style="font-size:11px;color:var(--faint);margin-top:3px">
-            Sent only if the reply isn't ready in time - and never while the pilot is still transmitting.
-        </div>
-    </div>
-    <button class="toggle @(Store.Config.AckEnabled ? "on" : "")" @onclick="() => Store.Config.AckEnabled = !Store.Config.AckEnabled">
-        <span class="knob"></span>
-    </button>
-</div>
-
-<div class="row2" style="opacity:@(Store.Config.AckEnabled ? "1" : "0.5")">
-    <div class="field">
-        <label>SEND AFTER (SECONDS)</label>
-        <input type="number" step="0.5" min="0.5" @bind="Store.Config.AckAfterSeconds" disabled="@(!Store.Config.AckEnabled)" />
-        <div class="hint">Measured from the moment the wake word was heard.</div>
-    </div>
-    <div class="field">
-        <label>ACKNOWLEDGEMENT TEXT</label>
-        <input type="text" @bind="Store.Config.AckMessage" disabled="@(!Store.Config.AckEnabled)" />
-        <div class="hint">
-            <code>{pilot}</code> = the pilot's callsign (parsed from their SRS name),
-            <code>{callsign}</code> = this radio's own callsign.
-        </div>
-    </div>
-</div>
-
-<div class="card" style="margin-top:8px">
-    <div style="font-size:12.5px;color:var(--text);font-weight:600;margin-bottom:4px">Wake word accuracy</div>
-    <div style="font-size:11px;color:var(--faint);margin-bottom:10px">
-        How the 48 kHz radio audio is prepared before Vosk sees it. If wake words are missed or fire
-        on their own, this is the first place to look — after the model size.
-    </div>
-
-    <div class="field" style="max-width:420px">
-        <label>AUDIO PREPARATION</label>
-        <div class="row2">
-            <button class="choice"
-                    style="justify-content:center;border:1px solid @(Store.Config.HotwordAudioFilter == HotwordAudioFilter.LowPass ? "var(--ok-line)" : "var(--line)");border-radius:4px;padding:8px;color:@(Store.Config.HotwordAudioFilter == HotwordAudioFilter.LowPass ? "var(--ok)" : "var(--faint)");background:@(Store.Config.HotwordAudioFilter == HotwordAudioFilter.LowPass ? "var(--ok-bg)" : "transparent")"
-                    @onclick="() => Store.Config.HotwordAudioFilter = HotwordAudioFilter.LowPass">Low-pass (recommended)</button>
-            <button class="choice"
-                    style="justify-content:center;border:1px solid @(Store.Config.HotwordAudioFilter == HotwordAudioFilter.Average ? "var(--amber-line)" : "var(--line)");border-radius:4px;padding:8px;color:@(Store.Config.HotwordAudioFilter == HotwordAudioFilter.Average ? "var(--amber)" : "var(--faint)");background:@(Store.Config.HotwordAudioFilter == HotwordAudioFilter.Average ? "var(--amber-bg)" : "transparent")"
-                    @onclick="() => Store.Config.HotwordAudioFilter = HotwordAudioFilter.Average">Average (old)</button>
-        </div>
-        <div class="hint">
-            Low-pass filters properly before discarding samples, so sounds above 8 kHz can't fold down
-            into the speech range and be misheard. <strong>Average</strong> is the old behaviour and is
-            only here so the two can be compared on the same recordings.
-        </div>
-    </div>
-
-    <div class="toggle-row">
-        <div>
-            <div>Even out quiet pilots (automatic gain)</div>
-            <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                Helps transmissions that arrive too quiet — but any automatic gain also lifts background
-                noise, which can produce wake words nobody said. Turn on only if quiet pilots are a real
-                problem, then check for false triggers.
-            </div>
-        </div>
-        <button class="toggle @(Store.Config.HotwordAutoGain ? "on" : "")" @onclick="() => Store.Config.HotwordAutoGain = !Store.Config.HotwordAutoGain">
-            <span class="knob"></span>
-        </button>
-    </div>
-
-    <div class="toggle-row">
-        <div>
-            <div>Save every transmission to <code>recordings\</code></div>
-            <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                Builds a set of real recordings to measure against, including the ones where the wake word
-                did <em>not</em> fire. Then run
-                <code>Darkstar.exe --test-hotword recordings --compare</code>.
-                Roughly 100 KB per second of speech - the limits below keep the folder from growing forever.
-            </div>
-        </div>
-        <button class="toggle @(Store.Config.SaveRecordings ? "on" : "")" @onclick="() => Store.Config.SaveRecordings = !Store.Config.SaveRecordings">
-            <span class="knob"></span>
-        </button>
-    </div>
-
-    <div class="row2" style="margin-top:10px">
-        <div class="field" style="margin-bottom:0">
-            <label>DELETE RECORDINGS OLDER THAN (DAYS, 0 = NEVER)</label>
-            <input type="number" min="0" step="1" @bind="Store.Config.RecordingRetentionDays" />
-        </div>
-        <div class="field" style="margin-bottom:0">
-            <label>KEEP <code>recordings\</code> UNDER (MB, 0 = NO LIMIT)</label>
-            <input type="number" min="0" step="10" @bind="Store.Config.RecordingRetentionMaxMb" />
-        </div>
-    </div>
-    <div style="font-size:11px;color:var(--faint);margin-top:6px">
-        Checked at start and once an hour. Age first, then size: what survives the age limit is trimmed
-        oldest-first until the folder fits. Set both to 0 to keep everything.
-    </div>
-</div>
-
-<div class="card" style="margin-top:8px">
-    <div style="font-size:12.5px;color:var(--text);font-weight:600;margin-bottom:4px">Fallback hotword (used only if no Vosk model is set)</div>
-    <div class="row2" style="margin-top:10px">
-        <div class="field" style="margin-bottom:0">
-            <label>ENERGY THRESHOLD (0-32767)</label>
-            <input type="number" min="0" max="32767" @bind="Store.Config.HotwordEnergyThreshold" />
-        </div>
-        <div class="field" style="margin-bottom:0">
-            <label>CONSECUTIVE LOUD FRAMES NEEDED</label>
-            <input type="number" min="1" @bind="Store.Config.HotwordConsecutiveFramesNeeded" />
-        </div>
-    </div>
-</div>
+</details>
 
 @code {
+    // The heads of the sections: what is set, readable while they are closed.
+    private string AccuracyBadge
+    {
+        get
+        {
+            var parts = new List<string> { Store.Config.HotwordAudioFilter.ToString() };
+            if (Store.Config.HotwordAutoGain) parts.Add("auto gain");
+            if (Store.Config.SaveRecordings) parts.Add("saving recordings");
+            return string.Join(" · ", parts);
+        }
+    }
+
+    private string UnderstandingBadge
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (Store.Config.SpeechMissionHints) parts.Add("name hints");
+            if (Store.Config.CorrectTranscripts) parts.Add("corrections");
+            if (Store.Config.ConfirmUnclearRequests) parts.Add("asks back");
+            if (Store.Config.ReadBackRequests) parts.Add("read-back");
+            if (Store.Config.AckEnabled) parts.Add("standby call");
+            return parts.Count == 0 ? "as heard" : string.Join(" · ", parts);
+        }
+    }
+
     private string ConfirmAffirmTriggers
     {
         get => string.Join(", ", Store.Config.ConfirmAffirmTriggers);

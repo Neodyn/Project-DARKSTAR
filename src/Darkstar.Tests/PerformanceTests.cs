@@ -1,4 +1,6 @@
 using System.Text;
+using RurouniJones.Dcs.Grpc.V0.Common;
+using RurouniJones.Dcs.Grpc.V0.Mission;
 using static Darkstar.Tests.Test;
 
 namespace Darkstar.Tests;
@@ -109,6 +111,64 @@ internal static class PerformanceTests
         Check("the airfields are kept per mission, with the runways",
             airfield.Contains("_airfieldCacheSession == session && ReferenceEquals(runways, _runwayCache)", StringComparison.Ordinal));
         Check("every caller gets its own copy", airfield.Contains("return new List<Airfield>(cached);", StringComparison.Ordinal));
+
+        Section("The live air picture");
+
+        // Streamed rather than asked for - and only trusted once the snapshot it starts with is through.
+        var feed = new LiveAirPicture.Feed(GroupCategory.Airplane);
+        var c0 = new DateTime(2026, 12, 30, 12, 0, 0, DateTimeKind.Utc);
+        Check("not connected: not live", !feed.IsLive(c0));
+
+        feed.Connected(c0);
+        Check("just connected: not live yet - the snapshot may still be coming", !feed.IsLive(c0.AddMilliseconds(500)));
+
+        StreamUnitsResponse UnitUpdate(string name, Coalition side, double lat, GroupCategory category = GroupCategory.Airplane) => new()
+        {
+            Unit = new Unit
+            {
+                Name = name, Type = "MiG-29A", Coalition = side,
+                Position = new Position { Lat = lat, Lon = 42, Alt = 6000 },
+                Group = new Group { Name = name, Category = category },
+            }
+        };
+
+        feed.Apply(UnitUpdate("Bandit 1", Coalition.Red, 43.0), c0.AddMilliseconds(600));
+        feed.Apply(UnitUpdate("Colt 1-1", Coalition.Blue, 42.0), c0.AddMilliseconds(610));
+        Check("during the burst: still not live", !feed.IsLive(c0.AddMilliseconds(900)));
+        Check("a second of quiet after it: live", feed.IsLive(c0.AddMilliseconds(1700)));
+        Check("and live it stays, however quiet the sky", feed.IsLive(c0.AddMinutes(10)));
+
+        Check("each side sees only the other's aircraft",
+            feed.Of(Coalition.Red).Single().UnitName == "Bandit 1" && feed.Of(Coalition.Blue).Single().UnitName == "Colt 1-1");
+
+        feed.Apply(UnitUpdate("Bandit 1", Coalition.Red, 43.5), c0.AddMinutes(11));
+        Check("a move replaces the old position", feed.Of(Coalition.Red).Single().Lat == 43.5 && feed.Count == 2);
+
+        feed.Apply(new StreamUnitsResponse { Gone = new StreamUnitsResponse.Types.UnitGone { Name = "Bandit 1" } }, c0.AddMinutes(12));
+        Check("gone is gone", !feed.Of(Coalition.Red).Any());
+
+        feed.Apply(new StreamUnitsResponse { Unit = new Unit { Name = "No position", Coalition = Coalition.Red } }, c0.AddMinutes(12));
+        Check("a unit without a position is not a contact", !feed.Of(Coalition.Red).Any());
+
+        feed.Disconnected();
+        Check("dropped: not live, and nothing left to answer from", !feed.IsLive(c0.AddMinutes(13)) && feed.Count == 0);
+
+        var noHelicopters = new LiveAirPicture.Feed(GroupCategory.Helicopter);
+        noHelicopters.Connected(c0);
+        Check("a mission without helicopters sends nothing: not live at once...", !noHelicopters.IsLive(c0.AddSeconds(5)));
+        Check("...but after the warm-up limit, an empty sky is the truth", noHelicopters.IsLive(c0 + LiveAirPicture.WarmUpLimit));
+
+        Check("helicopters come out as helicopters",
+            DcsIntelService.ToContact(UnitUpdate("Hind", Coalition.Red, 43, GroupCategory.Helicopter).Unit).IsHelicopter);
+
+        var intelSource = ReadSource("src/Darkstar.Core/DcsIntelService.cs");
+        Check("the intel service reads the stream while it is live, and the mission otherwise",
+            intelSource.Contains("if (LivePicture is { IsLive: true } live)", StringComparison.Ordinal) &&
+            intelSource.Contains("return Task.FromResult(live.Aircraft(hostile, _config.DcsIntelIncludeHelicopters));", StringComparison.Ordinal));
+        var botSource = ReadSource("src/Darkstar.Bot/BotService.cs");
+        Check("no stream where only the AWACS's own sensors count",
+            botSource.Contains("\"AwacsOnly\", StringComparison.OrdinalIgnoreCase))", StringComparison.Ordinal) &&
+            botSource.Contains("intel.LivePicture = new LiveAirPicture(config);", StringComparison.Ordinal));
 
         Section("A mission without the AWACS");
 

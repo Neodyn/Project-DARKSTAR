@@ -428,20 +428,21 @@ fields, editable in their own card below.
 
 ## CH5 — Speech
 
-Everything about hearing and answering:
+Everything about hearing and answering, as sections in the order a transmission goes through
+them. Like the sections on CH4 they open on a click and say in their head what is set — the wake
+word, the transcription engine and model, the rate limit, the reply voice — so the page reads as an
+overview while they are closed. The search opens the one it lands in.
 
-| Card | Holds |
+| Section | Holds |
 |---|---|
-| Engine | Which engine turns a transmission into text. Gemini by default; picking Whisper reveals the model path, the check button and the language, plus what changes with it: transcription stays on the machine and freely worded replies are off. Hidden entirely under Gemini rather than greyed out — it is a second engine's worth of fields and nobody on the default needs to scroll past them. |
-| Gemini | API key, primary and optional fallback model, retry count and delay. |
-| Piper voices | Download Piper and voices, where they live (shown, not a setting) and the pace, the catalogue with licences, and Listen / use / delete per downloaded voice. See below. |
-| Voice | The global TTS voice, with the same **List available voices** button as CH4, a *Listen* button for the voice in the field, clickable chips that write into the field (`let ExternalAudio pick` clears it), each with its own speaker button, the test sentence for every Listen button, the **Where do I get more voices?** block, a note that a per-radio voice overrides it, and the Azure/Google credentials hint on the extra-arguments field. |
-| Detection | Pre-roll seconds, Vosk model folder, global wake word and its variants, silence frames to end a recording. |
-| Understanding requests | Three switches against misunderstandings: tell the transcriber which names to expect (`SpeechMissionHints`), ask back when a request was not clearly heard (`ConfirmUnclearRequests`, with the question, the reply to a no and the yes and no words), and read back what was understood (`ReadBackRequests`). See below. |
-| Standby acknowledgement | `AckEnabled` / `AckAfterSeconds` / `AckMessage`, with `{pilot}` and `{callsign}`. |
-| Rate limit | Requests per pilot per sliding window, and what to say when somebody goes over. |
+| Wake word (Vosk) | Vosk model folder, global wake word and its variants, silence frames to end a recording, and the pre-roll kept from before the wake word. |
 | Wake word accuracy | See below. |
-| Fallback detector | The energy-threshold settings, used only when no Vosk model is configured. |
+| Fallback hotword | The energy-threshold settings, used only when no Vosk model is configured; its head says whether that is the case. |
+| Which engine turns a transmission into text | Gemini by default; picking Whisper reveals the model path, the check button and the language, plus what changes with it: transcription stays on the machine and freely worded replies are off. Hidden entirely under Gemini rather than greyed out. Below it the Gemini fields: API key, primary and optional fallback model, retry count and delay. |
+| Understanding requests | Three switches against misunderstandings: tell the transcriber which names to expect (`SpeechMissionHints`), ask back when a request was not clearly heard (`ConfirmUnclearRequests`, with the question, the reply to a no and the yes and no words), and read back what was understood (`ReadBackRequests`). See below. Then the standby acknowledgement: `AckEnabled` / `AckAfterSeconds` / `AckMessage`, with `{pilot}` and `{callsign}`. |
+| Rate limit per pilot | Requests per pilot per sliding window, and what to say when somebody goes over. |
+| The reply voice | The global TTS voice, with the same **List available voices** button as CH4, a *Listen* button for the voice in the field, clickable chips that write into the field (`let ExternalAudio pick` clears it), each with its own speaker button, the test sentence for every Listen button, the extra arguments for ExternalAudio with the Azure/Google credentials hint, a note that a per-radio voice overrides it, and the **Where do I get more voices?** block. |
+| Piper voices | Download Piper and voices, where they live (shown, not a setting) and the pace, the catalogue with licences, and Listen / use / delete per downloaded voice. See below. |
 
 **Understanding requests** is about the step after the wake word. The first switch hands the
 transcriber the names in play — the bot's callsigns, the pilots on SRS, the mission's airfields —
@@ -549,18 +550,22 @@ running mission. Everything else on this channel builds on that connection (see
 
 What the bot answers from the running mission about the air picture ("bogey dope", "picture",
 "threat check" — see
-[configuration.md](configuration.md#tactical-replies-from-live-mission-data)):
+[configuration.md](configuration.md#tactical-replies-from-live-mission-data)). Under the master
+switch the page is a column of sections that open on a click, each with what is set in its head:
 
-- the master switch;
-- the contact source — AWACS sensors with or without a god's-eye fallback, or mission data only —
-  with a warning when the chosen mode leaves no usable source;
-- the AWACS unit name whose sensors gate what may be reported;
-- range, group and timeout limits;
-- toggles for magnetic bearings, helicopters and naming aircraft types;
-- the trigger phrases, one comma-separated line per request type, including **alpha check** (a
-  pilot's own position) and **bullseye**, which is not a request of its own but a word added to
-  one;
-- the canned replies for "nothing found", "no data" and "caller not found".
+- **Where the contacts come from** — the contact source (AWACS sensors with or without a god's-eye
+  fallback, or mission data only) with a warning when the chosen mode leaves no usable source, the
+  AWACS unit name, and the live air picture from DCS-gRPC's unit stream with how often moving
+  aircraft are updated. Its head reads e.g. *mission data · live stream*.
+- **How replies are worded** — range, group and timeout limits, magnetic bearings, helicopters,
+  naming aircraft types, slow spoken numbers.
+- **The calls and their phrases** — the trigger phrases grouped by call: bogey dope, picture and
+  threat check with **bullseye** (a word added to a request, not one of its own); declare and spike
+  with their replies; **alpha check** with its reply; and the replies for "nothing found" and "no data".
+- **Check in, check out, say again** — their phrases and replies, and whether the bot's unprompted
+  calls go only to pilots who checked in.
+- **Threat circle**, **Friendly positions** and **High value ground targets**, each with its own
+  switch as the first line and *on*/*off* in its head.
 
 **Friendly positions** turns on "where is Springfield 2-1?": the master switch, the trigger
 phrases, the three refusal replies (pilot not found, nobody named, caller's coalition unknown) and
@@ -582,7 +587,9 @@ or mark in the game.
 
 **Threat circle** configures the standing watch pilots can request by radio: radius defaults and
 limits, sweep interval, expiry, how many circles may run at once, how many warnings one sweep may
-transmit, the start and cancel phrases, and the four spoken replies (cancelled, nothing was
+transmit, the three calls after a warning — merged (with its range and the faster close-range
+sweeps), faded (with how long a contact must be gone) and splash, each with its own switch — the
+start and cancel phrases, and the four spoken replies (cancelled, nothing was
 running, the caller's aircraft could not be found, too many circles active).
 
 **Try it without flying** runs a real request against the running mission and shows the exact
@@ -593,7 +600,10 @@ empty shows the bullseye variant.
 
 ### Airfield & taxi
 
-**Runway in use and ATIS**, with divert: the trigger phrases, whether the altimeter is read
+Under the master switch and the note about `evalEnabled`, three sections that open on a click —
+*Runway in use and ATIS*, *Divert*, *Taxi instructions* — and the test.
+
+**Runway in use and ATIS**, with **Divert** (its phrases, how many airfields and the reply when none is in range): the trigger phrases, whether the altimeter is read
 in hectopascals, inches or both, the two distances that let a pilot's own position decide the
 airfield instead of its spoken name, the two fallback replies, and a **Show reply** test that
 prints the sentence plus which airfield was used, the wind, and why that runway won.
@@ -603,7 +613,7 @@ prints the sentence plus which airfield was used, the wind, and why that runway 
 > Without it the weather still works and the runway is reported as unknown. Taxi networks are
 > not in DCS-gRPC: they come from the DCS installation (the folder field under Server & test).
 
-**Taxi instructions**, a card of its own on this page, answers *request taxi*, *taxi to parking* and *say again
+**Taxi instructions**, a section of its own on this page, answers *request taxi*, *taxi to parking* and *say again
 taxi*: its switch, the three trigger lists (parking and say-again are checked first) and the three
 replies for an aircraft in the air or away from a field, one that could not be found, and a repeat
 with nothing on file. The **Show reply** test offers both taxi requests too; they need the pilot's

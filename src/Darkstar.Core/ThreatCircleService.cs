@@ -27,6 +27,31 @@ public sealed class ThreatCircle
 
     /// <summary>Consecutive sweeps in which the pilot could not be located (slot left, shot down, logged off).</summary>
     public int MissedPilotLookups { get; set; }
+
+    /// <summary>The contacts warned about, followed until they fade or are splashed - see <see cref="ThreatCircleCalls"/>.</summary>
+    public Dictionary<string, TrackedContact> Tracked { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Contacts this pilot was told "merged" for - once each.</summary>
+    public HashSet<string> MergedUnits { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Contacts already called splashed - DCS sends a kill, a crash and a dead for one loss.</summary>
+    public HashSet<string> SplashedUnits { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public DateTime LastMergedCallAt { get; set; } = DateTime.MinValue;
+
+    /// <summary>The pilot's DCS unit name, from the last sweep - who "good kill" is for.</summary>
+    public string? PilotUnitName { get; set; }
+
+    /// <summary>When the watch loop sweeps this circle next: sooner with a jet close by.</summary>
+    public DateTime NextSweepAt { get; set; } = DateTime.MinValue;
+
+    /// <summary>Starts following a contact (or refreshes it).</summary>
+    public void Track(ThreatContactReport contact, DateTime now)
+    {
+        if (!Tracked.TryGetValue(contact.UnitName, out var tracked))
+            Tracked[contact.UnitName] = tracked = new TrackedContact { UnitName = contact.UnitName };
+        tracked.Update(contact, now);
+    }
 }
 
 /// <summary>A warning that is ready to be transmitted.</summary>
@@ -40,7 +65,10 @@ public sealed class ThreatCircleAlert
 /// <summary>
 /// Keeps the standing threat circles and sweeps them on a timer: whenever a hostile aircraft or
 /// helicopter is inside a pilot's circle for the first time, the pilot gets a warning on the
-/// frequency they requested the circle on.
+/// frequency they requested the circle on. After that the circle stays with the engagement -
+/// <b>merged</b>, <b>faded</b> and <b>splash</b>, decided by <see cref="ThreatCircleCalls"/>. With a
+/// jet inside <c>DcsIntelThreatCircleCloseRangeNm</c> the circle is swept at the faster close-range
+/// pace, or a merge would fall between two sweeps.
 ///
 /// A circle ends when the pilot cancels it by radio, when its time limit runs out, or when the
 /// pilot disappears from the mission (left the slot, logged off, was shot down) - checked by the
@@ -59,6 +87,12 @@ public sealed class ThreatCircleService
 
     /// <summary>Active circles, keyed by pilot name + frequency so one pilot can watch two radios.</summary>
     private readonly ConcurrentDictionary<string, ThreatCircle> _circles = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Aircraft lost in the mission, waiting for the watch loop to tell the circles.</summary>
+    private readonly ConcurrentQueue<CombatEvent> _losses = new();
+
+    /// <summary>How often the watch loop looks whether a circle is due, or a splash is to be said.</summary>
+    private static readonly TimeSpan Tick = TimeSpan.FromSeconds(1);
 
     public ThreatCircleService(AppConfig config, DcsIntelService intel)
     {
@@ -126,8 +160,15 @@ public sealed class ThreatCircleService
             ExpiresAt = DateTime.UtcNow.AddMinutes(Math.Max(1, _config.DcsIntelThreatCircleDurationMinutes))
         };
 
+        // Counted in the confirmation, so not warned about again - but followed like any other, so
+        // they can still merge, fade or be splashed.
+        var startedAt = DateTime.UtcNow;
+        circle.PilotUnitName = scan.PilotUnitName;
         foreach (var contact in scan.Contacts)
+        {
             circle.AnnouncedUnits.Add(contact.UnitName);
+            circle.Track(contact, startedAt);
+        }
 
         _circles[key] = circle;
 
@@ -154,26 +195,71 @@ public sealed class ThreatCircleService
     public void Clear() => _circles.Clear();
 
     /// <summary>
+    /// An aircraft lost in the mission, for the splash calls. Queued and said by the watch loop, on
+    /// the same thread as the sweeps, so a circle's memory is never changed from two places at once.
+    /// </summary>
+    public void ReportLoss(CombatEvent loss)
+    {
+        if (!_circles.IsEmpty && loss.VictimIsAircraft)
+            _losses.Enqueue(loss);
+    }
+
+    /// <summary>
+    /// Reads the mission's kill, crash and dead events into <see cref="ReportLoss"/> until
+    /// cancelled, reconnecting when the stream drops. Only worth running with splash calls on.
+    /// </summary>
+    public async Task WatchLossesAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                var channel = DcsGrpcChannels.For(_config.DcsGrpcAddress);
+                var headers = DcsGrpcChannels.HeadersFor(_config.DcsGrpcApiKey);
+
+                await foreach (var loss in DcsCombatEvents.StreamAsync(channel, headers, stoppingToken))
+                    ReportLoss(loss);
+            }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex)
+            {
+                Logger.Debug($"[ThreatCircle] Event stream dropped, reconnecting: {ex.Message}");
+                try { await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); }
+                catch (OperationCanceledException) { break; }
+            }
+        }
+    }
+
+    /// <summary>
     /// Sweeps all active circles until cancelled. <paramref name="onAlert"/> is invoked for every
-    /// contact that has newly entered a circle, in range order; the caller transmits it.
+    /// call to make - warnings in range order, merged, faded, splash; the caller transmits it.
     /// </summary>
     public async Task RunAsync(Func<ThreatCircleAlert, Task> onAlert, CancellationToken stoppingToken)
     {
         var interval = TimeSpan.FromSeconds(Math.Clamp(_config.DcsIntelThreatCirclePollSeconds, 5, 300));
+        var closeInterval = TimeSpan.FromSeconds(Math.Clamp(_config.DcsIntelThreatCircleClosePollSeconds, 2, 60));
 
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(interval, stoppingToken);
+                await Task.Delay(Tick, stoppingToken);
 
-                if (_circles.IsEmpty) continue;
+                if (_circles.IsEmpty)
+                {
+                    _losses.Clear();
+                    continue;
+                }
+
+                var rules = ThreatWatchRules.From(_config);
+                await SaySplashesAsync(rules, onAlert, stoppingToken);
 
                 foreach (var (key, circle) in _circles.ToArray())
                 {
                     stoppingToken.ThrowIfCancellationRequested();
 
-                    if (DateTime.UtcNow >= circle.ExpiresAt)
+                    var now = DateTime.UtcNow;
+                    if (now >= circle.ExpiresAt)
                     {
                         _circles.TryRemove(key, out _);
                         Logger.Log($"[ThreatCircle] Expired for \"{circle.PilotCallsign}\" after " +
@@ -181,7 +267,13 @@ public sealed class ThreatCircleService
                         continue;
                     }
 
-                    await SweepAsync(key, circle, onAlert, stoppingToken);
+                    // The first sweep a whole interval after the circle was set up, like before.
+                    if (circle.NextSweepAt == DateTime.MinValue)
+                        circle.NextSweepAt = circle.CreatedAt + interval;
+                    if (now < circle.NextSweepAt) continue;
+
+                    var close = await SweepAsync(key, circle, rules, onAlert, stoppingToken);
+                    circle.NextSweepAt = DateTime.UtcNow + (close ? closeInterval : interval);
                 }
             }
             catch (OperationCanceledException)
@@ -197,8 +289,27 @@ public sealed class ThreatCircleService
         }
     }
 
-    private async Task SweepAsync(string key, ThreatCircle circle, Func<ThreatCircleAlert, Task> onAlert,
+    private async Task SaySplashesAsync(ThreatWatchRules rules, Func<ThreatCircleAlert, Task> onAlert,
         CancellationToken stoppingToken)
+    {
+        while (_losses.TryDequeue(out var loss))
+        {
+            foreach (var circle in _circles.Values)
+            {
+                var call = ThreatCircleCalls.Splash(circle, loss, rules);
+                if (call == null) continue;
+
+                stoppingToken.ThrowIfCancellationRequested();
+                Logger.Log($"[ThreatCircle] \"{circle.PilotCallsign}\": {loss.VictimUnitName} ({loss.VictimType}) " +
+                           $"{(call.Kind == ThreatWatchCallKind.GoodKill ? "shot down by them" : "destroyed")} - splash.");
+                await onAlert(new ThreatCircleAlert { Circle = circle, SpokenText = _intel.FormatWatchCall(call) });
+            }
+        }
+    }
+
+    /// <summary>One sweep of one circle. True when a jet is close enough for the close-range pace.</summary>
+    private async Task<bool> SweepAsync(string key, ThreatCircle circle, ThreatWatchRules rules,
+        Func<ThreatCircleAlert, Task> onAlert, CancellationToken stoppingToken)
     {
         var scan = await _intel.ScanForThreatsAsync(circle.RawPlayerName, circle.SenderCoalition, circle.RadiusNm, stoppingToken);
 
@@ -206,7 +317,7 @@ public sealed class ThreatCircleService
         {
             // Mission data temporarily unreadable - keep the circle, just skip this sweep.
             Logger.Debug($"[ThreatCircle] Sweep skipped for \"{circle.PilotCallsign}\": {scan.Error}");
-            return;
+            return false;
         }
 
         if (!scan.PilotFound)
@@ -217,33 +328,33 @@ public sealed class ThreatCircleService
                 _circles.TryRemove(key, out _);
                 Logger.Log($"[ThreatCircle] Dropped for \"{circle.PilotCallsign}\" - aircraft no longer in the mission.");
             }
-            return;
+            return false;
         }
 
         circle.MissedPilotLookups = 0;
 
-        // Only contacts that were never reported to this pilot before. Announcing the closest
-        // ones first and capping each sweep keeps a whole incoming package from monopolizing the
-        // frequency; the rest stay unannounced and are reported on the following sweeps.
-        var newContacts = scan.Contacts
-            .Where(c => !circle.AnnouncedUnits.Contains(c.UnitName))
-            .Take(Math.Max(1, _config.DcsIntelThreatCircleMaxAlertsPerSweep))
-            .ToList();
+        // Only contacts that were never reported to this pilot before, closest first and capped
+        // per sweep, so a whole incoming package can't monopolize the frequency; the rest follow
+        // on the next sweeps. Merged comes before them and faded after: see ThreatCircleCalls.
+        var calls = ThreatCircleCalls.Evaluate(circle, scan, DateTime.UtcNow, rules);
 
-        foreach (var contact in newContacts)
+        foreach (var call in calls)
         {
             stoppingToken.ThrowIfCancellationRequested();
 
-            circle.AnnouncedUnits.Add(contact.UnitName);
-
-            Logger.Log($"[ThreatCircle] \"{circle.PilotCallsign}\": {contact.UnitName} ({contact.Type}) entered at " +
-                       $"{contact.RangeNm:0} NM, bearing {contact.BearingDegrees:000}, {contact.Aspect}.");
+            var where = call.Report == null ? "" :
+                $" at {call.Report.RangeNm:0} NM, bearing {call.Report.BearingDegrees:000}, {call.Report.Aspect}";
+            Logger.Log(call.Kind == ThreatWatchCallKind.Threat
+                ? $"[ThreatCircle] \"{circle.PilotCallsign}\": {call.UnitName} ({call.Type}) entered{where}."
+                : $"[ThreatCircle] \"{circle.PilotCallsign}\": {call.UnitName} ({call.Type}) {call.Kind.ToString().ToLowerInvariant()}{where}.");
 
             await onAlert(new ThreatCircleAlert
             {
                 Circle = circle,
-                SpokenText = _intel.FormatThreatAlert(contact)
+                SpokenText = _intel.FormatWatchCall(call)
             });
         }
+
+        return ThreatCircleCalls.IsClose(scan, rules);
     }
 }

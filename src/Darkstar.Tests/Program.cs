@@ -143,6 +143,10 @@ Console.WriteLine("======== Performance ========");
 PerformanceTests.Run();
 
 Console.WriteLine();
+Console.WriteLine("======== Threat circle: merged, faded, splash ========");
+ThreatCircleCallsTests.Run();
+
+Console.WriteLine();
 Console.WriteLine("======== Backup and restore ========");
 BackupTests.Run();
 

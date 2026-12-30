@@ -465,6 +465,8 @@ The bot never talks over a pilot: if the time expires while they are still trans
 | `DcsIntelMaxGroups` | `3` | Groups reported per picture call before the rest is summarized. |
 | `DcsIntelMagneticBearings` | `true` | Magnetic instead of true bearings (what the pilot reads on their instruments). |
 | `DcsIntelIncludeHelicopters` | `true` | Include hostile helicopters. |
+| `DcsIntelLiveUnitStream` | `true` | Keep the air picture current with DCS-gRPC's unit stream instead of reading the mission for every request and threat circle sweep — faster answers, less work for the server. While the stream starts or is down, the bot reads per request as before. Not used with `AwacsOnly`. |
+| `DcsIntelLiveUnitPollSeconds` | `2` | How often DCS-gRPC looks at moving aircraft for the stream, 1 to 10 s; parked ones at least every 10 s. |
 | `DcsIntelSayContactType` | `true` | Name the aircraft/helicopter type. DCS variant suffixes are stripped (`F-16C_50` → `F-16C`); a group flying several types is called "mixed, lead <type>". |
 | `DcsIntelSlowSpeech` | `true` | Paces the numbers: comma between the digits of a bearing, ranges/altitudes/counts spelled out as words. Off = terser, faster phrasing. |
 | `DcsIntelTimeoutSeconds` | `5` | Timeout per mission-data query. |
@@ -548,6 +550,13 @@ The bot never talks over a pilot: if the time expires while they are still trans
 | `DcsIntelThreatCircleDurationMinutes` | `30` | Automatic expiry. |
 | `DcsIntelThreatCircleMaxActive` | `8` | Circles running at the same time. |
 | `DcsIntelThreatCircleMaxAlertsPerSweep` | `2` | Warnings per circle and sweep; the rest follow later. |
+| `DcsIntelThreatCircleMergedCalls` | `true` | *"Merged"* when a hostile jet comes within the merged range. Once per contact, at most every 30 s, never for helicopters. |
+| `DcsIntelThreatCircleMergedRangeNm` | `3` | The merged range, 0.5 to 10 NM. |
+| `DcsIntelThreatCircleCloseRangeNm` | `10` | With a hostile jet this close the circle is swept at the close-range pace. |
+| `DcsIntelThreatCircleClosePollSeconds` | `3` | That pace, 2 to 60 s — at the normal 15 s a merge falls between two sweeps. |
+| `DcsIntelThreatCircleFadedCalls` | `true` | *"Faded"* when a contact the pilot was warned about drops off the scope. |
+| `DcsIntelThreatCircleFadedSeconds` | `30` | How long it must be gone, 10 to 600 s. |
+| `DcsIntelThreatCircleSplashCalls` | `true` | *"Splash one …"* when such a contact is destroyed, *"Good kill, splash one …"* when the pilot shot down a hostile aircraft. |
 | `DcsIntelThreatCircleTriggers` | `["threat circle", "threat ring", "set threat circle", "thread circle", "thread ring", "set thread circle"]` | Start phrases. |
 | `DcsIntelThreatCircleCancelTriggers` | `["cancel threat circle", "stop threat circle", "threat circle off", "cancel threat ring", "cancel thread circle", "stop thread circle", "thread circle off", "cancel thread ring"]` | Cancel phrases. |
 | `DcsIntelThreatCircleNoPilotReply` | `"Unable to set the threat circle, cannot locate your aircraft."` | |
@@ -959,11 +968,22 @@ Instead of asking again and again, a pilot can arm a watch around their own airc
 | *"Overlord, threat circle forty miles"* | *"Threat circle active, forty miles."* — plus how many contacts are already inside. |
 | *"Overlord, threat circle"* | Same, using the configured default radius. |
 | *(a hostile enters the circle)* | *"Enfield 1-1, this is Overlord… Threat, bearing zero, niner, five, twenty two miles, twenty two thousand, hot, type MiG-29."* |
+| *(a hostile jet within three miles)* | *"… Merged, MiG-29."* |
+| *(a contact gone from the scope for 30 s)* | *"… Faded, MiG-29, last seen bearing zero, niner, five, eight miles."* |
+| *(it is shot down)* | *"… Splash one MiG-29."* — or *"Good kill, splash one MiG-29."* if it was you. |
 | *"Overlord, cancel threat circle"* | *"Threat circle cancelled."* |
 
 The circle **moves with the aircraft** — it is always centred on where the pilot is now, not where they were when they asked. The radius can be spoken as digits or words ("forty", "twenty five", "one hundred").
 
-Each contact is announced **once per circle**: a bandit that leaves and comes back does not trigger a second warning, so a contact loitering at the edge can't turn into a stream of calls. If several hostiles enter at once, the nearest ones are called first and the rest follow on the next sweeps rather than occupying the frequency all at once.
+Each contact is announced **once per circle**: a bandit that leaves and comes back does not trigger a second warning, so a contact loitering at the edge can't turn into a stream of calls. Only one that **faded** — off the scope, not merely out of the circle — is warned about again if it pops up. If several hostiles enter at once, the nearest ones are called first and the rest follow on the next sweeps rather than occupying the frequency all at once.
+
+After the warning the circle **stays with the fight**:
+
+- **Merged** — a hostile jet within 3 NM, the same visual arena. Once per contact and at most every 30 seconds, so a furball is not a stream of "merged". Never for helicopters. With a jet inside 10 NM the circle is checked every 3 seconds instead of every 15, or the merge would fall between two checks.
+- **Faded** — a contact you were warned about has been off the scope for 30 seconds, with where it was last seen. Radar contact lost, **not** a kill: DCS removes aircraft for other reasons too.
+- **Splash** — a contact you were warned about is destroyed, whoever shot it; *good kill* when you shot down a hostile aircraft yourself, even one that never entered your circle. From DCS's kill and crash events.
+
+Each of the three can be switched off on its own (CH8 → Tactical replies → Threat circle).
 
 A circle ends when the pilot cancels it, after the configured time limit, or when the pilot leaves the mission (slot change, logout, shot down). Warnings wait for a pilot who is currently transmitting — but only briefly, since a late threat call is worse than a slightly overlapping one.
 

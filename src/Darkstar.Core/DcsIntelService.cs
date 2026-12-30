@@ -67,6 +67,8 @@ public sealed class ThreatContactReport
     public double AltitudeMeters { get; init; }
     /// <summary>Brevity aspect relative to the watched pilot: hot / flanking / beaming / cold.</summary>
     public string Aspect { get; init; } = "";
+    /// <summary>A helicopter - never "merged", see <see cref="ThreatCircleCalls"/>.</summary>
+    public bool IsHelicopter { get; init; }
 }
 
 /// <summary>Result of one threat circle sweep.</summary>
@@ -79,6 +81,13 @@ public sealed class ThreatScanResult
     public string? Error { get; init; }
     /// <summary>Hostile aircraft inside the radius, nearest first.</summary>
     public List<ThreatContactReport> Contacts { get; init; } = new();
+    /// <summary>
+    /// Every hostile aircraft on the scope, inside the radius or not, by unit name - what tells a
+    /// contact that turned away from one that faded.
+    /// </summary>
+    public IReadOnlySet<string> OnScope { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The DCS unit name of the watched pilot's aircraft - who a kill event's shooter is compared with.</summary>
+    public string? PilotUnitName { get; init; }
 }
 
 /// <summary>Where hostile contacts may be taken from (config: DcsIntelContactSource).</summary>
@@ -132,6 +141,7 @@ public sealed class AirContact
     public double HeadingDegrees { get; init; }
     /// <summary>Horizontal speed in m/s.</summary>
     public double SpeedMps { get; init; }
+    public bool IsHelicopter { get; init; }
 }
 
 public sealed class IntelResult
@@ -184,6 +194,13 @@ public class DcsIntelService
     private static readonly TimeSpan AirContactsMaxAge = TimeSpan.FromSeconds(2);
 
     private readonly object _airContactsLock = new();
+
+    /// <summary>
+    /// The streamed picture of every aircraft, when the bot runs one (DcsIntelLiveUnitStream).
+    /// While it is live the hostile aircraft come from there without a query; otherwise - starting
+    /// up, stream down, or no stream at all (the config editor's test button) - they are read.
+    /// </summary>
+    public LiveAirPicture? LivePicture { get; set; }
 
     /// <summary>Whether the configured AWACS unit is in the running mission - see <see cref="AwacsAvailability"/>.</summary>
     private readonly AwacsAvailability _awacs = new();
@@ -1134,11 +1151,19 @@ public class DcsIntelService
                     BearingDegrees = MagneticBearing(centreLat, centreLon, x.Contact.Lat, x.Contact.Lon, declination),
                     RangeNm = x.Range,
                     AltitudeMeters = x.Contact.AltitudeMeters,
-                    Aspect = Aspect(centreLat, centreLon, x.Contact)
+                    Aspect = Aspect(centreLat, centreLon, x.Contact),
+                    IsHelicopter = x.Contact.IsHelicopter
                 })
                 .ToList();
 
-            return new ThreatScanResult { DataAvailable = true, PilotFound = true, Contacts = inside };
+            return new ThreatScanResult
+            {
+                DataAvailable = true,
+                PilotFound = true,
+                Contacts = inside,
+                OnScope = contacts.Select(c => c.UnitName).ToHashSet(StringComparer.OrdinalIgnoreCase),
+                PilotUnitName = pilot.Name
+            };
         }
         catch (RpcException ex)
         {
@@ -1226,6 +1251,31 @@ public class DcsIntelService
                     $"contact{(contactsAlreadyInside == 1 ? "" : "s")} already inside.";
 
         return text;
+    }
+
+    /// <summary>
+    /// What a threat circle says after its warnings (see <see cref="ThreatCircleCalls"/>):
+    /// "Merged, MiG-29A." / "Faded, MiG-29A, last seen bearing 045, 12 miles." / "Splash one MiG-29A." /
+    /// "Good kill, splash one MiG-29A." The type only when contact types are said at all.
+    /// </summary>
+    public string FormatWatchCall(ThreatWatchCall call)
+    {
+        if (call.Kind == ThreatWatchCallKind.Threat && call.Report != null)
+            return FormatThreatAlert(call.Report);
+
+        var type = TypeOf(call.Type);
+        var withType = string.IsNullOrEmpty(type) ? "" : $", {type}";
+
+        return call.Kind switch
+        {
+            ThreatWatchCallKind.Merged => $"Merged{withType}.",
+            ThreatWatchCallKind.Faded when call.Report != null =>
+                $"Faded{withType}, last seen bearing {SpeakBearing(call.Report.BearingDegrees, BearingSeparator)}, " +
+                $"{SpeakRange((int)Math.Round(call.Report.RangeNm))} miles.",
+            ThreatWatchCallKind.Faded => $"Faded{withType}.",
+            ThreatWatchCallKind.GoodKill => string.IsNullOrEmpty(type) ? "Good kill, splash one." : $"Good kill, splash one {type}.",
+            _ => string.IsNullOrEmpty(type) ? "Splash one." : $"Splash one {type}.",
+        };
     }
 
     /// <summary>Spoken warning for one contact that has just entered a threat circle.</summary>
@@ -1552,6 +1602,9 @@ public class DcsIntelService
     private Task<List<AirContact>> GetAllHostileAircraftAsync(GrpcChannel channel, Metadata headers,
         DateTime deadline, Coalition hostile, CancellationToken token)
     {
+        if (LivePicture is { IsLive: true } live)
+            return Task.FromResult(live.Aircraft(hostile, _config.DcsIntelIncludeHelicopters));
+
         var key = (hostile, _config.DcsIntelIncludeHelicopters);
         var now = DateTime.UtcNow;
 
@@ -1622,11 +1675,12 @@ public class DcsIntelService
     private static bool IsAircraft(Unit unit) =>
         unit.Group?.Category is GroupCategory.Airplane or GroupCategory.Helicopter;
 
-    private static AirContact ToContact(Unit unit) => new()
+    internal static AirContact ToContact(Unit unit) => new()
     {
         UnitName = unit.Name,
         GroupName = unit.Group?.Name ?? unit.Name,
         Type = unit.Type,
+        IsHelicopter = unit.Group?.Category == GroupCategory.Helicopter,
         Lat = unit.Position?.Lat ?? 0,
         Lon = unit.Position?.Lon ?? 0,
         AltitudeMeters = unit.Position?.Alt ?? 0,

@@ -106,6 +106,8 @@ The bot (`src/Darkstar.Bot/`):
 | `TaxiCheck.cs` | The `--taxi-check` report: per airfield the match, sample routes with the clearance text, and an SVG drawing. |
 | `TowerCalls.cs` | The tower that notices takeoffs and landings: which radio is that airbase's tower, whether SRS shows the pilot on it, the sentences, and the state that keeps touch-and-goes, bounces and duplicates quiet. |
 | `DcsFlightEvents.cs` | Takeoff and land events from DCS-gRPC's event stream, in their own subscription, turned into `TowerCalls.FlightEvent`. |
+| `LiveAirPicture.cs` | Every aircraft kept current by two `StreamUnits` subscriptions; live only once the opening snapshot is through, otherwise the intel service reads per request. |
+| `DcsCombatEvents.cs` | Kill, crash and dead events from DCS-gRPC's event stream, in their own subscription, turned into `CombatEvent` for the splash calls. |
 | `VersionInfo.cs` | Which build this is: the version and build time the installer script stamped in. |
 | `WindowsServiceManager.cs` | Install/start/stop/remove the service, via PowerShell rather than parsing localized `sc.exe` output. |
 
@@ -120,7 +122,8 @@ The bot (`src/Darkstar.Bot/`):
 | `GroundTargets.cs` | High value ground targets: which groups count (name prefix, SAM launcher table), the pick (longest SAM reach, then nearest; near a point or along the route), the waypoint in the call, the read-only route Lua and the reply. Pure; `DcsIntelService` fetches and shows. |
 | `Coordinates.cs` | Latitude/longitude as DMS, DDM and MGRS, for the screen and spoken figure by figure. MGRS is its own WGS84 UTM conversion with the Norway and Svalbard zones — checked against an independent library in the tests. |
 | `RadioCheck.cs` | "Radio check", answered on every radio. |
-| `ThreatCircleService.cs` | The standing watch and its sweep loop. |
+| `ThreatCircleService.cs` | The standing watch and its watch loop: per-circle pace (faster with a jet close by), the splash queue, the loss-event reader. |
+| `ThreatCircleCalls.cs` | Merged, faded, splash: what a circle says after the warning, decided purely from a sweep or a loss and the circle's memory. |
 | `DcsAirfieldService.cs`, `AirfieldReport.cs` | Runway in use, ATIS, divert and the taxi requests (classified first; the aircraft located, checked to be on the ground at a field, the taxi data loaded at most every 30 s), including the runway-query Lua. |
 | `RadioRoles.cs` | Which frequency serves which kind of request, and the handoff. |
 | `WhisperClient.cs` | Local transcription through whisper.cpp, used when `SpeechEngine` is `Whisper`. Reduces 48 kHz to the 16 kHz Whisper wants through the same anti-alias filter the wake word uses, resetting it per transmission; one decode at a time; strips Whisper's `[BLANK_AUDIO]`-style annotations before anything matches a trigger against them. |
@@ -180,6 +183,7 @@ One command, a readable transcript, exit code 0 when every assertion held. No SR
 | `SpeechUnderstandingTests.cs` | The hint list (order, tags off, no request phrase from the mission, the cap), Whisper's prompt, Gemini's instruction and schema, reading its answer, every case of asking back, the yes/no words against the request phrases, the read-back, and that the bot asks before anything reaches the mission data. |
 | `BackupTests.cs` | Backup and restore round trips, the copy without keys, and every way a restore must refuse with nothing changed: not a ZIP, no `config.json`, a file the bot could not read, a newer format, a duplicate, an oversized entry, paths outside the folder. |
 | `GroundTargetTests.cs` | Coordinates (MGRS against an independent library incl. Norway and Svalbard, DDM/DMS with the carry, spoken), which groups are targets, the pick, the waypoint in the call, the flight-plan JSON and the read-only route Lua, the format per aircraft, the replies, the classifier, the menu and the warnings. |
+| `ThreatCircleCallsTests.cs` | Merged, faded and splash sweep by sweep: the merge range and the 30 s limit, helicopters, turned away versus faded, a pop-up after fading, splash once per loss, good kill never for a friend, the event parsing, the words and the settings. |
 | `PerformanceTests.cs` | The cheaper versions give the same answers: the pre-roll ring against the list it replaced, the log tail against reading the whole log, and that mission data is shared between askers and nothing is built for a log level that is off. |
 | `HousekeepingTests.cs` | Retention, alpha check, radio check, voices, wake-word variants, friendly positions, rate limiting, the installer's contents, and the documentation checks. |
 

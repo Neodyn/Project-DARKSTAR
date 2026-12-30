@@ -73,10 +73,10 @@
 
 <h1>TACTICAL REPLIES</h1>
 <p style="color:var(--muted);font-size:11.5px;margin-top:-8px;margin-bottom:16px">
-    What the bot answers from the running mission instead of from phrases.json or Gemini, in the
-    order the cards appear: bogey dope, picture, threat check and alpha check, then friendly
-    positions, high value ground targets, the threat circle, and a test button that shows a reply
-    without transmitting. The
+    What the bot answers from the running mission instead of from phrases.json or Gemini. The
+    sections open on a click and say in their head what is set: where the contacts come from, how
+    replies are worded, the calls and their phrases, check-in, then the threat circle, friendly
+    positions and ground targets. The test at the bottom shows a reply without transmitting. The
     airfield calls and taxi have their own page, <em>Airfield &amp; taxi</em>; the ways in without the
     radio — F10 menu, chat, radio wheel — are under <em>F10, chat &amp; wheel</em>.
 </p>
@@ -96,537 +96,693 @@
 }
 
 <div style="opacity:@(Store.Config.DcsIntelEnabled ? "1" : "0.5")">
-    <div class="field">
-        <label>CONTACT SOURCE</label>
-        <select @bind="Store.Config.DcsIntelContactSource" disabled="@(!Store.Config.DcsIntelEnabled)">
-            <option value="AwacsThenMissionData">AWACS sensors, mission data as fallback</option>
-            <option value="AwacsOnly">AWACS sensors only — no god's eye</option>
-            <option value="MissionDataOnly">Mission data only (god's eye)</option>
-        </select>
-        <div class="hint">
-            @switch (Store.Config.DcsIntelContactSource)
-            {
-                case "AwacsOnly":
-                    <span>
-                        Strictly what the unit below detects; "detects nothing" is reported as a clean picture.
-                        <b>DCS only fills the detection table for AI units</b>, so a player-flown AWACS will always
-                        look blind in this mode. Without a unit name, tactical requests answer "no tactical data".
-                    </span>
-                    break;
-                case "MissionDataOnly":
-                    <span>Every hostile aircraft in the mission is reported, whether detected or not. The unit name below is ignored.</span>
-                    break;
-                default:
-                    <span>
-                        Uses the unit's sensors when they deliver contacts, and plain mission data whenever they
-                        don't (empty detection table, unit missing, call failed). Never falsely reports a clean
-                        picture — but gives god's-eye information while the AWACS sees nothing.
-                    </span>
-                    break;
-            }
-        </div>
-    </div>
-
-    <div class="field" style="opacity:@(Store.Config.DcsIntelContactSource == "MissionDataOnly" ? "0.5" : "1")">
-        <label>AWACS UNIT NAME (mission editor name)</label>
-        <input type="text" list="grpc-names" @bind="Store.Config.DcsIntelAwacsUnitName"
-               placeholder="@(Store.Config.DcsIntelContactSource == "AwacsOnly" ? "(required in this mode)" : "(empty = report every hostile aircraft, god's eye)")"
-               disabled="@(!Store.Config.DcsIntelEnabled || Store.Config.DcsIntelContactSource == "MissionDataOnly")" />
-        <div class="hint">Only contacts this unit's group actually detects are reported. Use an <b>AI</b> AWACS.</div>
-    </div>
-
-    @if (Store.Config.DcsIntelContactSource == "AwacsOnly" && string.IsNullOrWhiteSpace(Store.Config.DcsIntelAwacsUnitName))
-    {
-        <div class="card" style="border-color:var(--bad-line);font-size:12px;color:var(--accent)">
-            No unit named, and mission data is switched off — tactical requests will answer "no tactical data".
-        </div>
-    }
-
-    <div class="row3">
-        <div class="field">
-            <label>MAX RANGE (NM, 0 = NO LIMIT)</label>
-            <input type="number" step="10" min="0" @bind="Store.Config.DcsIntelMaxRangeNm" disabled="@(!Store.Config.DcsIntelEnabled)" />
-        </div>
-        <div class="field">
-            <label>GROUPS PER PICTURE</label>
-            <input type="number" min="1" max="6" @bind="Store.Config.DcsIntelMaxGroups" disabled="@(!Store.Config.DcsIntelEnabled)" />
-        </div>
-        <div class="field">
-            <label>QUERY TIMEOUT (SECONDS)</label>
-            <input type="number" min="1" max="30" @bind="Store.Config.DcsIntelTimeoutSeconds" disabled="@(!Store.Config.DcsIntelEnabled)" />
-        </div>
-    </div>
-
-    <div class="row3">
-        <div class="toggle-row">
-            <span style="font-size:12px">Magnetic bearings</span>
-            <button class="toggle @(Store.Config.DcsIntelMagneticBearings ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
-                    @onclick="() => Store.Config.DcsIntelMagneticBearings = !Store.Config.DcsIntelMagneticBearings">
-                <span class="knob"></span>
-            </button>
-        </div>
-        <div class="toggle-row">
-            <span style="font-size:12px">Include helicopters</span>
-            <button class="toggle @(Store.Config.DcsIntelIncludeHelicopters ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
-                    @onclick="() => Store.Config.DcsIntelIncludeHelicopters = !Store.Config.DcsIntelIncludeHelicopters">
-                <span class="knob"></span>
-            </button>
-        </div>
-        <div class="toggle-row">
-            <span style="font-size:12px">Say aircraft type</span>
-            <button class="toggle @(Store.Config.DcsIntelSayContactType ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
-                    @onclick="() => Store.Config.DcsIntelSayContactType = !Store.Config.DcsIntelSayContactType">
-                <span class="knob"></span>
-            </button>
-        </div>
-    </div>
-
-    <div class="toggle-row">
-        <div>
-            <div>Slow, clearly spoken numbers</div>
-            <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                Comma between the digits of a bearing, and ranges/altitudes/counts spelled out as words -
-                so TTS doesn't rattle through them.
-            </div>
-        </div>
-        <button class="toggle @(Store.Config.DcsIntelSlowSpeech ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
-                @onclick="() => Store.Config.DcsIntelSlowSpeech = !Store.Config.DcsIntelSlowSpeech">
-            <span class="knob"></span>
-        </button>
-    </div>
-
-    <div class="row2">
-        <div class="field">
-            <label>BOGEY DOPE TRIGGERS (comma separated)</label>
-            <input type="text" @bind="BogeyDopeTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
-        </div>
-        <div class="field">
-            <label>BULLSEYE TRIGGERS</label>
-            <input type="text" @bind="BullseyeTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
-            <div class="hint">
-                Not a request of its own: a word a pilot adds to one — "bogey dope bullseye" — to get
-                the answer from the bullseye instead of from their own aircraft.
-            </div>
-        </div>
-    </div>
-    <div class="row2">
-        <div class="field">
-            <label>PICTURE TRIGGERS</label>
-            <input type="text" @bind="PictureTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
-        </div>
-        <div class="field">
-            <label>THREAT TRIGGERS</label>
-            <input type="text" @bind="ThreatTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
-        </div>
-    </div>
-
-    <div class="row2">
-        <div class="field">
-            <label>DECLARE TRIGGERS</label>
-            <input type="text" @bind="DeclareTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
-            <div class="hint">
-                "Overlord, declare bullseye zero three zero for four five." Says what sits at that
-                point: <em>hostile</em>, <em>friendly</em>, <em>furball</em> or <em>clean</em>. Say
-                "bullseye" and the point is measured from the bullseye; leave it out and it is
-                measured from your own aircraft.
-            </div>
-        </div>
-        <div class="field">
-            <label>SPIKE TRIGGERS</label>
-            <input type="text" @bind="SpikeTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
-            <div class="hint">
-                "Overlord, spike two seven zero." Names the nearest contact within
-                @($"{TacticalCalls.SpikeConeDegrees:0}")° of that bearing, and says
-                <em>buddy spike</em> when it turns out to be one of ours.
-            </div>
-        </div>
-    </div>
-
-    <div class="row2">
-        <div class="field">
-            <label>REPLY WHEN A DECLARE HAS NO POINT</label>
-            <input type="text" @bind="Store.Config.DcsIntelDeclareNoPointReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
-            <div class="hint">
-                Used when no bearing and range could be read out of the transmission. Better than a
-                verdict about a point the bot had to guess.
-            </div>
-        </div>
-        <div class="field">
-            <label>REPLY WHEN A SPIKE HAS NO BEARING</label>
-            <input type="text" @bind="Store.Config.DcsIntelSpikeNoBearingReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
-        </div>
-    </div>
-
-    <div class="row2">
-        <div class="field">
-            <label>CHECK IN TRIGGERS</label>
-            <input type="text" @bind="CheckInTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
-            <div class="hint">
-                "Overlord, Punch 1-1 checking in." A courtesy on a real net — and here the switch
-                for the bot's unprompted calls, if the box below is ticked.
-            </div>
-        </div>
-        <div class="field">
-            <label>CHECK OUT TRIGGERS</label>
-            <input type="text" @bind="CheckOutTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
-            <div class="hint">
-                Going off station also drops any threat circle running for that pilot on that radio.
-            </div>
-        </div>
-    </div>
-
-    <div class="row2">
-        <div class="field">
-            <label>CHECK IN REPLY</label>
-            <input type="text" @bind="Store.Config.DcsIntelCheckInReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
-            <div class="hint"><code>{pilot}</code> is replaced by the caller's name.</div>
-        </div>
-        <div class="field">
-            <label>CHECK OUT REPLY</label>
-            <input type="text" @bind="Store.Config.DcsIntelCheckOutReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
-        </div>
-    </div>
-
-    <div class="row2">
-        <div class="field">
-            <div class="check">
-                <input type="checkbox" id="checkInGate" @bind="Store.Config.DcsIntelCheckInGatesCalls"
-                       disabled="@(!Store.Config.DcsIntelEnabled)" />
-                <label for="checkInGate">ONLY CALL PILOTS WHO HAVE CHECKED IN</label>
-            </div>
-            <div class="hint">
-                Applies to the bot's one unprompted transmission, the threat circle warning. Off by
-                default: a pilot who never learns the phrase would otherwise lose a warning they
-                used to get, and lose it silently. Asking for a threat circle counts as checking in.
-            </div>
-        </div>
-        <div class="field">
-            <label>SAY AGAIN TRIGGERS</label>
-            <input type="text" @bind="SayAgainTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
-            <div class="hint">
-                Repeats the last thing this pilot was told — any reply, not only a tactical one.
-                Answered on every radio, and without touching DCS at all.
-            </div>
-        </div>
-    </div>
-
-    <div class="row2">
-        <div class="field">
-            <label>REPLY WHEN THERE IS NOTHING TO REPEAT</label>
-            <input type="text" @bind="Store.Config.DcsIntelNothingToRepeatReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
-        </div>
-        <div class="field"></div>
-    </div>
-
-    <div class="row2">
-        <div class="field">
-            <label>ALPHA CHECK TRIGGERS</label>
-            <input type="text" @bind="AlphaCheckTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
-            <div class="hint">
-                "Overlord, Punch 1-1, alpha check bullseye." Answers the caller's own position as a
-                bearing, range and altitude from the bullseye — how a pilot confirms their navigation
-                still agrees with everyone else's.
-            </div>
-        </div>
-        <div class="field">
-            <label>REPLY WHEN THE CALLER CANNOT BE FOUND</label>
-            <input type="text" @bind="Store.Config.DcsIntelNoPositionReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
-            <div class="hint">
-                Used for an alpha check when the SRS name cannot be matched to a unit in the mission —
-                usually a name mismatch rather than a missing aircraft.
-            </div>
-        </div>
-    </div>
-
-    <div class="row2">
-        <div class="field">
-            <label>REPLY WHEN NOTHING IS FOUND</label>
-            <input type="text" @bind="Store.Config.DcsIntelNoContactsReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
-        </div>
-        <div class="field">
-            <label>REPLY WHEN MISSION DATA IS UNAVAILABLE</label>
-            <input type="text" @bind="Store.Config.DcsIntelUnavailableReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
-        </div>
-    </div>
-
-    <div class="card">
-        <div class="card-head" style="margin-bottom:6px">
-            <span style="font-size:12.5px;color:var(--text)">Friendly positions ("where is Springfield 2-1?")</span>
-            <span class="spacer"></span>
-            <button class="toggle @(Store.Config.DcsIntelFriendlyPositionEnabled ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
-                    @onclick="() => Store.Config.DcsIntelFriendlyPositionEnabled = !Store.Config.DcsIntelFriendlyPositionEnabled">
-                <span class="knob"></span>
-            </button>
-        </div>
-
-        <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:8px 0">
-            <div style="font-size:11.5px;color:var(--accent)">
-                <strong>Off by default, and that is a decision about your server rather than a setting.</strong>
-                A bot that reads out any player's position on request changes how a PvP server plays. Only
-                <em>human players on the caller's own side</em> are ever reported, and a caller whose coalition
-                cannot be determined from the SRS client list — a spectator, for instance — is refused outright.
-                Assign it to specific frequencies on CH4 if you want it on a squadron channel only.
-            </div>
-        </div>
-
-        <div class="field">
-            <label>TRIGGERS (comma separated)</label>
-            <input type="text" @bind="FriendlyPositionTriggers" disabled="@FriendlyDisabled" />
-            <div class="hint">
-                Whatever follows the phrase is taken as the aircraft being asked about, so these belong at
-                the front of a name: "where is <em>Springfield 2-1</em>". That is how a transmission naming
-                two pilots — the caller and the target — stays answerable at all.
-            </div>
-        </div>
-
-        <div class="row2">
+    <details class="card section">
+        <summary>
+            <span class="chev" aria-hidden="true">›</span>
+            <span class="section-name">Where the contacts come from</span>
+            <span class="badge @(Store.Config.DcsIntelEnabled ? "" : "muted")">@ContactSourceBadge</span>
+        </summary>
+        <div class="section-body">
             <div class="field">
-                <label>REPLY WHEN THE NAMED PILOT ISN'T FOUND</label>
-                <input type="text" @bind="Store.Config.DcsIntelFriendlyNotFoundReply" disabled="@FriendlyDisabled" />
-                <div class="hint"><code>{pilot}</code> is replaced with the name as it was said. Repeating it
-                back is what tells the caller it was a name problem, not a missing aircraft.</div>
-            </div>
-            <div class="field">
-                <label>REPLY WHEN NOBODY WAS NAMED</label>
-                <input type="text" @bind="Store.Config.DcsIntelFriendlyNoNameReply" disabled="@FriendlyDisabled" />
-                <div class="hint">For "Overlord, where is he?" — a different situation from a name that can't be found.</div>
-            </div>
-        </div>
-
-        <div class="field">
-            <label>REPLY WHEN THE CALLER'S COALITION IS UNKNOWN</label>
-            <input type="text" @bind="Store.Config.DcsIntelFriendlyNoCoalitionReply" disabled="@FriendlyDisabled" />
-        </div>
-
-        <div class="toggle-row">
-            <div>
-                <div>Also say the friendly's heading</div>
-                <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                    Where they are is only half of a rejoin. Aspect is deliberately never given — that
-                    describes a contact closing on you, which is a question about an enemy.
-                </div>
-            </div>
-            <button class="toggle @(Store.Config.DcsIntelFriendlySayHeading ? "on" : "")" disabled="@FriendlyDisabled"
-                    @onclick="() => Store.Config.DcsIntelFriendlySayHeading = !Store.Config.DcsIntelFriendlySayHeading">
-                <span class="knob"></span>
-            </button>
-        </div>
-    </div>
-
-    <div class="card">
-        <div class="card-head" style="margin-bottom:6px">
-            <span style="font-size:12.5px;color:var(--text)">High value ground targets ("target near waypoint three")</span>
-            <span class="spacer"></span>
-            <button class="toggle @(Store.Config.DcsTargetEnabled ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
-                    @onclick="() => Store.Config.DcsTargetEnabled = !Store.Config.DcsTargetEnabled">
-                <span class="knob"></span>
-            </button>
-        </div>
-
-        <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:8px 0">
-            <div style="font-size:11.5px;color:var(--accent)">
-                <strong>Off by default: DCS-gRPC sees every unit, not what anybody has scouted.</strong>
-                So the mission decides what pilots may know — ground groups and static objects whose names start
-                with a prefix below, and, if you allow it, SAM sites. One target per answer, the most dangerous:
-                the longest SAM reach, then the nearest. Never aircraft; those are the threat circle's.
-                With coordinates in the format the pilot's aircraft takes, on screen and as a map mark for their flight.
-            </div>
-        </div>
-
-        <div class="row2">
-            <div class="field">
-                <label>TARGET TRIGGERS</label>
-                <input type="text" @bind="TargetTriggers" disabled="@TargetDisabled" />
-                <div class="hint">Near the pilot, unless the call names a waypoint ("near waypoint three",
-                "steerpoint three") or the route.</div>
-            </div>
-            <div class="field">
-                <label>ROUTE TRIGGERS</label>
-                <input type="text" @bind="TargetRouteTriggers" disabled="@TargetDisabled" />
-                <div class="hint">In the same call: along every waypoint of the flight plan, naming the one it is near.</div>
-            </div>
-        </div>
-
-        <div class="row2">
-            <div class="field">
-                <label>NAME PREFIXES THAT MARK A TARGET</label>
-                <input type="text" @bind="TargetPrefixes" disabled="@TargetDisabled" />
-                <div class="hint">Groups and static objects named like this in the mission editor ("HVT-Command Post").
-                The rest of the name is what is said.</div>
-            </div>
-            <div class="field">
-                <label>EXTRA SAM LAUNCHERS</label>
-                <input type="text" @bind="TargetExtraSams" disabled="@TargetDisabled" />
-                <div class="hint">For asset packs: <code>DCS type=NATO name=reach in NM</code>, comma separated.</div>
-            </div>
-        </div>
-
-        <div class="toggle-row">
-            <div>
-                <div>SAM sites count without a prefix</div>
-                <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                    Any ground group with a launcher of a known SAM system — SA-2 to SA-19, Hawk, Patriot, NASAMS,
-                    Roland, Rapier and the rest. Radars alone do not make a site.
-                </div>
-            </div>
-            <button class="toggle @(Store.Config.DcsTargetIncludeSamSites ? "on" : "")" disabled="@TargetDisabled"
-                    @onclick="() => Store.Config.DcsTargetIncludeSamSites = !Store.Config.DcsTargetIncludeSamSites">
-                <span class="knob"></span>
-            </button>
-        </div>
-
-        <div class="row3">
-            <div class="field">
-                <label>"NEAR ME" RADIUS (NM)</label>
-                <input type="number" step="5" min="1" @bind="Store.Config.DcsTargetNearMeRadiusNm" disabled="@TargetDisabled" />
-            </div>
-            <div class="field">
-                <label>WAYPOINT RADIUS (NM)</label>
-                <input type="number" step="1" min="1" @bind="Store.Config.DcsTargetNearWaypointRadiusNm" disabled="@TargetDisabled" />
-            </div>
-            <div class="field">
-                <label>DEFAULT COORDINATE FORMAT</label>
-                <select @bind="Store.Config.DcsTargetDefaultCoordinateFormat" disabled="@TargetDisabled">
-                    <option value="DDM">DDM — N 42°10.512'</option>
-                    <option value="DMS">DMS — N 42°10'31"</option>
-                    <option value="MGRS">MGRS — 37T GG 16618 09774</option>
+                <label>CONTACT SOURCE</label>
+                <select @bind="Store.Config.DcsIntelContactSource" disabled="@(!Store.Config.DcsIntelEnabled)">
+                    <option value="AwacsThenMissionData">AWACS sensors, mission data as fallback</option>
+                    <option value="AwacsOnly">AWACS sensors only — no god's eye</option>
+                    <option value="MissionDataOnly">Mission data only (god's eye)</option>
                 </select>
-            </div>
-        </div>
-
-        <div class="field">
-            <label>COORDINATE FORMAT PER AIRCRAFT</label>
-            <input type="text" @bind="TargetFormats" disabled="@TargetDisabled" />
-            <div class="hint"><code>DCS type=DMS|DDM|MGRS</code>, comma separated — the way that aircraft's navigation
-            system wants them typed in. Types not listed get the default.</div>
-        </div>
-
-        <div class="toggle-row">
-            <div>
-                <div>Coordinates on screen for the asking flight</div>
-                <div style="font-size:11px;color:var(--faint);margin-top:3px">To read them off rather than copy them down from the radio.</div>
-            </div>
-            <button class="toggle @(Store.Config.DcsTargetSendText ? "on" : "")" disabled="@TargetDisabled"
-                    @onclick="() => Store.Config.DcsTargetSendText = !Store.Config.DcsTargetSendText">
-                <span class="knob"></span>
-            </button>
-        </div>
-
-        <div class="toggle-row">
-            <div>
-                <div>A map mark on the target for the asking flight</div>
-                <div style="font-size:11px;color:var(--faint);margin-top:3px">Read-only, seen by that flight only; their next answer replaces it.</div>
-            </div>
-            <button class="toggle @(Store.Config.DcsTargetMarkOnMap ? "on" : "")" disabled="@TargetDisabled"
-                    @onclick="() => Store.Config.DcsTargetMarkOnMap = !Store.Config.DcsTargetMarkOnMap">
-                <span class="knob"></span>
-            </button>
-        </div>
-
-        <div class="row2">
-            <div class="field">
-                <label>REPLY WHEN NO TARGET IS KNOWN THERE</label>
-                <input type="text" @bind="Store.Config.DcsTargetNoneReply" disabled="@TargetDisabled" />
-            </div>
-            <div class="field">
-                <label>REPLY WHEN THE FLIGHT PLAN IS MISSING</label>
-                <input type="text" @bind="Store.Config.DcsTargetNoRouteReply" disabled="@TargetDisabled" />
-                <div class="hint">Waypoints come from the mission through Eval — <code>evalEnabled = true</code>
-                on the DCS-gRPC server. "Near me" works without it.</div>
-            </div>
-        </div>
-    </div>
-
-    <div class="card">
-        <div class="card-head" style="margin-bottom:6px">
-            <span style="font-size:12.5px;color:var(--text)">Threat circle (standing watch)</span>
-            <span class="spacer"></span>
-            <button class="toggle @(Store.Config.DcsIntelThreatCircleEnabled ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
-                    @onclick="() => Store.Config.DcsIntelThreatCircleEnabled = !Store.Config.DcsIntelThreatCircleEnabled">
-                <span class="knob"></span>
-            </button>
-        </div>
-        <div style="font-size:11.5px;color:var(--muted);margin-bottom:12px">
-            A pilot asks for "threat circle forty miles" and the bot keeps watching a circle of that
-            radius <b>around their own aircraft</b> — it moves with them — warning them on this
-            frequency as soon as a hostile aircraft or helicopter enters it. Every contact is
-            reported once per circle.
-        </div>
-
-        <div style="opacity:@(Store.Config.DcsIntelThreatCircleEnabled && Store.Config.DcsIntelEnabled ? "1" : "0.5")">
-            <div class="row3">
-                <div class="field">
-                    <label>DEFAULT RADIUS (NM)</label>
-                    <input type="number" step="5" min="1" @bind="Store.Config.DcsIntelThreatCircleDefaultRadiusNm" disabled="@ThreatCircleDisabled" />
-                    <div class="hint">Used when the pilot names no radius.</div>
+                <div class="hint">
+                    @switch (Store.Config.DcsIntelContactSource)
+                    {
+                        case "AwacsOnly":
+                            <span>
+                                Strictly what the unit below detects; "detects nothing" is reported as a clean picture.
+                                <b>DCS only fills the detection table for AI units</b>, so a player-flown AWACS will always
+                                look blind in this mode. Without a unit name, tactical requests answer "no tactical data".
+                            </span>
+                            break;
+                        case "MissionDataOnly":
+                            <span>Every hostile aircraft in the mission is reported, whether detected or not. The unit name below is ignored.</span>
+                            break;
+                        default:
+                            <span>
+                                Uses the unit's sensors when they deliver contacts, and plain mission data whenever they
+                                don't (empty detection table, unit missing, call failed). Never falsely reports a clean
+                                picture — but gives god's-eye information while the AWACS sees nothing.
+                            </span>
+                            break;
+                    }
                 </div>
-                <div class="field">
-                    <label>MAX RADIUS (NM)</label>
-                    <input type="number" step="10" min="1" @bind="Store.Config.DcsIntelThreatCircleMaxRadiusNm" disabled="@ThreatCircleDisabled" />
+            </div>
+
+            <div class="field" style="opacity:@(Store.Config.DcsIntelContactSource == "MissionDataOnly" ? "0.5" : "1")">
+                <label>AWACS UNIT NAME (mission editor name)</label>
+                <input type="text" list="grpc-names" @bind="Store.Config.DcsIntelAwacsUnitName"
+                       placeholder="@(Store.Config.DcsIntelContactSource == "AwacsOnly" ? "(required in this mode)" : "(empty = report every hostile aircraft, god's eye)")"
+                       disabled="@(!Store.Config.DcsIntelEnabled || Store.Config.DcsIntelContactSource == "MissionDataOnly")" />
+                <div class="hint">Only contacts this unit's group actually detects are reported. Use an <b>AI</b> AWACS.</div>
+            </div>
+
+            @if (Store.Config.DcsIntelContactSource == "AwacsOnly" && string.IsNullOrWhiteSpace(Store.Config.DcsIntelAwacsUnitName))
+            {
+                <div class="card" style="border-color:var(--bad-line);font-size:12px;color:var(--accent)">
+                    No unit named, and mission data is switched off — tactical requests will answer "no tactical data".
                 </div>
-                <div class="field">
-                    <label>SWEEP INTERVAL (SECONDS)</label>
-                    <input type="number" min="5" max="300" @bind="Store.Config.DcsIntelThreatCirclePollSeconds" disabled="@ThreatCircleDisabled" />
-                    <div class="hint">One set of mission queries per circle and sweep.</div>
+            }
+
+
+            <div class="toggle-row">
+                <div>
+                    <div>Live air picture from the unit stream</div>
+                    <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                        DCS-gRPC keeps every aircraft's position current and sends only what changed, so replies
+                        and threat circles answer without querying the mission. Until the stream is ready, or
+                        while it is down, the bot reads per request as before. Not used with "AWACS only".
+                    </div>
                 </div>
+                <button class="toggle @(Store.Config.DcsIntelLiveUnitStream ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
+                        @onclick="() => Store.Config.DcsIntelLiveUnitStream = !Store.Config.DcsIntelLiveUnitStream">
+                    <span class="knob"></span>
+                </button>
             </div>
 
             <div class="row3">
                 <div class="field">
-                    <label>EXPIRES AFTER (MINUTES)</label>
-                    <input type="number" min="1" @bind="Store.Config.DcsIntelThreatCircleDurationMinutes" disabled="@ThreatCircleDisabled" />
+                    <label>STREAM UPDATE INTERVAL (SECONDS)</label>
+                    <input type="number" min="1" max="10" @bind="Store.Config.DcsIntelLiveUnitPollSeconds"
+                           disabled="@(!Store.Config.DcsIntelEnabled || !Store.Config.DcsIntelLiveUnitStream)" />
+                    <div class="hint">How often moving aircraft are looked at; parked ones at least every 10 s.</div>
+                </div>
+            </div>
+        </div>
+    </details>
+
+    <details class="card section">
+        <summary>
+            <span class="chev" aria-hidden="true">›</span>
+            <span class="section-name">How replies are worded</span>
+            <span class="badge @(Store.Config.DcsIntelEnabled ? "" : "muted")">@WordingBadge</span>
+        </summary>
+        <div class="section-body">
+            <div class="row3">
+                <div class="field">
+                    <label>MAX RANGE (NM, 0 = NO LIMIT)</label>
+                    <input type="number" step="10" min="0" @bind="Store.Config.DcsIntelMaxRangeNm" disabled="@(!Store.Config.DcsIntelEnabled)" />
                 </div>
                 <div class="field">
-                    <label>MAX CIRCLES AT ONCE</label>
-                    <input type="number" min="1" max="32" @bind="Store.Config.DcsIntelThreatCircleMaxActive" disabled="@ThreatCircleDisabled" />
+                    <label>GROUPS PER PICTURE</label>
+                    <input type="number" min="1" max="6" @bind="Store.Config.DcsIntelMaxGroups" disabled="@(!Store.Config.DcsIntelEnabled)" />
                 </div>
                 <div class="field">
-                    <label>MAX WARNINGS PER SWEEP</label>
-                    <input type="number" min="1" max="10" @bind="Store.Config.DcsIntelThreatCircleMaxAlertsPerSweep" disabled="@ThreatCircleDisabled" />
-                    <div class="hint">The rest follow on later sweeps.</div>
+                    <label>QUERY TIMEOUT (SECONDS)</label>
+                    <input type="number" min="1" max="30" @bind="Store.Config.DcsIntelTimeoutSeconds" disabled="@(!Store.Config.DcsIntelEnabled)" />
                 </div>
             </div>
 
-            <div class="row2">
-                <div class="field">
-                    <label>START TRIGGERS</label>
-                    <input type="text" @bind="ThreatCircleTriggers" disabled="@ThreatCircleDisabled" />
+
+            <div class="row3">
+                <div class="toggle-row">
+                    <span style="font-size:12px">Magnetic bearings</span>
+                    <button class="toggle @(Store.Config.DcsIntelMagneticBearings ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
+                            @onclick="() => Store.Config.DcsIntelMagneticBearings = !Store.Config.DcsIntelMagneticBearings">
+                        <span class="knob"></span>
+                    </button>
                 </div>
-                <div class="field">
-                    <label>CANCEL TRIGGERS</label>
-                    <input type="text" @bind="ThreatCircleCancelTriggers" disabled="@ThreatCircleDisabled" />
+                <div class="toggle-row">
+                    <span style="font-size:12px">Include helicopters</span>
+                    <button class="toggle @(Store.Config.DcsIntelIncludeHelicopters ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
+                            @onclick="() => Store.Config.DcsIntelIncludeHelicopters = !Store.Config.DcsIntelIncludeHelicopters">
+                        <span class="knob"></span>
+                    </button>
+                </div>
+                <div class="toggle-row">
+                    <span style="font-size:12px">Say aircraft type</span>
+                    <button class="toggle @(Store.Config.DcsIntelSayContactType ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
+                            @onclick="() => Store.Config.DcsIntelSayContactType = !Store.Config.DcsIntelSayContactType">
+                        <span class="knob"></span>
+                    </button>
                 </div>
             </div>
 
-            <div class="row2">
-                <div class="field">
-                    <label>REPLY WHEN THE CIRCLE WAS CANCELLED</label>
-                    <input type="text" @bind="Store.Config.DcsIntelThreatCircleCancelledReply" disabled="@ThreatCircleDisabled" />
-                </div>
-                <div class="field">
-                    <label>REPLY WHEN NOTHING WAS RUNNING</label>
-                    <input type="text" @bind="Store.Config.DcsIntelThreatCircleNoneActiveReply" disabled="@ThreatCircleDisabled" />
-                    <div class="hint">A cancel call from a pilot who has no circle armed.</div>
-                </div>
-            </div>
 
+            <div class="toggle-row">
+                <div>
+                    <div>Slow, clearly spoken numbers</div>
+                    <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                        Comma between the digits of a bearing, and ranges/altitudes/counts spelled out as words -
+                        so TTS doesn't rattle through them.
+                    </div>
+                </div>
+                <button class="toggle @(Store.Config.DcsIntelSlowSpeech ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
+                        @onclick="() => Store.Config.DcsIntelSlowSpeech = !Store.Config.DcsIntelSlowSpeech">
+                    <span class="knob"></span>
+                </button>
+            </div>
+        </div>
+    </details>
+
+    <details class="card section">
+        <summary>
+            <span class="chev" aria-hidden="true">›</span>
+            <span class="section-name">The calls and their phrases</span>
+            <span class="badge @(Store.Config.DcsIntelEnabled ? "" : "muted")">@("bogey dope · picture · threat · declare · spike · alpha check")</span>
+        </summary>
+        <div class="section-body">
+            <div class="section-label">BOGEY DOPE, PICTURE, THREAT CHECK</div>
             <div class="row2">
                 <div class="field">
-                    <label>REPLY WHEN THE CALLER'S AIRCRAFT WASN'T FOUND</label>
-                    <input type="text" @bind="Store.Config.DcsIntelThreatCircleNoPilotReply" disabled="@ThreatCircleDisabled" />
+                    <label>BOGEY DOPE TRIGGERS (comma separated)</label>
+                    <input type="text" @bind="BogeyDopeTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                </div>
+                <div class="field">
+                    <label>BULLSEYE TRIGGERS</label>
+                    <input type="text" @bind="BullseyeTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
                     <div class="hint">
-                        A circle is centred on the caller's aircraft, so without it there is nothing to
-                        centre on — same name-matching problem as a BRAA call.
+                        Not a request of its own: a word a pilot adds to one — "bogey dope bullseye" — to get
+                        the answer from the bullseye instead of from their own aircraft.
+                    </div>
+                </div>
+            </div>
+            <div class="row2">
+                <div class="field">
+                    <label>PICTURE TRIGGERS</label>
+                    <input type="text" @bind="PictureTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                </div>
+                <div class="field">
+                    <label>THREAT TRIGGERS</label>
+                    <input type="text" @bind="ThreatTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                </div>
+            </div>
+
+
+            <div class="section-label">DECLARE AND SPIKE</div>
+            <div class="row2">
+                <div class="field">
+                    <label>DECLARE TRIGGERS</label>
+                    <input type="text" @bind="DeclareTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                    <div class="hint">
+                        "Overlord, declare bullseye zero three zero for four five." Says what sits at that
+                        point: <em>hostile</em>, <em>friendly</em>, <em>furball</em> or <em>clean</em>. Say
+                        "bullseye" and the point is measured from the bullseye; leave it out and it is
+                        measured from your own aircraft.
                     </div>
                 </div>
                 <div class="field">
-                    <label>REPLY WHEN TOO MANY CIRCLES ARE ACTIVE</label>
-                    <input type="text" @bind="Store.Config.DcsIntelThreatCircleBusyReply" disabled="@ThreatCircleDisabled" />
-                    <div class="hint">Said rather than silently ignoring the request.</div>
+                    <label>SPIKE TRIGGERS</label>
+                    <input type="text" @bind="SpikeTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                    <div class="hint">
+                        "Overlord, spike two seven zero." Names the nearest contact within
+                        @($"{TacticalCalls.SpikeConeDegrees:0}")° of that bearing, and says
+                        <em>buddy spike</em> when it turns out to be one of ours.
+                    </div>
+                </div>
+            </div>
+
+            <div class="row2">
+                <div class="field">
+                    <label>REPLY WHEN A DECLARE HAS NO POINT</label>
+                    <input type="text" @bind="Store.Config.DcsIntelDeclareNoPointReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                    <div class="hint">
+                        Used when no bearing and range could be read out of the transmission. Better than a
+                        verdict about a point the bot had to guess.
+                    </div>
+                </div>
+                <div class="field">
+                    <label>REPLY WHEN A SPIKE HAS NO BEARING</label>
+                    <input type="text" @bind="Store.Config.DcsIntelSpikeNoBearingReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                </div>
+            </div>
+
+
+            <div class="section-label">ALPHA CHECK</div>
+            <div class="row2">
+                <div class="field">
+                    <label>ALPHA CHECK TRIGGERS</label>
+                    <input type="text" @bind="AlphaCheckTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                    <div class="hint">
+                        "Overlord, Punch 1-1, alpha check bullseye." Answers the caller's own position as a
+                        bearing, range and altitude from the bullseye — how a pilot confirms their navigation
+                        still agrees with everyone else's.
+                    </div>
+                </div>
+                <div class="field">
+                    <label>REPLY WHEN THE CALLER CANNOT BE FOUND</label>
+                    <input type="text" @bind="Store.Config.DcsIntelNoPositionReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                    <div class="hint">
+                        Used for an alpha check when the SRS name cannot be matched to a unit in the mission —
+                        usually a name mismatch rather than a missing aircraft.
+                    </div>
+                </div>
+            </div>
+
+
+            <div class="section-label">WHEN NOTHING COMES BACK</div>
+            <div class="row2">
+                <div class="field">
+                    <label>REPLY WHEN NOTHING IS FOUND</label>
+                    <input type="text" @bind="Store.Config.DcsIntelNoContactsReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                </div>
+                <div class="field">
+                    <label>REPLY WHEN MISSION DATA IS UNAVAILABLE</label>
+                    <input type="text" @bind="Store.Config.DcsIntelUnavailableReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
                 </div>
             </div>
         </div>
-    </div>
+    </details>
+
+    <details class="card section">
+        <summary>
+            <span class="chev" aria-hidden="true">›</span>
+            <span class="section-name">Check in, check out, say again</span>
+            <span class="badge @(Store.Config.DcsIntelEnabled ? "" : "muted")">@CheckInBadge</span>
+        </summary>
+        <div class="section-body">
+            <div class="row2">
+                <div class="field">
+                    <label>CHECK IN TRIGGERS</label>
+                    <input type="text" @bind="CheckInTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                    <div class="hint">
+                        "Overlord, Punch 1-1 checking in." A courtesy on a real net — and here the switch
+                        for the bot's unprompted calls, if the box below is ticked.
+                    </div>
+                </div>
+                <div class="field">
+                    <label>CHECK OUT TRIGGERS</label>
+                    <input type="text" @bind="CheckOutTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                    <div class="hint">
+                        Going off station also drops any threat circle running for that pilot on that radio.
+                    </div>
+                </div>
+            </div>
+
+            <div class="row2">
+                <div class="field">
+                    <label>CHECK IN REPLY</label>
+                    <input type="text" @bind="Store.Config.DcsIntelCheckInReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                    <div class="hint"><code>{pilot}</code> is replaced by the caller's name.</div>
+                </div>
+                <div class="field">
+                    <label>CHECK OUT REPLY</label>
+                    <input type="text" @bind="Store.Config.DcsIntelCheckOutReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                </div>
+            </div>
+
+            <div class="row2">
+                <div class="field">
+                    <div class="check">
+                        <input type="checkbox" id="checkInGate" @bind="Store.Config.DcsIntelCheckInGatesCalls"
+                               disabled="@(!Store.Config.DcsIntelEnabled)" />
+                        <label for="checkInGate">ONLY CALL PILOTS WHO HAVE CHECKED IN</label>
+                    </div>
+                    <div class="hint">
+                        Applies to the bot's one unprompted transmission, the threat circle warning. Off by
+                        default: a pilot who never learns the phrase would otherwise lose a warning they
+                        used to get, and lose it silently. Asking for a threat circle counts as checking in.
+                    </div>
+                </div>
+                <div class="field">
+                    <label>SAY AGAIN TRIGGERS</label>
+                    <input type="text" @bind="SayAgainTriggers" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                    <div class="hint">
+                        Repeats the last thing this pilot was told — any reply, not only a tactical one.
+                        Answered on every radio, and without touching DCS at all.
+                    </div>
+                </div>
+            </div>
+
+            <div class="row2">
+                <div class="field">
+                    <label>REPLY WHEN THERE IS NOTHING TO REPEAT</label>
+                    <input type="text" @bind="Store.Config.DcsIntelNothingToRepeatReply" disabled="@(!Store.Config.DcsIntelEnabled)" />
+                </div>
+                <div class="field"></div>
+            </div>
+        </div>
+    </details>
+
+    <details class="card section">
+        <summary>
+            <span class="chev" aria-hidden="true">›</span>
+            <span class="section-name">Threat circle (standing watch)</span>
+            <span class="badge @(Store.Config.DcsIntelThreatCircleEnabled ? "" : "muted")">@ThreatCircleBadge</span>
+        </summary>
+        <div class="section-body">
+            <div class="toggle-row" style="margin-top:0">
+                <span>Pilots can ask for a threat circle</span>
+                <button class="toggle @(Store.Config.DcsIntelThreatCircleEnabled ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
+                        @onclick="() => Store.Config.DcsIntelThreatCircleEnabled = !Store.Config.DcsIntelThreatCircleEnabled">
+                    <span class="knob"></span>
+                </button>
+            </div>
+            <div style="font-size:11.5px;color:var(--muted);margin-bottom:12px">
+                A pilot asks for "threat circle forty miles" and the bot keeps watching a circle of that
+                radius <b>around their own aircraft</b> — it moves with them — warning them on this
+                frequency as soon as a hostile aircraft or helicopter enters it. Every contact is
+                reported once per circle. After that the circle stays with the fight: <b>merged</b> when a
+                jet is on top of them, <b>faded</b> when a contact drops off the scope, <b>splash</b> when
+                one goes down.
+            </div>
+
+            <div style="opacity:@(Store.Config.DcsIntelThreatCircleEnabled && Store.Config.DcsIntelEnabled ? "1" : "0.5")">
+                <div class="row3">
+                    <div class="field">
+                        <label>DEFAULT RADIUS (NM)</label>
+                        <input type="number" step="5" min="1" @bind="Store.Config.DcsIntelThreatCircleDefaultRadiusNm" disabled="@ThreatCircleDisabled" />
+                        <div class="hint">Used when the pilot names no radius.</div>
+                    </div>
+                    <div class="field">
+                        <label>MAX RADIUS (NM)</label>
+                        <input type="number" step="10" min="1" @bind="Store.Config.DcsIntelThreatCircleMaxRadiusNm" disabled="@ThreatCircleDisabled" />
+                    </div>
+                    <div class="field">
+                        <label>SWEEP INTERVAL (SECONDS)</label>
+                        <input type="number" min="5" max="300" @bind="Store.Config.DcsIntelThreatCirclePollSeconds" disabled="@ThreatCircleDisabled" />
+                        <div class="hint">The hostile picture is read once for all circles; each circle adds its own aircraft.</div>
+                    </div>
+                </div>
+
+                <div class="row3">
+                    <div class="field">
+                        <label>EXPIRES AFTER (MINUTES)</label>
+                        <input type="number" min="1" @bind="Store.Config.DcsIntelThreatCircleDurationMinutes" disabled="@ThreatCircleDisabled" />
+                    </div>
+                    <div class="field">
+                        <label>MAX CIRCLES AT ONCE</label>
+                        <input type="number" min="1" max="32" @bind="Store.Config.DcsIntelThreatCircleMaxActive" disabled="@ThreatCircleDisabled" />
+                    </div>
+                    <div class="field">
+                        <label>MAX WARNINGS PER SWEEP</label>
+                        <input type="number" min="1" max="10" @bind="Store.Config.DcsIntelThreatCircleMaxAlertsPerSweep" disabled="@ThreatCircleDisabled" />
+                        <div class="hint">The rest follow on later sweeps.</div>
+                    </div>
+                </div>
+
+                <div class="toggle-row">
+                    <div>
+                        <div>"Merged" when a hostile jet is on top of the pilot</div>
+                        <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                            Once per contact, at most every 30 seconds, never for helicopters.
+                        </div>
+                    </div>
+                    <button class="toggle @(Store.Config.DcsIntelThreatCircleMergedCalls ? "on" : "")" disabled="@ThreatCircleDisabled"
+                            @onclick="() => Store.Config.DcsIntelThreatCircleMergedCalls = !Store.Config.DcsIntelThreatCircleMergedCalls">
+                        <span class="knob"></span>
+                    </button>
+                </div>
+
+                <div class="row3">
+                    <div class="field">
+                        <label>MERGED WITHIN (NM)</label>
+                        <input type="number" step="0.5" min="0.5" max="10" @bind="Store.Config.DcsIntelThreatCircleMergedRangeNm" disabled="@MergedDisabled" />
+                        <div class="hint">The same visual arena.</div>
+                    </div>
+                    <div class="field">
+                        <label>CLOSE RANGE (NM)</label>
+                        <input type="number" step="1" min="1" max="50" @bind="Store.Config.DcsIntelThreatCircleCloseRangeNm" disabled="@MergedDisabled" />
+                        <div class="hint">With a jet this close the circle is swept faster.</div>
+                    </div>
+                    <div class="field">
+                        <label>SWEEP INTERVAL AT CLOSE RANGE (SECONDS)</label>
+                        <input type="number" min="2" max="60" @bind="Store.Config.DcsIntelThreatCircleClosePollSeconds" disabled="@MergedDisabled" />
+                        <div class="hint">Two jets close ten miles in well under a minute.</div>
+                    </div>
+                </div>
+
+                <div class="toggle-row">
+                    <div>
+                        <div>"Faded" when a contact drops off the scope</div>
+                        <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                            Radar contact lost, with where it was last seen — not a kill. If it comes back, it is a new threat.
+                        </div>
+                    </div>
+                    <button class="toggle @(Store.Config.DcsIntelThreatCircleFadedCalls ? "on" : "")" disabled="@ThreatCircleDisabled"
+                            @onclick="() => Store.Config.DcsIntelThreatCircleFadedCalls = !Store.Config.DcsIntelThreatCircleFadedCalls">
+                        <span class="knob"></span>
+                    </button>
+                </div>
+
+                <div class="row3">
+                    <div class="field">
+                        <label>FADED AFTER (SECONDS)</label>
+                        <input type="number" min="10" max="600" @bind="Store.Config.DcsIntelThreatCircleFadedSeconds"
+                               disabled="@(ThreatCircleDisabled || !Store.Config.DcsIntelThreatCircleFadedCalls)" />
+                    </div>
+                </div>
+
+                <div class="toggle-row">
+                    <div>
+                        <div>"Splash" when one goes down</div>
+                        <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                            For a contact the pilot was warned about, whoever shot it — and "good kill" for any
+                            hostile aircraft the pilot shot down. From DCS's kill and crash events.
+                        </div>
+                    </div>
+                    <button class="toggle @(Store.Config.DcsIntelThreatCircleSplashCalls ? "on" : "")" disabled="@ThreatCircleDisabled"
+                            @onclick="() => Store.Config.DcsIntelThreatCircleSplashCalls = !Store.Config.DcsIntelThreatCircleSplashCalls">
+                        <span class="knob"></span>
+                    </button>
+                </div>
+
+                <div class="row2">
+                    <div class="field">
+                        <label>START TRIGGERS</label>
+                        <input type="text" @bind="ThreatCircleTriggers" disabled="@ThreatCircleDisabled" />
+                    </div>
+                    <div class="field">
+                        <label>CANCEL TRIGGERS</label>
+                        <input type="text" @bind="ThreatCircleCancelTriggers" disabled="@ThreatCircleDisabled" />
+                    </div>
+                </div>
+
+                <div class="row2">
+                    <div class="field">
+                        <label>REPLY WHEN THE CIRCLE WAS CANCELLED</label>
+                        <input type="text" @bind="Store.Config.DcsIntelThreatCircleCancelledReply" disabled="@ThreatCircleDisabled" />
+                    </div>
+                    <div class="field">
+                        <label>REPLY WHEN NOTHING WAS RUNNING</label>
+                        <input type="text" @bind="Store.Config.DcsIntelThreatCircleNoneActiveReply" disabled="@ThreatCircleDisabled" />
+                        <div class="hint">A cancel call from a pilot who has no circle armed.</div>
+                    </div>
+                </div>
+
+                <div class="row2">
+                    <div class="field">
+                        <label>REPLY WHEN THE CALLER'S AIRCRAFT WASN'T FOUND</label>
+                        <input type="text" @bind="Store.Config.DcsIntelThreatCircleNoPilotReply" disabled="@ThreatCircleDisabled" />
+                        <div class="hint">
+                            A circle is centred on the caller's aircraft, so without it there is nothing to
+                            centre on — same name-matching problem as a BRAA call.
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label>REPLY WHEN TOO MANY CIRCLES ARE ACTIVE</label>
+                        <input type="text" @bind="Store.Config.DcsIntelThreatCircleBusyReply" disabled="@ThreatCircleDisabled" />
+                        <div class="hint">Said rather than silently ignoring the request.</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </details>
+
+    <details class="card section">
+        <summary>
+            <span class="chev" aria-hidden="true">›</span>
+            <span class="section-name">Friendly positions ("where is Springfield 2-1?")</span>
+            <span class="badge @(Store.Config.DcsIntelFriendlyPositionEnabled ? "" : "muted")">@(Store.Config.DcsIntelFriendlyPositionEnabled ? "on" : "off")</span>
+        </summary>
+        <div class="section-body">
+            <div class="toggle-row" style="margin-top:0">
+                <span>Answer "where is …" calls</span>
+                <button class="toggle @(Store.Config.DcsIntelFriendlyPositionEnabled ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
+                        @onclick="() => Store.Config.DcsIntelFriendlyPositionEnabled = !Store.Config.DcsIntelFriendlyPositionEnabled">
+                    <span class="knob"></span>
+                </button>
+            </div>
+
+            <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:8px 0">
+                <div style="font-size:11.5px;color:var(--accent)">
+                    <strong>Off by default, and that is a decision about your server rather than a setting.</strong>
+                    A bot that reads out any player's position on request changes how a PvP server plays. Only
+                    <em>human players on the caller's own side</em> are ever reported, and a caller whose coalition
+                    cannot be determined from the SRS client list — a spectator, for instance — is refused outright.
+                    Assign it to specific frequencies on CH4 if you want it on a squadron channel only.
+                </div>
+            </div>
+
+            <div class="field">
+                <label>TRIGGERS (comma separated)</label>
+                <input type="text" @bind="FriendlyPositionTriggers" disabled="@FriendlyDisabled" />
+                <div class="hint">
+                    Whatever follows the phrase is taken as the aircraft being asked about, so these belong at
+                    the front of a name: "where is <em>Springfield 2-1</em>". That is how a transmission naming
+                    two pilots — the caller and the target — stays answerable at all.
+                </div>
+            </div>
+
+            <div class="row2">
+                <div class="field">
+                    <label>REPLY WHEN THE NAMED PILOT ISN'T FOUND</label>
+                    <input type="text" @bind="Store.Config.DcsIntelFriendlyNotFoundReply" disabled="@FriendlyDisabled" />
+                    <div class="hint"><code>{pilot}</code> is replaced with the name as it was said. Repeating it
+                    back is what tells the caller it was a name problem, not a missing aircraft.</div>
+                </div>
+                <div class="field">
+                    <label>REPLY WHEN NOBODY WAS NAMED</label>
+                    <input type="text" @bind="Store.Config.DcsIntelFriendlyNoNameReply" disabled="@FriendlyDisabled" />
+                    <div class="hint">For "Overlord, where is he?" — a different situation from a name that can't be found.</div>
+                </div>
+            </div>
+
+            <div class="field">
+                <label>REPLY WHEN THE CALLER'S COALITION IS UNKNOWN</label>
+                <input type="text" @bind="Store.Config.DcsIntelFriendlyNoCoalitionReply" disabled="@FriendlyDisabled" />
+            </div>
+
+            <div class="toggle-row">
+                <div>
+                    <div>Also say the friendly's heading</div>
+                    <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                        Where they are is only half of a rejoin. Aspect is deliberately never given — that
+                        describes a contact closing on you, which is a question about an enemy.
+                    </div>
+                </div>
+                <button class="toggle @(Store.Config.DcsIntelFriendlySayHeading ? "on" : "")" disabled="@FriendlyDisabled"
+                        @onclick="() => Store.Config.DcsIntelFriendlySayHeading = !Store.Config.DcsIntelFriendlySayHeading">
+                    <span class="knob"></span>
+                </button>
+            </div>
+        </div>
+    </details>
+
+    <details class="card section">
+        <summary>
+            <span class="chev" aria-hidden="true">›</span>
+            <span class="section-name">High value ground targets ("target near waypoint three")</span>
+            <span class="badge @(Store.Config.DcsTargetEnabled ? "" : "muted")">@(Store.Config.DcsTargetEnabled ? "on" : "off")</span>
+        </summary>
+        <div class="section-body">
+            <div class="toggle-row" style="margin-top:0">
+                <span>Answer ground target calls</span>
+                <button class="toggle @(Store.Config.DcsTargetEnabled ? "on" : "")" disabled="@(!Store.Config.DcsIntelEnabled)"
+                        @onclick="() => Store.Config.DcsTargetEnabled = !Store.Config.DcsTargetEnabled">
+                    <span class="knob"></span>
+                </button>
+            </div>
+
+            <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:8px 0">
+                <div style="font-size:11.5px;color:var(--accent)">
+                    <strong>Off by default: DCS-gRPC sees every unit, not what anybody has scouted.</strong>
+                    So the mission decides what pilots may know — ground groups and static objects whose names start
+                    with a prefix below, and, if you allow it, SAM sites. One target per answer, the most dangerous:
+                    the longest SAM reach, then the nearest. Never aircraft; those are the threat circle's.
+                    With coordinates in the format the pilot's aircraft takes, on screen and as a map mark for their flight.
+                </div>
+            </div>
+
+            <div class="row2">
+                <div class="field">
+                    <label>TARGET TRIGGERS</label>
+                    <input type="text" @bind="TargetTriggers" disabled="@TargetDisabled" />
+                    <div class="hint">Near the pilot, unless the call names a waypoint ("near waypoint three",
+                    "steerpoint three") or the route.</div>
+                </div>
+                <div class="field">
+                    <label>ROUTE TRIGGERS</label>
+                    <input type="text" @bind="TargetRouteTriggers" disabled="@TargetDisabled" />
+                    <div class="hint">In the same call: along every waypoint of the flight plan, naming the one it is near.</div>
+                </div>
+            </div>
+
+            <div class="row2">
+                <div class="field">
+                    <label>NAME PREFIXES THAT MARK A TARGET</label>
+                    <input type="text" @bind="TargetPrefixes" disabled="@TargetDisabled" />
+                    <div class="hint">Groups and static objects named like this in the mission editor ("HVT-Command Post").
+                    The rest of the name is what is said.</div>
+                </div>
+                <div class="field">
+                    <label>EXTRA SAM LAUNCHERS</label>
+                    <input type="text" @bind="TargetExtraSams" disabled="@TargetDisabled" />
+                    <div class="hint">For asset packs: <code>DCS type=NATO name=reach in NM</code>, comma separated.</div>
+                </div>
+            </div>
+
+            <div class="toggle-row">
+                <div>
+                    <div>SAM sites count without a prefix</div>
+                    <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                        Any ground group with a launcher of a known SAM system — SA-2 to SA-19, Hawk, Patriot, NASAMS,
+                        Roland, Rapier and the rest. Radars alone do not make a site.
+                    </div>
+                </div>
+                <button class="toggle @(Store.Config.DcsTargetIncludeSamSites ? "on" : "")" disabled="@TargetDisabled"
+                        @onclick="() => Store.Config.DcsTargetIncludeSamSites = !Store.Config.DcsTargetIncludeSamSites">
+                    <span class="knob"></span>
+                </button>
+            </div>
+
+            <div class="row3">
+                <div class="field">
+                    <label>"NEAR ME" RADIUS (NM)</label>
+                    <input type="number" step="5" min="1" @bind="Store.Config.DcsTargetNearMeRadiusNm" disabled="@TargetDisabled" />
+                </div>
+                <div class="field">
+                    <label>WAYPOINT RADIUS (NM)</label>
+                    <input type="number" step="1" min="1" @bind="Store.Config.DcsTargetNearWaypointRadiusNm" disabled="@TargetDisabled" />
+                </div>
+                <div class="field">
+                    <label>DEFAULT COORDINATE FORMAT</label>
+                    <select @bind="Store.Config.DcsTargetDefaultCoordinateFormat" disabled="@TargetDisabled">
+                        <option value="DDM">DDM — N 42°10.512'</option>
+                        <option value="DMS">DMS — N 42°10'31"</option>
+                        <option value="MGRS">MGRS — 37T GG 16618 09774</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="field">
+                <label>COORDINATE FORMAT PER AIRCRAFT</label>
+                <input type="text" @bind="TargetFormats" disabled="@TargetDisabled" />
+                <div class="hint"><code>DCS type=DMS|DDM|MGRS</code>, comma separated — the way that aircraft's navigation
+                system wants them typed in. Types not listed get the default.</div>
+            </div>
+
+            <div class="toggle-row">
+                <div>
+                    <div>Coordinates on screen for the asking flight</div>
+                    <div style="font-size:11px;color:var(--faint);margin-top:3px">To read them off rather than copy them down from the radio.</div>
+                </div>
+                <button class="toggle @(Store.Config.DcsTargetSendText ? "on" : "")" disabled="@TargetDisabled"
+                        @onclick="() => Store.Config.DcsTargetSendText = !Store.Config.DcsTargetSendText">
+                    <span class="knob"></span>
+                </button>
+            </div>
+
+            <div class="toggle-row">
+                <div>
+                    <div>A map mark on the target for the asking flight</div>
+                    <div style="font-size:11px;color:var(--faint);margin-top:3px">Read-only, seen by that flight only; their next answer replaces it.</div>
+                </div>
+                <button class="toggle @(Store.Config.DcsTargetMarkOnMap ? "on" : "")" disabled="@TargetDisabled"
+                        @onclick="() => Store.Config.DcsTargetMarkOnMap = !Store.Config.DcsTargetMarkOnMap">
+                    <span class="knob"></span>
+                </button>
+            </div>
+
+            <div class="row2">
+                <div class="field">
+                    <label>REPLY WHEN NO TARGET IS KNOWN THERE</label>
+                    <input type="text" @bind="Store.Config.DcsTargetNoneReply" disabled="@TargetDisabled" />
+                </div>
+                <div class="field">
+                    <label>REPLY WHEN THE FLIGHT PLAN IS MISSING</label>
+                    <input type="text" @bind="Store.Config.DcsTargetNoRouteReply" disabled="@TargetDisabled" />
+                    <div class="hint">Waypoints come from the mission through Eval — <code>evalEnabled = true</code>
+                    on the DCS-gRPC server. "Near me" works without it.</div>
+                </div>
+            </div>
+        </div>
+    </details>
 
     <div class="card">
         <div class="card-head" style="margin-bottom:8px">
@@ -668,7 +824,6 @@
             <div class="log-tail" style="margin-top:10px;user-select:text">@_intelResult</div>
         }
     </div>
-
 </div>
 }
 
@@ -678,50 +833,55 @@
 
 <h1>AIRFIELD &amp; TAXI</h1>
 <p style="color:var(--muted);font-size:11.5px;margin-top:-8px;margin-bottom:16px">
-    What the tower answers from the running mission: runway in use, ATIS, divert, and taxi
-    instructions to the runway or to a stand — with a test button for each. Answered on the radios
-    whose role covers airfield calls (CH4).
+    What the tower answers from the running mission: runway in use and ATIS, divert, and taxi
+    instructions to the runway or to a stand. Each opens on a click and says in its head what is
+    set; the test at the bottom shows a reply without transmitting. Answered on the radios whose role
+    covers airfield calls (CH4).
 </p>
 
-    <!-- ---------------- Airfield: runway in use and ATIS ---------------- -->
-
-    <div class="card">
-        <div class="toggle-row" style="margin:0 0 4px 0">
-            <div>
-                <div>Answer "runway in use" and ATIS calls</div>
-                <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                    Live wind, temperature and pressure, plus the runway the wind actually favours.
-                </div>
-            </div>
-            <button class="toggle @(Store.Config.DcsAirfieldEnabled ? "on" : "")" @onclick="() => Store.Config.DcsAirfieldEnabled = !Store.Config.DcsAirfieldEnabled">
-                <span class="knob"></span>
-            </button>
+<div class="toggle-row">
+    <div>
+        <div>Answer "runway in use" and ATIS calls</div>
+        <div style="font-size:11px;color:var(--faint);margin-top:3px">
+            Live wind, temperature and pressure, plus the runway the wind actually favours.
         </div>
+    </div>
+    <button class="toggle @(Store.Config.DcsAirfieldEnabled ? "on" : "")" @onclick="() => Store.Config.DcsAirfieldEnabled = !Store.Config.DcsAirfieldEnabled">
+        <span class="knob"></span>
+    </button>
+</div>
 
-        @if (Store.Config.DcsAirfieldEnabled)
-        {
-            <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:8px 0">
-                <div style="font-size:11.5px;color:var(--amber);font-weight:600;margin-bottom:4px">
-                    Needs one setting on the DCS-gRPC server
-                </div>
-                <div style="font-size:11px;color:var(--muted)">
-                    Runway headings come from <code>Airbase.getRunways()</code>, which DCS-gRPC only exposes
-                    through its <code>Eval</code> method — and that is <strong>disabled by default</strong>.
-                    Add the line <code>evalEnabled = true</code> to <code>Saved Games\DCS\Config\dcs-grpc.lua</code>
-                    on the DCS machine (create the file if it does not exist; on a dedicated server the server's
-                    Saved Games folder, e.g. <code>DCS.server</code>) and restart the mission. Without it the
-                    weather still works and the runway is reported as unknown.
-                    <br /><br />
-                    The bot only runs fixed, read-only Lua built into the code — nothing a pilot says ever
-                    reaches it: the runway query, cached for the whole mission, and the airfield query for
-                    taxi requests (at most every 30 seconds, while pilots ask) and for
-                    <code>Darkstar.exe --taxi-check</code>.
-                    <br /><br />
-                    Taxi networks are not in DCS-gRPC at all: they are read from the DCS installation, see
-                    <em>DCS installation folder</em> under Server &amp; test.
-                </div>
-            </div>
+@if (Store.Config.DcsAirfieldEnabled)
+{
+    <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:8px 0">
+        <div style="font-size:11.5px;color:var(--amber);font-weight:600;margin-bottom:4px">
+            Needs one setting on the DCS-gRPC server
+        </div>
+        <div style="font-size:11px;color:var(--muted)">
+            Runway headings come from <code>Airbase.getRunways()</code>, which DCS-gRPC only exposes
+            through its <code>Eval</code> method — and that is <strong>disabled by default</strong>.
+            Add the line <code>evalEnabled = true</code> to <code>Saved Games\DCS\Config\dcs-grpc.lua</code>
+            on the DCS machine (create the file if it does not exist; on a dedicated server the server's
+            Saved Games folder, e.g. <code>DCS.server</code>) and restart the mission. Without it the
+            weather still works and the runway is reported as unknown.
+            <br /><br />
+            The bot only runs fixed, read-only Lua built into the code — nothing a pilot says ever
+            reaches it: the runway query, cached for the whole mission, and the airfield query for
+            taxi requests (at most every 30 seconds, while pilots ask) and for
+            <code>Darkstar.exe --taxi-check</code>.
+            <br /><br />
+            Taxi networks are not in DCS-gRPC at all: they are read from the DCS installation, see
+            <em>DCS installation folder</em> under Server &amp; test.
+        </div>
+    </div>
 
+    <details class="card section">
+        <summary>
+            <span class="chev" aria-hidden="true">›</span>
+            <span class="section-name">Runway in use and ATIS</span>
+            <span class="badge">@(AirfieldBadge)</span>
+        </summary>
+        <div class="section-body">
             <div class="row2">
                 <div class="field">
                     <label>RUNWAY TRIGGERS</label>
@@ -735,39 +895,6 @@
                 </div>
             </div>
 
-            <div class="row2">
-                <div class="field">
-                    <label>DIVERT TRIGGERS</label>
-                    <input type="text" @bind="AirfieldVectorTriggers" />
-                    <div class="hint">
-                        "Overlord, vector to nearest." Answers with bearing, range and field
-                        elevation — checked before the ATIS triggers, because a pilot asking where
-                        to land does not want the weather. No TACAN channel and no tower frequency:
-                        DCS-gRPC does not expose them, and a made-up one sends a pilot who is
-                        already in trouble to tune a dead radio.
-                    </div>
-                </div>
-                <div class="field">
-                    <label>HOW MANY AIRFIELDS TO OFFER</label>
-                    <input type="number" step="1" min="1" max="5" @bind="Store.Config.DcsAirfieldVectorCount" />
-                    <div class="hint">
-                        One is an answer; two gives a choice when the nearest field is behind you.
-                        The field elevation is only given for the nearest.
-                    </div>
-                </div>
-            </div>
-
-            <div class="row2">
-                <div class="field">
-                    <label>REPLY WHEN NO AIRFIELD IS IN RANGE</label>
-                    <input type="text" @bind="Store.Config.DcsAirfieldNoVectorReply" />
-                    <div class="hint">
-                        Bounded by the maximum distance below. A field the pilot named by its own
-                        name is answered regardless of how far away it is.
-                    </div>
-                </div>
-                <div class="field"></div>
-            </div>
 
             <div class="field" style="max-width:460px">
                 <label>ALTIMETER SETTING</label>
@@ -820,91 +947,145 @@
                     <input type="text" @bind="Store.Config.DcsAirfieldUnavailableReply" />
                 </div>
             </div>
+        </div>
+    </details>
 
-            <div class="card" style="margin:10px 0">
-                <div class="card-head">
-                    <span style="font-size:12.5px;color:var(--text)">Taxi instructions</span>
-                    <span class="spacer"></span>
-                    <label class="switch">
-                        <input type="checkbox" @bind="Store.Config.DcsTaxiEnabled" />
-                        <span>Answer taxi requests</span>
-                    </label>
-                </div>
-                <div class="hint" style="margin-bottom:10px">
-                    <em>"Request taxi"</em> gets the way to the holding point of the runway in use (the same
-                    runway the runway call names), <em>"taxi to parking"</em> the way to the nearest free stand.
-                    Said without taxiway names, which DCS does not have: the distance, the first turn, and every
-                    runway on the way with where to hold short — a run along a runway is a backtrack. The routes
-                    come from the map's taxiway networks in the DCS installation on this machine; without them
-                    the instruction still goes out, without the route. Check a map with
-                    <code>Darkstar.exe --taxi-check</code>.
-                </div>
-                <div class="row3">
-                    <div class="field">
-                        <label>TAXI TRIGGERS</label>
-                        <input type="text" @bind="TaxiRequestTriggers" />
-                        <div class="hint">To the runway in use.</div>
-                    </div>
-                    <div class="field">
-                        <label>PARKING TRIGGERS</label>
-                        <input type="text" @bind="TaxiParkingTriggers" />
-                        <div class="hint">To a free stand. Checked before the taxi triggers.</div>
-                    </div>
-                    <div class="field">
-                        <label>SAY AGAIN TAXI TRIGGERS</label>
-                        <input type="text" @bind="TaxiSayAgainTriggers" />
-                        <div class="hint">The last instruction once more. Checked before the general "say again".</div>
+    <details class="card section">
+        <summary>
+            <span class="chev" aria-hidden="true">›</span>
+            <span class="section-name">Divert</span>
+            <span class="badge">@($"nearest {Math.Max(1, Store.Config.DcsAirfieldVectorCount)}")</span>
+        </summary>
+        <div class="section-body">
+            <div class="row2">
+                <div class="field">
+                    <label>DIVERT TRIGGERS</label>
+                    <input type="text" @bind="AirfieldVectorTriggers" />
+                    <div class="hint">
+                        "Overlord, vector to nearest." Answers with bearing, range and field
+                        elevation — checked before the ATIS triggers, because a pilot asking where
+                        to land does not want the weather. No TACAN channel and no tower frequency:
+                        DCS-gRPC does not expose them, and a made-up one sends a pilot who is
+                        already in trouble to tune a dead radio.
                     </div>
                 </div>
-                <div class="row3">
-                    <div class="field">
-                        <label>REPLY WHEN NOT ON THE GROUND AT A FIELD</label>
-                        <input type="text" @bind="Store.Config.DcsTaxiNotOnFieldReply" />
-                    </div>
-                    <div class="field">
-                        <label>REPLY WHEN THE AIRCRAFT WASN'T FOUND</label>
-                        <input type="text" @bind="Store.Config.DcsTaxiNoAircraftReply" />
-                    </div>
-                    <div class="field">
-                        <label>REPLY WHEN NOTHING IS ON FILE</label>
-                        <input type="text" @bind="Store.Config.DcsTaxiNothingToRepeatReply" />
+                <div class="field">
+                    <label>HOW MANY AIRFIELDS TO OFFER</label>
+                    <input type="number" step="1" min="1" max="5" @bind="Store.Config.DcsAirfieldVectorCount" />
+                    <div class="hint">
+                        One is an answer; two gives a choice when the nearest field is behind you.
+                        The field elevation is only given for the nearest.
                     </div>
                 </div>
             </div>
 
+            <div class="row2">
+                <div class="field">
+                    <label>REPLY WHEN NO AIRFIELD IS IN RANGE</label>
+                    <input type="text" @bind="Store.Config.DcsAirfieldNoVectorReply" />
+                    <div class="hint">
+                        Bounded by the maximum distance below. A field the pilot named by its own
+                        name is answered regardless of how far away it is.
+                    </div>
+                </div>
+                <div class="field"></div>
+            </div>
+        </div>
+    </details>
+
+    <details class="card section">
+        <summary>
+            <span class="chev" aria-hidden="true">›</span>
+            <span class="section-name">Taxi instructions</span>
+            <span class="badge @(Store.Config.DcsTaxiEnabled ? "" : "muted")">@((Store.Config.DcsTaxiEnabled ? "on" : "off"))</span>
+        </summary>
+        <div class="section-body">
+            <div style="margin-bottom:10px">
+                <label class="switch">
+                    <input type="checkbox" @bind="Store.Config.DcsTaxiEnabled" />
+                    <span>Answer taxi requests</span>
+                </label>
+            </div>
+            <div class="hint" style="margin-bottom:10px">
+                <em>"Request taxi"</em> gets the way to the holding point of the runway in use (the same
+                runway the runway call names), <em>"taxi to parking"</em> the way to the nearest free stand.
+                Said without taxiway names, which DCS does not have: the distance, the first turn, and every
+                runway on the way with where to hold short — a run along a runway is a backtrack. The routes
+                come from the map's taxiway networks in the DCS installation on this machine; without them
+                the instruction still goes out, without the route. Check a map with
+                <code>Darkstar.exe --taxi-check</code>.
+            </div>
             <div class="row3">
                 <div class="field">
-                    <label>REQUEST</label>
-                    <select @bind="_airfieldKind">
-                        <option value="RunwayInUse">Runway in use</option>
-                        <option value="Atis">ATIS</option>
-                        <option value="TaxiRequest">Request taxi (pilot's SRS name)</option>
-                        <option value="TaxiToParking">Taxi to parking (pilot's SRS name)</option>
-                    </select>
+                    <label>TAXI TRIGGERS</label>
+                    <input type="text" @bind="TaxiRequestTriggers" />
+                    <div class="hint">To the runway in use.</div>
                 </div>
                 <div class="field">
-                    <label>AIRFIELD (OR PILOT'S SRS NAME)</label>
-                    <input type="text" @bind="_airfieldQuery" placeholder="e.g. Batumi" />
+                    <label>PARKING TRIGGERS</label>
+                    <input type="text" @bind="TaxiParkingTriggers" />
+                    <div class="hint">To a free stand. Checked before the taxi triggers.</div>
                 </div>
                 <div class="field">
-                    <label>&nbsp;</label>
-                    <button class="btn" @onclick="RunAirfieldTest" disabled="@_airfieldTesting">
-                        <BtnIcon Name="reply" Busy="@_airfieldTesting" />
-                        <span>@(_airfieldTesting ? "Asking..." : "Show reply")</span>
-                    </button>
+                    <label>SAY AGAIN TAXI TRIGGERS</label>
+                    <input type="text" @bind="TaxiSayAgainTriggers" />
+                    <div class="hint">The last instruction once more. Checked before the general "say again".</div>
                 </div>
             </div>
-            <div class="hint" style="font-size:11px">
-                Naming an airfield asks about that one; leaving it empty and entering a pilot's SRS name
-                instead asks about the airfield nearest them. A taxi request needs the pilot's SRS name: the
-                route starts where their aircraft stands. Nothing is transmitted on SRS.
+            <div class="row3">
+                <div class="field">
+                    <label>REPLY WHEN NOT ON THE GROUND AT A FIELD</label>
+                    <input type="text" @bind="Store.Config.DcsTaxiNotOnFieldReply" />
+                </div>
+                <div class="field">
+                    <label>REPLY WHEN THE AIRCRAFT WASN'T FOUND</label>
+                    <input type="text" @bind="Store.Config.DcsTaxiNoAircraftReply" />
+                </div>
+                <div class="field">
+                    <label>REPLY WHEN NOTHING IS ON FILE</label>
+                    <input type="text" @bind="Store.Config.DcsTaxiNothingToRepeatReply" />
+                </div>
             </div>
-            @if (_airfieldResult != null)
-            {
-                <div class="log-tail" style="margin-top:10px;user-select:text">@_airfieldResult</div>
-            }
+        </div>
+    </details>
+
+    <div class="card">
+        <div class="card-head" style="margin-bottom:8px">
+            <span style="font-size:12.5px;color:var(--text)">Try a request without flying</span>
+        </div>
+        <div class="row3">
+            <div class="field">
+                <label>REQUEST</label>
+                <select @bind="_airfieldKind">
+                    <option value="RunwayInUse">Runway in use</option>
+                    <option value="Atis">ATIS</option>
+                    <option value="TaxiRequest">Request taxi (pilot's SRS name)</option>
+                    <option value="TaxiToParking">Taxi to parking (pilot's SRS name)</option>
+                </select>
+            </div>
+            <div class="field">
+                <label>AIRFIELD (OR PILOT'S SRS NAME)</label>
+                <input type="text" @bind="_airfieldQuery" placeholder="e.g. Batumi" />
+            </div>
+            <div class="field">
+                <label>&nbsp;</label>
+                <button class="btn" @onclick="RunAirfieldTest" disabled="@_airfieldTesting">
+                    <BtnIcon Name="reply" Busy="@_airfieldTesting" />
+                    <span>@(_airfieldTesting ? "Asking..." : "Show reply")</span>
+                </button>
+            </div>
+        </div>
+        <div class="hint" style="font-size:11px">
+            Naming an airfield asks about that one; leaving it empty and entering a pilot's SRS name
+            instead asks about the airfield nearest them. A taxi request needs the pilot's SRS name: the
+            route starts where their aircraft stands. Nothing is transmitted on SRS.
+        </div>
+        @if (_airfieldResult != null)
+        {
+            <div class="log-tail" style="margin-top:10px;user-select:text">@_airfieldResult</div>
         }
     </div>
+}
 
 }
 
@@ -1697,7 +1878,61 @@ else
         set => Store.Config.DcsIntelSayAgainTriggers = SplitTriggers(value);
     }
 
+    // The heads of the tactical page's sections: what is set, readable while they are closed.
+    private string AirfieldBadge =>
+        (Store.Config.DcsAirfieldPressureUnit switch
+        {
+            PressureUnit.Hectopascals => "QNH in hPa",
+            PressureUnit.InchesHg => "altimeter in inHg",
+            _ => "QNH and inHg",
+        }) + $" · at the field within {Store.Config.DcsAirfieldAtFieldNm:0.#} NM";
+
+    private string ContactSourceBadge
+    {
+        get
+        {
+            var mode = Store.Config.DcsIntelContactSource;
+            var noUnit = string.IsNullOrWhiteSpace(Store.Config.DcsIntelAwacsUnitName);
+            var source = mode switch
+            {
+                "AwacsOnly" => noUnit ? "AWACS only — no unit named" : "AWACS only",
+                "MissionDataOnly" => "mission data",
+                _ => noUnit ? "mission data" : "AWACS, then mission data",
+            };
+            return Store.Config.DcsIntelLiveUnitStream && mode != "AwacsOnly" ? source + " · live stream" : source;
+        }
+    }
+
+    private string WordingBadge
+    {
+        get
+        {
+            var parts = new List<string> { Store.Config.DcsIntelMagneticBearings ? "magnetic" : "true bearings" };
+            if (Store.Config.DcsIntelSayContactType) parts.Add("types");
+            if (Store.Config.DcsIntelIncludeHelicopters) parts.Add("helicopters");
+            if (Store.Config.DcsIntelSlowSpeech) parts.Add("slow numbers");
+            return string.Join(" · ", parts);
+        }
+    }
+
+    private string CheckInBadge => Store.Config.DcsIntelCheckInGatesCalls ? "calls only after check-in" : "check-in optional";
+
+    private string ThreatCircleBadge
+    {
+        get
+        {
+            if (!Store.Config.DcsIntelThreatCircleEnabled) return "off";
+            var calls = new List<string>();
+            if (Store.Config.DcsIntelThreatCircleMergedCalls) calls.Add("merged");
+            if (Store.Config.DcsIntelThreatCircleFadedCalls) calls.Add("faded");
+            if (Store.Config.DcsIntelThreatCircleSplashCalls) calls.Add("splash");
+            return calls.Count == 0 ? "warnings" : "warnings · " + string.Join(" · ", calls);
+        }
+    }
+
     private bool ThreatCircleDisabled => !Store.Config.DcsIntelEnabled || !Store.Config.DcsIntelThreatCircleEnabled;
+
+    private bool MergedDisabled => ThreatCircleDisabled || !Store.Config.DcsIntelThreatCircleMergedCalls;
 
     private bool FriendlyDisabled => !Store.Config.DcsIntelEnabled || !Store.Config.DcsIntelFriendlyPositionEnabled;
 
