@@ -170,9 +170,9 @@
     /// On the "not loaded" screen the picked folder is loaded straight away: there is nothing on
     /// screen to lose, and picking a folder there is the whole purpose of that screen.
     /// </summary>
-    private void BrowseFolder()
+    private async Task BrowseFolder()
     {
-        var picked = Picker.PickFolder("Select the folder holding the bot's config.json",
+        var picked = await Picker.PickFolderAsync("Select the folder holding the bot's config.json",
             Store.ConfigFolder);
 
         if (picked != null) Store.UseFolder(picked);

@@ -149,7 +149,12 @@ picked folder is only filled in — **Use this folder and load** still has to be
 "not loaded" screen it loads straight away, since there is nothing on screen to lose.
 
 Typing a path by hand works exactly as before. If a picker ever fails to open, the log says so and
-the text box is still there.
+the text box is still there. CH3's **Back up to file** and **Restore from file** use the same pickers
+(a save dialog and an open dialog for `.zip`).
+
+If anything in the editor fails in a way nothing else caught, the editor stays open, says so once in
+a message box, and writes the details to `%LOCALAPPDATA%\Darkstar\editor-errors.log` — the file to
+send along with a bug report.
 
 ---
 

@@ -9,6 +9,10 @@ public partial class App : Application
 {
     public App()
     {
+        // First of all: an exception nothing else caught is logged and, on the UI thread, survived,
+        // instead of closing the editor without a word. See EditorCrashLog.
+        EditorCrashLog.Install(this);
+
         // Numbers are formatted the same way on every machine. A frequency is "133.000 MHz"
         // whether the operator's Windows is English, German or Japanese: it is read off an F10
         // marker, typed into SRS and compared against config.json, none of which have a regional

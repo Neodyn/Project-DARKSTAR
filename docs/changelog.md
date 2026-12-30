@@ -4,6 +4,10 @@ All notable changes to this project are documented here. Format loosely follows 
 
 ## [Unreleased]
 
+### Fixed
+- **"Back up to file" closed the config editor without a backup.** Its save dialog was opened inside the WebView2 callback the click arrived in, a nested message loop WebView2 does not support. All pickers (Browse…, Back up to file, Restore from file) are now asynchronous: the dialog is queued on the UI thread and opens once the click has been handed back. A typed name without `.zip` gets it added.
+- **The editor no longer vanishes on an unexpected error.** An exception nothing else caught is written to `%LOCALAPPDATA%\Darkstar\editor-errors.log` and the editor's log; on the UI thread the editor stays open and says so once.
+
 ### Changed
 - **Config editor tidied up.** The long pages are now sections that open on a click and say in their head what is set, like CH4's — readable as an overview while closed; the search opens the section it lands in:
   - *CH8 Tactical replies*: the thirty-odd loose fields grouped into **Where the contacts come from** (source, AWACS unit, live stream), **How replies are worded**, **The calls and their phrases** (grouped by call), **Check in, check out, say again**; then **Threat circle**, **Friendly positions** and **High value ground targets**, each with its switch as the first line and its state in the head (e.g. *warnings · merged · faded · splash*).

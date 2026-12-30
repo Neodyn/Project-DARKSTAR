@@ -713,9 +713,9 @@
     }
 
 
-    private void BrowseWhisperModel()
+    private async Task BrowseWhisperModel()
     {
-        var picked = Picker.PickFile("Select a Whisper model file",
+        var picked = await Picker.PickFileAsync("Select a Whisper model file",
             Store.Config.WhisperModelPath, IPathPicker.Filters.WhisperModels);
 
         if (picked != null) Store.Config.WhisperModelPath = picked;
@@ -726,9 +726,9 @@
     /// ivector\, and the commonest way to get this setting wrong is to point it at a file inside
     /// that directory - or at the zip's outer folder, which holds only the model folder.
     /// </summary>
-    private void BrowseVoskModel()
+    private async Task BrowseVoskModel()
     {
-        var picked = Picker.PickFolder("Select the Vosk model folder", Store.Config.VoskModelPath);
+        var picked = await Picker.PickFolderAsync("Select the Vosk model folder", Store.Config.VoskModelPath);
         if (picked != null) Store.Config.VoskModelPath = picked;
     }
 

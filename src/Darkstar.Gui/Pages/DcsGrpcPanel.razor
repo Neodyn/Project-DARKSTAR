@@ -1640,9 +1640,9 @@ else
     /// A folder the search did not find: a server started with -w somewhere unusual, or on another
     /// drive. Its Scripts\Hooks or Darkstar\ChatBridge folder is accepted as well.
     /// </summary>
-    private void AddDcsFolder()
+    private async Task AddDcsFolder()
     {
-        var picked = Picker.PickFolder("Select the DCS server's Saved Games folder (e.g. Saved Games\\DCS.dcs_serverrelease)", null);
+        var picked = await Picker.PickFolderAsync("Select the DCS server's Saved Games folder (e.g. Saved Games\\DCS.dcs_serverrelease)", null);
         if (picked == null) return;
 
         var folder = ChatBridgeSetup.Inspect(ChatBridgeSetup.SavedGamesFolderOf(picked));
@@ -1740,17 +1740,17 @@ else
 
     private void ForgetDcsLookup() => _dcsLookup = null;
 
-    private void BrowseDcsInstallFolder()
+    private async Task BrowseDcsInstallFolder()
     {
-        var picked = Picker.PickFolder("Select the DCS installation folder (the one with bin\\DCS.exe)", Store.Config.DcsInstallFolder);
+        var picked = await Picker.PickFolderAsync("Select the DCS installation folder (the one with bin\\DCS.exe)", Store.Config.DcsInstallFolder);
         if (picked == null) return;
         Store.Config.DcsInstallFolder = picked;
         _dcsLookup = null;
     }
 
-    private void BrowseChatBridgeFolder()
+    private async Task BrowseChatBridgeFolder()
     {
-        var picked = Picker.PickFolder("Select the chat bridge folder (<server Saved Games>\\Darkstar\\ChatBridge)",
+        var picked = await Picker.PickFolderAsync("Select the chat bridge folder (<server Saved Games>\\Darkstar\\ChatBridge)",
             Store.Config.ChatBridgeFolder);
         if (picked != null) Store.Config.ChatBridgeFolder = picked;
     }

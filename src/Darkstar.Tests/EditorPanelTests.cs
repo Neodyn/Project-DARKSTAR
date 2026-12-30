@@ -203,7 +203,7 @@ internal static class EditorPanelTests
 
                 // The handler's body: from its signature to the closing brace of the method.
                 var method = Regex.Match(text,
-                    @"private void " + handler.Groups["method"].Value + @"\(\)\s*\{(?<body>.*?)\n    \}",
+                    @"private (?:void|async Task) " + handler.Groups["method"].Value + @"\(\)\s*\{(?<body>.*?)\n    \}",
                     RegexOptions.Singleline);
 
                 Check($"{handler.Groups["method"].Value} is declared", method.Success);
@@ -253,6 +253,27 @@ internal static class EditorPanelTests
                 !text.Contains("OpenFolderDialog", StringComparison.Ordinal)
                 && !text.Contains("OpenFileDialog", StringComparison.Ordinal));
         }
+
+        // A click reaches a panel inside WebView2's message callback; a modal dialog opened right
+        // there runs a message loop WebView2 does not support, and "Back up to file" closed the
+        // editor that way. The pickers are asynchronous and queue the dialog; every panel awaits them.
+        foreach (var file in Directory.GetFiles(PagesFolder, "*.razor"))
+        {
+            var text = File.ReadAllText(file);
+            var synchronous = Regex.Matches(text, @"Picker\.Pick(?:Folder|File|SaveFile)\(").Count;
+            var notAwaited = Regex.Matches(text, @"(?<!await )Picker\.Pick\w+Async\(").Count;
+            Check($"{Path.GetFileName(file)} awaits its pickers", synchronous == 0 && notAwaited == 0,
+                $"{synchronous} synchronous, {notAwaited} not awaited");
+        }
+
+        var picker = ReadSource("src/Darkstar.Gui/WindowsPathPicker.cs");
+        Check("the dialogs are queued on the dispatcher, not opened inside the click",
+            picker.Contains("await app.Dispatcher.InvokeAsync(dialog, DispatcherPriority.Normal)", StringComparison.Ordinal)
+            && !picker.Contains("app.Dispatcher.Invoke(dialog)", StringComparison.Ordinal));
+
+        Check("an exception nothing else caught is logged, not a silently closed editor",
+            ReadSource("src/Darkstar.Gui/App.xaml.cs").Contains("EditorCrashLog.Install(this);", StringComparison.Ordinal)
+            && ReadSource("src/Darkstar.Gui/EditorCrashLog.cs").Contains("e.Handled = true;", StringComparison.Ordinal));
 
         Check("the picker is injected as an interface",
             ReadSource("src/Darkstar.Gui/Pages/SpeechPanel.razor")

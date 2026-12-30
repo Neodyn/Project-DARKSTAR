@@ -139,9 +139,9 @@ else
 
 @code {
 
-    private void BrowseExe()
+    private async Task BrowseExe()
     {
-        var picked = Picker.PickFile("Select Darkstar.exe", _exePath, IPathPicker.Filters.Executables);
+        var picked = await Picker.PickFileAsync("Select Darkstar.exe", _exePath, IPathPicker.Filters.Executables);
         if (picked != null) _exePath = picked;
     }
 

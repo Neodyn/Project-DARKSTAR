@@ -9,6 +9,11 @@ namespace Darkstar.Gui;
 /// compile-checked there, which is most of what that harness is for. This way the panels depend on
 /// a handful of method signatures and the WPF code sits in one file beside them
 /// (<c>WindowsPathPicker</c>), registered in <c>App.xaml.cs</c>.
+///
+/// Asynchronous, and awaited by the panels: a click reaches a panel inside WebView2's message
+/// callback, and a modal dialog opened right there runs a message loop inside that callback - which
+/// WebView2 does not support. The dialog is therefore queued to open just after the click has been
+/// handed back, and the panel waits for its answer.
 /// </summary>
 public interface IPathPicker
 {
@@ -17,21 +22,21 @@ public interface IPathPicker
     /// Returns null when the dialog was cancelled or could not be shown - the caller leaves the
     /// field as it was.
     /// </summary>
-    string? PickFolder(string title, string? startAt);
+    Task<string?> PickFolderAsync(string title, string? startAt);
 
     /// <summary>
     /// Asks for an existing file. <paramref name="filter"/> is a Win32 dialog filter, e.g.
     /// <c>"Programs|*.exe|All files|*.*"</c>. <paramref name="startAt"/> may be a file or a
     /// folder; a file's own folder is used, and the file is preselected.
     /// </summary>
-    string? PickFile(string title, string? startAt, string filter);
+    Task<string?> PickFileAsync(string title, string? startAt, string filter);
 
     /// <summary>
     /// Asks where to write a new file, offering <paramref name="suggestedName"/> in
     /// <paramref name="startAt"/> (a folder). Windows asks before overwriting an existing file.
     /// Null when cancelled.
     /// </summary>
-    string? PickSaveFile(string title, string? startAt, string suggestedName, string filter);
+    Task<string?> PickSaveFileAsync(string title, string? startAt, string suggestedName, string filter);
 
     /// <summary>Common filters, kept here so two panels asking for the same thing agree.</summary>
     public static class Filters

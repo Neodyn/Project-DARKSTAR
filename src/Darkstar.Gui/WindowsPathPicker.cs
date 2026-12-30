@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Threading;
 using Darkstar;
 using Microsoft.Win32;
 
@@ -15,9 +16,11 @@ namespace Darkstar.Gui;
 ///
 /// Two things this class is careful about:
 ///
-/// A dialog has to be opened on the UI thread. Blazor's event handlers already run there in a
-/// WebView host, but that is a property of the host rather than a guarantee, and getting it wrong
-/// shows up as a dialog that never appears - so the call is marshalled explicitly when it needs to be.
+/// A dialog has to be opened on the UI thread, and not inside the WebView2 callback a click arrives
+/// in: Blazor runs the handler right there, and a modal dialog's message loop inside a WebView2
+/// event handler is reentrancy WebView2 does not support - the editor closed without a word when
+/// "Back up to file" opened its save dialog that way. So every dialog is queued on the UI thread's
+/// dispatcher and opens once the click has been handed back; the panel awaits the answer.
 ///
 /// And nothing here may throw. A failure to show a picker is a small inconvenience - the text box
 /// beside it still works - whereas an exception out of a Blazor event handler takes the editor's
@@ -26,7 +29,7 @@ namespace Darkstar.Gui;
 /// </summary>
 public sealed class WindowsPathPicker : IPathPicker
 {
-    public string? PickFolder(string title, string? startAt) => Show(() =>
+    public Task<string?> PickFolderAsync(string title, string? startAt) => ShowAsync(() =>
     {
         // Only Title, InitialDirectory and FolderName are used: those are the three the WPF
         // documentation shows, and single selection is already the default, so there is nothing
@@ -39,7 +42,7 @@ public sealed class WindowsPathPicker : IPathPicker
         return dialog.ShowDialog() == true ? dialog.FolderName : null;
     });
 
-    public string? PickFile(string title, string? startAt, string filter) => Show(() =>
+    public Task<string?> PickFileAsync(string title, string? startAt, string filter) => ShowAsync(() =>
     {
         var dialog = new OpenFileDialog
         {
@@ -69,22 +72,31 @@ public sealed class WindowsPathPicker : IPathPicker
         return dialog.ShowDialog() == true ? dialog.FileName : null;
     });
 
-    public string? PickSaveFile(string title, string? startAt, string suggestedName, string filter) => Show(() =>
+    public Task<string?> PickSaveFileAsync(string title, string? startAt, string suggestedName, string filter) => ShowAsync(() =>
     {
+        // The extension without its dot, which is the form the dialog documents; whatever the
+        // operator types, the file gets it (see below), so a restore can find it again.
+        var extension = Path.GetExtension(suggestedName).TrimStart('.');
+
         var dialog = new SaveFileDialog
         {
             Title = title,
             Filter = filter,
             FileName = suggestedName,
             AddExtension = true,
-            DefaultExt = Path.GetExtension(suggestedName),
             OverwritePrompt = true,
         };
+        if (extension.Length > 0) dialog.DefaultExt = extension;
 
         var start = ExistingFolder(startAt);
         if (start != null) dialog.InitialDirectory = start;
 
-        return dialog.ShowDialog() == true ? dialog.FileName : null;
+        if (dialog.ShowDialog() != true) return null;
+
+        var chosen = dialog.FileName;
+        if (extension.Length > 0 && !chosen.EndsWith("." + extension, StringComparison.OrdinalIgnoreCase))
+            chosen += "." + extension;
+        return chosen;
     });
 
     /// <summary>The path if it is a folder that exists, otherwise null. Never throws.</summary>
@@ -103,24 +115,24 @@ public sealed class WindowsPathPicker : IPathPicker
     }
 
     /// <summary>
-    /// Runs the dialog on the UI thread and turns any failure into "nothing was chosen".
+    /// Queues the dialog on the UI thread's dispatcher - even when already on it, so it opens after
+    /// the WebView2 callback the click came in has returned - and turns any failure into "nothing
+    /// was chosen".
     /// </summary>
-    private static string? Show(Func<string?> dialog)
+    private static async Task<string?> ShowAsync(Func<string?> dialog)
     {
         try
         {
             var app = Application.Current;
+            if (app == null) return dialog();
 
-            if (app == null || app.Dispatcher.CheckAccess())
-                return dialog();
-
-            return app.Dispatcher.Invoke(dialog);
+            return await app.Dispatcher.InvokeAsync(dialog, DispatcherPriority.Normal);
         }
         catch (Exception ex)
         {
             // Logged rather than swallowed silently: a picker that never opens is otherwise
             // indistinguishable from one that was cancelled.
-            Logger.Log($"The file picker could not be opened ({ex.Message}) - type the path instead.");
+            Logger.Log($"The file picker could not be opened ({ex.GetType().Name}: {ex.Message}) - type the path instead.");
             return null;
         }
     }

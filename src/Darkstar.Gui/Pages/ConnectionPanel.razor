@@ -90,9 +90,9 @@
     /// Picks DCS-SR-ExternalAudio.exe. A cancelled dialog returns null and the field keeps what
     /// it had - the same rule in every one of these handlers.
     /// </summary>
-    private void BrowseExternalAudio()
+    private async Task BrowseExternalAudio()
     {
-        var picked = Picker.PickFile("Select DCS-SR-ExternalAudio.exe",
+        var picked = await Picker.PickFileAsync("Select DCS-SR-ExternalAudio.exe",
             Store.Config.ExternalAudioExePath, IPathPicker.Filters.Executables);
 
         if (picked != null) Store.Config.ExternalAudioExePath = picked;

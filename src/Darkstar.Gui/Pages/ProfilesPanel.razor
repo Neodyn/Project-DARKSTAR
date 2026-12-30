@@ -284,9 +284,9 @@ else
     /// pressed. Browsing is how you find a folder; loading it is a decision, and it reloads
     /// everything on screen.
     /// </summary>
-    private void BrowseFolder()
+    private async Task BrowseFolder()
     {
-        var picked = Picker.PickFolder("Select the folder holding the bot's config.json", _folder);
+        var picked = await Picker.PickFolderAsync("Select the folder holding the bot's config.json", _folder);
         if (picked != null) _folder = picked;
     }
 
@@ -372,19 +372,19 @@ else
         Store.CreateBackup(_withProfiles, _withoutKeys);
     }
 
-    private void BackUpTo()
+    private async Task BackUpTo()
     {
         CancelRestore();
 
-        var picked = Picker.PickSaveFile("Where should the backup go?", Store.BackupFolder,
+        var picked = await Picker.PickSaveFileAsync("Where should the backup go?", Store.BackupFolder,
             ConfigBackup.FileNameFor(DateTime.Now), IPathPicker.Filters.Backups);
 
         if (picked != null) Store.CreateBackup(_withProfiles, _withoutKeys, picked);
     }
 
-    private void RestoreFromFile()
+    private async Task RestoreFromFile()
     {
-        var picked = Picker.PickFile("Pick a Darkstar backup to restore", Store.BackupFolder,
+        var picked = await Picker.PickFileAsync("Pick a Darkstar backup to restore", Store.BackupFolder,
             IPathPicker.Filters.Backups);
 
         if (picked != null) Consider(picked);
