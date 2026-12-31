@@ -39,7 +39,7 @@ Pilot transmits on 251.000
 SRS server  ──UDP (Opus)──▶  Bot decodes audio
         │
         ▼
-Vosk transcribes continuously, locally, offline
+Vosk transcribes while the key is pressed, locally, offline
         │   wake word found ("Overlord")?
         ▼
 Recording starts (including ~2 s of buffered audio from before the wake word)
@@ -62,9 +62,9 @@ Reply text → DCS-SR-ExternalAudio.exe → Windows TTS → transmitted on the s
 Two things are worth knowing up front:
 
 - **Wake-word detection runs entirely on your machine.** Vosk transcribes everything it hears locally and checks the text for the configured keyword. No audio leaves your PC for this step, there is no account and no per-request cost.
-- **Only the actual question goes to the cloud**, and only when the wake word triggered — and only if the answer isn't already covered by a fixed phrase or by live mission data.
+- **Only the actual question goes to the cloud**, and only when the wake word triggered (or on a radio set to answer without it, where every transmission goes) — and only if the answer isn't already covered by a fixed phrase or by live mission data.
 
-Each configured radio is fully independent: its own wake word, its own callsign, its own recording state. Two pilots can talk to two different frequencies at the same time without interfering with each other.
+Each configured radio is fully independent: its own wake word, its own callsign, its own recording state. Two pilots can talk to two different frequencies at the same time without interfering with each other — and on the same one, each is heard on their own.
 
 **Not only by voice.** The same calls can also be asked through the F10 menu ([8.6](#86-the-f10-menu-for-when-the-radio-route-does-not-work)), typed into the DCS chat ([8.7](#87-requests-typed-into-the-chat)), or picked on the **radio wheel** — a small program on the pilot's PC that puts the calls on a wheel over DCS, opened with a key or a HOTAS button ([8.8](#88-the-radio-wheel-for-the-pilots-pc)). The answer comes back on the radio either way.
 
@@ -158,7 +158,7 @@ Run the new `Setup.exe` over the old one — there is nothing to uninstall first
 
 What an update keeps and does for you:
 
-- **`config.json`, `phrases.json`, `vocabulary.json` and `corrections.json` are never overwritten.** New settings added by the update are merged into your existing `config.json` by the bot at its next start, with their defaults, and a backup goes to `Backup\` first.
+- **`config.json`, `phrases.json`, `vocabulary.json`, `corrections.json` and `airfield-charts.json` are never overwritten.** New settings added by the update are merged into your existing `config.json` by the bot at its next start, with their defaults, and a backup goes to `Backup\` first.
 - **The Windows Service is stopped before any file is replaced and started again afterwards.** Without this the update would fail on a locked `Darkstar.exe`, because a running service holds its own executable open. If the service can't be restarted, the installer says so instead of leaving you guessing.
 - **A service registration pointing at an old path is repaired** — the existing registration is removed and recreated.
 - **The config editor is handled by Windows' Restart Manager**: if it's open, Setup offers to close it rather than failing on a locked file.
@@ -277,7 +277,9 @@ The bot reads three JSON files next to its executable. All three are created wit
 | `Radios` | `[]` | The radios to monitor simultaneously. Each entry: `FrequencyHz`, `Modulation` (`"AM"`/`"FM"`), optional `Keyword`, optional `Callsign`, optional `Voice`. |
 | `Radios[].Voice` | `""` | TTS voice for this radio's replies. Empty = the global `VoiceName`. This is what makes several radios sound like several people. |
 | `Radios[].KeywordVariants` | `[]` | Extra spellings for this radio's wake word. A radio with its own `Keyword` does **not** inherit the global variants. |
-| `TowerPlanBaseMHz` | `133.000` | Lowest frequency of the generated tower plan. These frequencies are **invented** — DCS-gRPC does not report an airfield's real one. |
+| `Radios[].AnswerWithoutWakeWord` | `false` | The transmit key is enough on this radio — see [12.0](#120-the-transmit-key-is-enough). With Gemini, every transmission on the frequency goes to Google. |
+| `TowerPlanFrequencies` | `"VHF"` | Which frequencies generated towers get: `VHF` or `UHF`, the airfield's own in DCS from the [airfield charts](#airfield-charts-letters-and-frequencies), or `Invented`. |
+| `TowerPlanBaseMHz` | `133.000` | Lowest **invented** frequency — for an airfield without one on file, or whose own is taken. |
 | `TowerPlanStepMHz` | `0.500` | Spacing between generated tower frequencies. |
 | `TowerPlanModulation` | `"AM"` | Modulation for generated towers. |
 | `TowerPlanCallsignSuffix` | `"Tower"` | Appended to the airfield name, e.g. "Batumi Tower". Empty uses the bare name. |
@@ -301,7 +303,7 @@ The bot reads three JSON files next to its executable. All three are created wit
 ]
 ```
 
-Each radio reacts **only** to its own wake word. Empty `Keyword`/`Callsign` fall back to the global `VoskKeyword`/`BotCallsign`.
+Each radio reacts **only** to its own wake word, unless its `AnswerWithoutWakeWord` is on. Empty `Keyword`/`Callsign` fall back to the global `VoskKeyword`/`BotCallsign`.
 
 #### Bot identity
 
@@ -327,9 +329,10 @@ Hyphens are replaced by spaces before speech, so "1-1" is spoken as "one one" an
 |---|---|---|
 | `VoskModelPath` | `""` | Folder of the unpacked Vosk model. Without it the bot falls back to a volume-based placeholder that recognizes no words at all. |
 | `VoskKeyword` | `"computer"` | Global wake word, used by radios that don't set their own. |
-| `VoskKeywordVariants` | `[]` | Further spellings that also count as the wake word, for how the recognizer really hears it — e.g. `["over lord"]` for `"Overlord"`. Fill from a measurement, not a guess: see [12.5](#125-accents-accepting-how-the-word-is-really-heard). |
+| `VoskKeywordVariants` | `[]` | Further spellings that also count as the wake word, for how the recognizer really hears it — e.g. `["oberlord"]` for `"Overlord"`. Spacing needs no entry: `over lord` is always accepted. Fill from a measurement, not a guess: see [12.5](#125-accents-accepting-how-the-word-is-really-heard). |
 | `HotwordAudioFilter` | `"LowPass"` | Audio preparation before Vosk. `"Average"` is the old path, for comparison only — see [chapter 12](#12-wake-word-accuracy). |
 | `HotwordAutoGain` | `false` | Amplify quiet pilots for detection. Off by default; can cause false triggers. |
+| `HotwordSecondLook` | `true` | Go over a transmission without the wake word again, listening for nothing else — see [12.3b](#123b-a-second-look-at-missed-calls). |
 | `SaveRecordings` | `false` | Save every transmission to `recordings\` for measuring accuracy. |
 | `RecordingRetentionDays` | `7` | Delete recordings older than this. `0` = keep forever. |
 | `RecordingRetentionMaxMb` | `500` | Keep `recordings\` under this, deleting oldest first. `0` = no limit. |
@@ -532,6 +535,7 @@ The bot never talks over a pilot: if the time expires while they are still trans
 | `DcsAirfieldUnknownReply` | `"Say the airfield you want conditions for."` | No airfield could be worked out from the position or the name. |
 | `DcsAirfieldUnavailableReply` | `"Negative, no airfield data available at this time."` | The airfield data couldn't be read at all — usually `evalEnabled = false` on the DCS-gRPC server, see [8.4](#84-runway-in-use-and-atis). |
 | `DcsTaxiEnabled` | `true` | Answer taxi requests, together with `DcsAirfieldEnabled` — see [Taxi instructions](#taxi-instructions). |
+| `DcsTaxiSayHoldingPoint` | `true` | *"Holding point Alpha"* where the airfield charts settle which one it is — see [Airfield charts](#airfield-charts-letters-and-frequencies). |
 | `DcsTaxiRequestTriggers` | `["request taxi", "ready to taxi", "taxi to runway", "taxi clearance"]` | To the holding point of the runway in use. |
 | `DcsTaxiParkingTriggers` | `["taxi to parking", "taxi to the ramp", "taxi to ramp", "request parking"]` | To the nearest free stand. Checked before the taxi triggers. |
 | `DcsTaxiSayAgainTriggers` | `["say again taxi", "repeat taxi"]` | The last taxi instruction again. Checked before every other airfield call and before the general *say again*. |
@@ -661,6 +665,10 @@ Empty on a new installation; the config editor's CH7 is the easy way to fill it.
 
 > **This is the one place where words may become a request** — "boogie dub" → "bogey dope" makes the bot answer bogey dope to it. That is on purpose: it is a decision about your server's traffic that a person made. The editor marks such lines, and the bot lists them at startup under `[Correct]`. Keep "heard" as specific as you can; a "heard" of fewer than three letters is never applied.
 
+### 5.5 `airfield-charts.json`
+
+Holding points and tower frequencies you read in or changed yourself; what ships with Darkstar is not in it. Written by the config editor (CH8 → Airfield & taxi → Airfield charts), and missing until you change something there. An airfield in it replaces the built-in one of the same name. The bot takes changes over within about half a minute, without a restart.
+
 ---
 
 ## 6. The configuration editor (GUI)
@@ -684,7 +692,7 @@ The channels are grouped by what you are setting up rather than by their number 
 | **CH7 Vocabulary** | The hint word list as chips, with anything that is also a trigger phrase marked in red; below it your corrections (`corrections.json`) and the bot's list of what it heard and did not understand, from which a correction is one click. |
 | **CH9 Discord** | Master switch and webhook URL. |
 | **CH10 Logging** | Logging switches, resolved log folder, log retention limits, and a live tail of the newest log file. |
-| **CH8 DCS-gRPC** | Five sidebar entries: **Server & test** (connection and test button), **Tactical replies** (bogey dope to alpha check with their own test button, friendly positions, the threat circle), **Airfield & taxi** (runway in use, ATIS, divert, taxi instructions, with a test button), **F10, chat & wheel** (the F10 menu, requests typed into the chat, the radio wheel) and **Mission explorer**. |
+| **CH8 DCS-gRPC** | Five sidebar entries: **Server & test** (connection and test button), **Tactical replies** (bogey dope to alpha check with their own test button, friendly positions, the threat circle), **Airfield & taxi** (runway in use, ATIS, divert, taxi instructions, airfield charts, with a test button and taxi instructions to try from any parking spot), **F10, chat & wheel** (the F10 menu, requests typed into the chat, the radio wheel) and **Mission explorer**. |
 | **CH2 Service** | Install, start, stop and cleanly remove the Windows Service. |
 | **CH3 Profiles & Backup** | The config folder, named `config.json` profiles, and **Backup & Restore**: the whole setup as one ZIP file, and back again. See chapter 10. |
 
@@ -947,11 +955,11 @@ The runway is the end with the most headwind, from live mission weather. Needs `
 
 | Request | Example reply |
 |---|---|
-| *"Overlord, Punch 1-1, request taxi"* | *"Punch 1-1, taxi to holding point runway two seven, 1350 meters, first turn left in 150 meters, hold short runway three one in 600 meters, QNH one zero one three, altimeter two niner niner two."* |
+| *"Overlord, Punch 1-1, request taxi"* | *"Punch 1-1, taxi to holding point Alpha, runway two seven, 1350 meters, first turn left in 150 meters, hold short runway three one in 600 meters, QNH one zero one three, altimeter two niner niner two."* |
 | *"Overlord, taxi to parking"* | *"Punch 1-1, taxi to parking, stand 12, 800 meters, first turn right in 200 meters."* |
 | *"Overlord, say again taxi"* | The last taxi instruction once more. |
 
-The runway is the runway in use — the one *runway in use* names, chosen by the wind — and the holding point the one nearest its start, so the whole length is yours. DCS's taxiway networks carry no names, so the way is said as it can be: the distance, the first turn, and every runway on the way with where to hold short of it, in metres from where you stand. Parking is the nearest free stand for airplanes, by taxi distance.
+The runway is the runway in use — the one *runway in use* names, chosen by the wind — and the holding point the one nearest its start, so the whole length is yours. The holding point gets its letter from the [airfield charts](#airfield-charts-letters-and-frequencies) where that is certain, otherwise the runway alone is said. DCS's taxiway networks carry no names, so the way is said as it can be: the distance, the first turn, and every runway on the way with where to hold short of it, in metres from where you stand. Parking is the nearest free stand for airplanes, by taxi distance.
 
 Where the only way runs **along** a runway — an island field without a parallel taxiway — that is a **backtrack**: *"backtrack runway two seven in 250 meters for 1000 meters"* means you reach the runway after 250 m and then taxi 1000 m along it against the direction of 27, towards its threshold. In the direction in use it is *"taxi along runway two seven"*. One stretch along a runway is one instruction, not a hold short at each end.
 
@@ -1152,14 +1160,14 @@ Also via `ExternalAudioExtraArgs`: `--gender=male`, `--culture=en-GB`. ExternalA
 A Caucasus mission has a dozen or more airfields. Rather than typing a radio entry for each, press **Generate from the running mission** on CH4: it reads the airfield list out of the mission that is loaded right now and adds one radio per airfield — callsign `<airfield> Tower`, airfield requests on, tactical off. Existing radios are kept and their frequencies are skipped rather than reused.
 
 ```
-133.000 MHz (AM): wake word "Overlord", callsign "Batumi Tower",   answers: airfield
-133.500 MHz (AM): wake word "Overlord", callsign "Kobuleti Tower", answers: airfield
+131.000 MHz (AM): wake word "Overlord", callsign "Batumi Tower",   answers: airfield
+133.000 MHz (AM): wake word "Overlord", callsign "Kobuleti Tower", answers: airfield
 134.000 MHz (AM): wake word "Overlord", callsign "Kutaisi Tower",  answers: airfield
 ```
 
 Two things about that output are deliberate, and both are about failures rather than taste.
 
-**The frequencies are invented.** DCS-gRPC does not report an airfield's real radio frequency — the `Airbase` data it exposes carries a name, a callsign, a coalition and a position, and nothing else. Those frequencies live in the mission file and never reach the scripting environment. That is not really a loss, since the bot transmits over SRS rather than over DCS's own ATIS and needs its own plan anyway — but it does mean **your pilots cannot look these numbers up anywhere**, which is what the next section is for. Pick a range (`TowerPlanBaseMHz`, `TowerPlanStepMHz`) your mission does not use for something else.
+**The frequencies are the airfields' own.** Batumi's tower is on 131.000 VHF or 260.000 UHF in DCS and on every kneeboard, and the generator puts it there (`TowerPlanFrequencies`; the numbers come from the [airfield charts](#airfield-charts-letters-and-frequencies), since DCS-gRPC does not report them). An airfield without one on file — a FARP, a map without charts — or whose frequency another radio already uses gets an **invented** one, counted up from `TowerPlanBaseMHz` in steps of `TowerPlanStepMHz`; the note under the button names them. Those your pilots cannot look up anywhere, which is what the next section is for. `Invented` numbers all of them, as older versions did.
 
 **The wake word stays the global one.** It is tempting to make each tower answer to its airfield's name. Don't: "Kobuleti" and "Senaki-Kolkhi" through a small English speech model, spoken by a non-native speaker, is precisely the failure that [chapter 12.5](#125-accents-accepting-how-the-word-is-really-heard) exists for — and as a *wake word* a miss means the bot never reacts at all, with nothing in the log to show for it. The **frequency** identifies the airfield. A pilot says one word they can pronounce, and the bot answers as "Batumi Tower".
 
@@ -1178,7 +1186,7 @@ Is one tower per airfield better than a single tower for all of them? Performanc
 
 ### Telling the pilots the frequencies
 
-Because the tower frequencies are invented, they appear in no briefing and on no kneeboard. So the bot writes them into the mission itself at startup (`AnnounceFrequenciesEnabled`, on by default — **CH4 Radios → Announce the frequencies in game**, under the tower generator):
+An invented frequency appears in no briefing and on no kneeboard, and nothing says which airfields have a tower at all. So the bot writes them into the mission itself at startup (`AnnounceFrequenciesEnabled`, on by default — **CH4 Radios → Announce the frequencies in game**, under the tower generator):
 
 - **One F10 map marker per airfield**, at the airfield, naming its tower plus the frequencies that are not tied to an airfield — the AWACS, a tanker — and the wake word. This is the durable half: it stays for the whole mission and can be read whenever somebody needs it.
 - **One on-screen message at startup**, for whoever is already flying. It lists the non-airfield radios in full and summarises the towers, because a dozen of them would scroll off the screen.
@@ -1189,7 +1197,7 @@ If this fails — no mission loaded, DCS-gRPC unreachable — it is logged as `[
 
 ### Greeting a pilot who tunes in
 
-A pilot who dials in one of these invented frequencies and hears nothing cannot tell a working bot from a broken one. So the bot can greet them, naming the channel they reached and where the tactical radio is — which is exactly what the marker at their departure field can no longer tell them once they are airborne:
+A pilot who dials in one of these frequencies and hears nothing cannot tell a working bot from a broken one. So the bot can greet them, naming the channel they reached and where the tactical radio is — which is exactly what the marker at their departure field can no longer tell them once they are airborne:
 
 > *"Punch 1-1, Batumi Tower. Overlord is on two five one decimal zero. Say my callsign to be heard."*
 
@@ -1244,6 +1252,27 @@ Run it on the server while a mission is running (DCS-gRPC with `evalEnabled = tr
 
 **Where the networks come from:** every map ships one file per airfield, `Mods\terrains\<map>\AirfieldsTaxiways\*.rn4`, which DCS uses to taxi AI aircraft. The bot reads them from the DCS installation **on its own machine** and never copies them anywhere. Their format is not documented; the reader follows the work of DCS-ATC, whose author worked it out. They contain no taxiway names, so instructions name distances and turns, not *via Alpha, Bravo*.
 
+### Airfield charts: letters and frequencies
+
+DCS-gRPC reports neither the letters on the holding point signs nor the towers' frequencies. Darkstar brings both along, by map:
+
+| Maps | Holding points | Tower frequencies |
+|---|---|---|
+| Persian Gulf | Al Ain, Al Minhad, Havadarya; the rest from your DCS | yes |
+| Caucasus | Batumi, Vaziani; the rest from your DCS | yes |
+| Syria, Kola, Nevada, Normandy, The Channel, Sinai, South Atlantic, Afghanistan, Mariana Islands | from your DCS | yes |
+| Germany Cold War | yes, 86 airfields | yes |
+
+**Reading the holding points of your maps in** takes one click, once: CH8 → **Airfield & taxi** → **Airfield charts** → **Look for installed maps** → **Read all of them** (or **Read in** for one). Darkstar takes them from the taxiway signs that stand in the map, so the bot says what the pilot sees. It needs DCS on the PC the editor runs on, but no mission. Do it again after a DCS patch that changes a map. Where an airfield has no signs (Kutaisi, for one) there is nothing to read; a map whose signs are built differently says so and keeps what it had.
+
+**The letter is said only when it is certain.** The sign has to stand near the end of the route, measured along the taxiways, with no other letter nearly as close. Expect it for some holding points, not for all: on four Persian Gulf airfields checked against DCS's own networks it named 9 of 22, and 6 of the others have no letter on their sign in DCS either. Everywhere else the instruction is what it was: *"taxi to holding point runway two seven"*. The log's diagnostics and the taxi check say why. The taxiways on the way are not named.
+
+**Changing and adding:** CH8 → **Airfield & taxi** → **Airfield charts**. Pick a map, **Edit** an airfield: frequencies, and per holding point its letter, runway and position. **Add one where my aircraft stands** takes the position from the running mission — taxi to the sign, press it, type the letter. Your changes go to `airfield-charts.json` (see [5.5](#55-airfield-chartsjson)) and win over what ships.
+
+**Trying it:** CH8 → **Airfield & taxi** → **Try taxi instructions** → **Load the airfields**. Pick the airfield and the runway, click a parking spot on the drawing, and the instruction is there to read and, with **Listen**, to hear; the drawing shows the route and the letters of the signs. *Has landed, taxi to parking* does the way back. Beside it stands which sign named the holding point, or why none did. It needs a running mission on that map with `evalEnabled` (chapter 8.1) — any mission, nobody has to be in it — and DCS on this PC. The words are the ones a pilot gets, except for the QNH at the end. Nothing is transmitted.
+
+Airfields you edited are left alone when a map is read in. The frequencies are those of DCS as in [pydcs](https://github.com/pydcs/dcs).
+
 **One mission per map:** the check needs a running mission on the map it reads, but nothing in it. `dcs\Missions\TaxiCheck` next to `Darkstar.exe` holds an empty mission for each map — Caucasus, Nevada, Normandy, Persian Gulf, The Channel, Syria, Mariana Islands, South Atlantic, Sinai, Kola, Afghanistan, Iraq — with no units, an observer slot per side (a dedicated server greys out a mission nobody could join) and one trigger that loads DCS-gRPC at the start, as DCS-gRPC's own example mission does.
 
 Load them one after another on the server (WebGUI, or copy them into the server's `Missions` folder), run `Darkstar.exe --taxi-check` each time, and every map gets its own `taxi-check-<map>.html`. A map that is not installed is refused by DCS; skip it.
@@ -1288,9 +1317,10 @@ Wake word detection active (Vosk, offline), 2 radio(s):
 
 ### Things that are normal
 
-- **The bot doesn't hear itself.** While it transmits a reply, that radio is muted for itself — otherwise it would answer its own answer forever.
+- **The bot doesn't hear itself.** Its own voice is ignored on every radio — otherwise it would answer its own answer forever. Pilots are heard while it talks: a call into a running reply is answered after it. Its voice gets back in only when a pilot presses the key while a loudspeaker next to the microphone plays the reply; a headset prevents that.
 - **A reply takes a moment.** Transcription plus generation is typically 2–5 seconds. The standby acknowledgement (`AckEnabled`) exists to bridge exactly that gap.
-- **It only reacts after the wake word.** Everything else on the frequency is ignored — but it *is* being transcribed locally the whole time, which is how the wake word is found.
+- **It only listens while somebody presses the transmit key in SRS.** On a monitored frequency, that is; it has no access to any microphone, and between transmissions nothing runs. The intercom is not heard.
+- **It only reacts to the wake word.** Every transmission is transcribed locally to look for it; one without it is ignored — unless the radio is set to [answer without it](#120-the-transmit-key-is-enough).
 
 ---
 
@@ -1429,7 +1459,7 @@ Bearings follow `DcsIntelMagneticBearings` like everywhere else: the wind DCS re
 
 #### What is not possible
 
-**Taxiway names.** DCS exposes no taxiways to a mission — not through gRPC, not through its own scripting API. The bot reads them from the terrain's own files instead ([Taxi networks](#taxi-networks-where-the-routes-come-from)), and those carry no names: taxi instructions say distances and turns, never *via Alpha*.
+**Taxiway names.** DCS exposes no taxiways to a mission — not through gRPC, not through its own scripting API. The bot reads them from the terrain's own files instead ([Taxi networks](#taxi-networks-where-the-routes-come-from)), and those carry no names: taxi instructions say distances and turns, never *via Alpha*. Only the holding point can have its letter, from the [airfield charts](#airfield-charts-letters-and-frequencies).
 
 ### 8.5 The mission data explorer
 
@@ -1608,6 +1638,7 @@ Everything lives next to the bot's executable:
 | `phrases.json` | Fixed question/answer pairs. |
 | `vocabulary.json` | Transcription hints. |
 | `corrections.json` | Your own corrections: words the transcriber writes, and what was meant. See 5.4. |
+| `airfield-charts.json` | Holding points and tower frequencies you read in or changed. See 5.5. |
 | `speech-review.json` | What the bot heard and did not understand, commonest first — written by the bot while logging is on, read by the config editor (CH7). Safe to delete. |
 | `logs\` | Timestamped log files, one per start, named `darkstar_<date>_<time>.log`. Verbose per-packet detail only with `DebugLogging`; an error always brings the last 200 verbose lines with it. |
 | `recordings\` | Only with `SaveRecordings` on. One WAV per transmission, roughly 100 KB per second of speech. |
@@ -1623,7 +1654,7 @@ Everything lives next to the bot's executable:
 
 Nothing else is ever touched — only `*.wav` in `recordings\` and `*.log` in `logs\`. `Backup\` and `grpc-dumps\` are left alone on purpose: those exist precisely because you might need them later.
 
-**A backup of the whole setup** is made in the config editor, on **CH3 Profiles & Backup**: one ZIP file with `config.json`, `phrases.json`, `vocabulary.json`, `corrections.json` and, if switched on, the profiles — as they are on disk, so save first. It goes to `Backup\` or, with **Back up to a file…**, anywhere else, such as a USB stick. With **Leave out keys and passwords** the Gemini key, the DCS-gRPC key, the Discord webhook and the AWACS password are blanked in the copy; without it, keep the file like a password.
+**A backup of the whole setup** is made in the config editor, on **CH3 Profiles & Backup**: one ZIP file with `config.json`, `phrases.json`, `vocabulary.json`, `corrections.json`, `airfield-charts.json` and, if switched on, the profiles — as they are on disk, so save first. It goes to `Backup\` or, with **Back up to a file…**, anywhere else, such as a USB stick. With **Leave out keys and passwords** the Gemini key, the DCS-gRPC key, the Discord webhook and the AWACS password are blanked in the copy; without it, keep the file like a password.
 
 **Restoring** checks every file in the backup the way the bot reads it before anything is changed, and backs up the current state first as `…-before-restore.zip` — restoring that one undoes it. Profiles that are not in the backup stay. A backup made without keys keeps the keys configured on the PC it is restored on. Restart the bot afterwards.
 
@@ -1685,7 +1716,7 @@ Each line is tagged with the part of the bot it came from. A startup line says w
 | `[SRS]` | Connecting, connected, connection attempt failed, retrying | The bot retries **every 5 seconds, forever**. A server that comes back is picked up without a restart. |
 | `[SRS UDP]` | The voice connection dropped, or the receive loop hit an unexpected error | A dropped connection is not fatal either; it goes back through `[SRS]`. |
 | `[Watchdog]` | A recording was ended because no further audio packets arrived | Normal when somebody stops transmitting abruptly instead of trailing off into silence. |
-| `[Hotword]` | At startup, when automatic gain is on | Says quiet pilots are being amplified for detection. |
+| `[Hotword]` | At startup, and when a pilot came close to the wake word | Whether the speech model knows the wake word, automatic gain, and near misses with the spelling to add — see [chapter 12](#12-wake-word-accuracy). |
 | `[Hotword Detected]` | The wake word fired: frequency, SRS name, parsed callsign | The start of every request. |
 | `[Recording finished]` | The transmission ended, with how much audio there was | |
 | `[STT]` | What the transcription understood — or that nothing was intelligible | The single most useful line in the file. |
@@ -1702,7 +1733,7 @@ Each line is tagged with the part of the bot it came from. A startup line says w
 | `[RadioCheck]` | A radio check was answered, with the trigger that matched | |
 | `[Roster]` | A pilot checked in or out, or asked for a repeat — with the trigger that matched and how many pilots are on file | Says whether a "say again" had anything on file. A warning held back by `DcsIntelCheckInGatesCalls` is a `[ThreatCircle]` debug line, not a `[Roster]` one. |
 | `[ThreatCircle]` | A circle armed, cancelled or expired, each sweep's warnings | |
-| `[Radio]` | A request arrived on a frequency that does not serve it | Says whether it was handed off to the right frequency or fell through to `phrases.json`. |
+| `[Radio]` | A request arrived on a frequency that does not serve it; or a transmission without the wake word on a radio where the transmit key is enough | Handed off to the right frequency or fell through to `phrases.json`; answered and why, or left alone. |
 | `[Coalition Check]` | At startup, and whenever a transmission from the opposing coalition was ignored | |
 | `[Rate limit]` | A pilot went over the limit, and when they transmitted again while still over it | The second case is logged but **not** answered — that is the "spoken once, then silent" rule. |
 | `[Ack]` | The standby acknowledgement was armed, sent, or could not be sent | |
@@ -1736,12 +1767,12 @@ A reconnect does **not** produce a burst of tune-in greetings: the bot still kno
 | **Bot doesn't appear in the SRS client list** | Wrong `SrsHost`/`SrsPort`, server not running, or firewall. Check the log for the connection line. |
 | **Bot keeps mishearing the same words** | Open CH7 in the config editor: the list of misses shows what it heard, commonest first. *Correct it* turns one into a correction in `corrections.json` (5.4). For callsigns, check that the pilot's SRS name is spelled the way it is said — near misses are corrected towards the SRS name. |
 | **Bot answers the wrong request when it didn't understand you** | A trigger phrase is sitting in `vocabulary.json` — see [5.3](#53-vocabularyjson). The bot warns about this at startup and the config editor marks it in red. The `[STT]` line in the log shows what was actually transcribed, and the `[Intel]` line below it names the trigger that fired. |
-| **Bot reacts to nothing** | `VoskModelPath` empty or wrong (the log says so at startup), wrong frequency/modulation, or the wake word isn't being recognized — check the `[STT]` lines and [chapter 12](#12-wake-word-accuracy). |
-| **Wake word is only recognized sometimes** | Model too weak. Switch to `Standard` (`-VoskModelSize Standard`) and delete the old model folder first. This is by far the most common cause. To measure it rather than guess: [chapter 12](#12-wake-word-accuracy). |
+| **Bot reacts to nothing** | `VoskModelPath` empty or wrong (the log says so at startup), wrong frequency/modulation, or a wake word the speech model does not know — look for a `[Hotword] WARNING` at startup and see [chapter 12](#12-wake-word-accuracy). |
+| **Wake word is only recognized sometimes** | Look for `[Hotword]` lines first: they name what was heard instead, ready to be accepted. Then the model — switch to `Standard` (`-VoskModelSize Standard`) and delete the old model folder first; the small one is by far the most common cause. To measure it rather than guess: [chapter 12](#12-wake-word-accuracy). |
 | **A radio reacts to the wrong wake word** | Almost always a mis-transcription by a weak model — check `[STT]`. Keywords are matched as whole words, so a longer word containing the keyword won't trigger it. |
 | **No reply, log shows a Gemini error** | Key missing/invalid, or quota exhausted. Set `GeminiFallbackModel`, or wait for the quota to reset. |
 | **Reply is generated but never heard** | `ExternalAudioExePath` wrong, or TTS voice not installed. Press **Detect SRS installation** on CH1, then test transmitting manually (see [chapter 4](#4-first-start)). The log names the detected path when the configured one doesn't exist. |
-| **Bot answers its own replies** | Should be impossible — the radio is self-muted while transmitting. If it happens anyway, please report it with the log. |
+| **Bot answers its own replies** | The bot's own voice is ignored, so it comes back through a pilot transmitting next to a loudspeaker: `[Hotword Detected]` names that pilot. A headset cures it. If it names the bot, please report it with the log. |
 | **Numbers are rattled off / hard to understand** | Switch `DcsIntelSlowSpeech` on (GUI: CH8 → **Tactical replies** → *Slow, clearly spoken numbers*). If the voice itself is too fast overall, try a different `VoiceName`, or a speaking-rate flag via `ExternalAudioExtraArgs` if your SRS version supports one. |
 | **The tower says nothing after takeoff or landing** | Check the startup line `[Tower] Tower calls active` — otherwise DCS-gRPC or an airfield radio is missing. With debug logging, `[Tower]` says why each event stayed silent: usually the pilot was not on the tower's frequency in SRS, or the airbase has no tower named after it while several airfield radios exist. |
 | **A Piper voice speaks in the Windows voice instead** | The `[Piper]` line says why: Piper or the voice not downloaded, or Piper failed. Download on CH5 → Piper voices, in the editor that works on the bot's own folder — Piper is looked for only in its `piper\` subfolder. |
@@ -1773,7 +1804,21 @@ Still stuck? The log file plus the `[STT]` lines around the failure usually expl
 
 ## 12. Wake word accuracy
 
-A wake word that is missed, or that fires when nobody said it, is the most common complaint about a setup like this. Four things decide it, in this order.
+A wake word that is missed, or that fires when nobody said it, is the most common complaint about a setup like this. Four things decide it, in this order — or it need not matter at all:
+
+### 12.0 The transmit key is enough
+
+The surest cure for a missed wake word is not needing one. **CH4 Radios → "The transmit key is enough — answer without the wake word"** (`Radios[].AnswerWithoutWakeWord`) lets the transcription engine decide instead of the small offline model. Press the key, ask, release: *"Request bogey dope."*
+
+- **Answered:** every request this radio serves, fixed phrases, radio check, *say again*, check-in — and anything with the wake word or the callsign in the transcript, in any spelling the radio accepts.
+- **Left alone:** everything else. Pilots talking to each other get no "say again" and no fallback reply; the log has a `[Radio] … not answered` line.
+- **A free question** ("how is the weather over the target") needs the callsign: *"Overlord, how is …"*.
+
+It is meant for a frequency of the bot's own. On a squadron frequency, a pilot telling his wingman about a *picture* asks for one as far as the bot can tell.
+
+> **With Gemini, every transmission on that frequency goes to Google** and counts against the quota, conversations between pilots included. The `[Privacy]` lines at startup name the frequency. With Whisper it all stays on your machine.
+
+There is no "standby" while such a request is worked out, and the pilot's request limit counts it only once it is known to be one.
 
 ### 12.1 The model size (biggest effect by far)
 
@@ -1801,6 +1846,14 @@ SRS delivers 48 kHz audio; Vosk wants 16 kHz. Getting from one to the other mean
 
 **"Even out quiet pilots"** amplifies transmissions that arrive too quiet for the recogniser. It is off by default on purpose: any automatic gain also lifts background noise, and noise lifted into speech range is exactly what produces wake words nobody said. If you turn it on, watch the false-trigger rate afterwards. It never touches the audio that gets transcribed or saved — only what the detector hears.
 
+### 12.3b A second look at missed calls
+
+You hear the wake word clearly in a `_missed_` recording and the bot did not? That is how the detector works: it transcribes, every English word competes, and a wake word in an accent loses against the ordinary words that come closest. So a missed transmission is gone over once more (**CH5 → "Second look at missed calls"**, `HotwordSecondLook`, on by default), where only the wake word and "something else" are allowed.
+
+This finds more and is wrong more often, so it never answers by itself. The transmission is transcribed, and answered only if the text holds the wake word, the callsign or a request this radio serves. The log shows `[Hotword] … second look at "Enfield 1-1"`, then `[Radio] … answering` or `not answered`. With Gemini, that is one more transmission sent to Google each time.
+
+Listening for the wake word alone needs a **small** model; a large one follows up near misses only.
+
 ### 12.4 What the log already tells you
 
 Before setting anything up: the bot keeps score of its own listening while it runs, and says so in the log. A line every twenty-five transmissions, and the full picture when it shuts down:
@@ -1826,10 +1879,18 @@ This covers stages 2 and 3 — transcription and matching. A wake word that neve
 
 ### 12.4b Measuring the wake word
 
+**The log says when somebody came close.** A transmission without the wake word but with something like it gets one line per radio and spelling:
+
+```
+[Hotword] 251.000 MHz: "Enfield 1-1" was heard saying "overload", which is close to "overlord" but not accepted. If that was a call, add it under "Also accept as the wake word" (CH4/CH5).
+```
+
+With debug logging on, every transmission without the wake word is listed with what was heard. To measure properly, use recordings:
+
 Turn on **"Save every transmission to `recordings\`"** (CH5 Speech) and fly normally for a while. The bot writes one WAV per transmission, tagged with what happened:
 
 - `..._hit_...` — the wake word fired.
-- `..._missed_...` — someone transmitted and it did not fire. These are the interesting ones, and they are the reason this exists: a miss otherwise leaves no trace anywhere.
+- `..._missed_...` — someone transmitted and it did not fire. These are the interesting ones, and they are the reason this exists. They hold the whole transmission, up to 20 seconds. Older versions kept only its last two seconds, usually without the wake word: delete those files before measuring.
 
 Then let the bot grade itself:
 
@@ -1849,6 +1910,8 @@ Average: 4 of 6 as expected (67%), 2 missed, 0 fired when they shouldn't.
 LowPass: 6 of 6 as expected (100%), 0 missed, 0 fired when they shouldn't.
 ```
 
+`2nd look` in a column means: missed at first, found by the [second look](#123b-a-second-look-at-missed-calls).
+
 All the options, none of which touches `config.json`:
 
 | Option | Effect |
@@ -1856,7 +1919,7 @@ All the options, none of which touches `config.json`:
 | `--verbose` | Prints what Vosk actually transcribed. Usually the moment it becomes obvious what went wrong. |
 | `--compare` | Runs both audio paths and prints them side by side. |
 | `--filter LowPass\|Average` | Runs just one of the two paths. |
-| `--keyword <word>` | A different wake word. |
+| `--keyword <word>` | A different wake word. Without it, each recording is tested against the wake word of the radio whose frequency is in its name. |
 | `--variants <a,b,c>` | Different accepted spellings — try a variant list before committing to it (see [12.5](#125-accents-accepting-how-the-word-is-really-heard)). |
 | `--suggest-variants` | Proposes spellings from the recordings that were missed. Implies `--verbose` and always exits 0. |
 | `--model <folder>` | A different Vosk model, which is how you compare model sizes on your own recordings. |
@@ -1875,23 +1938,23 @@ This is the section for a server whose pilots are mostly not native English spea
 The wake word goes through a small **English** model. "Overlord" from a German mouth typically comes back as one of:
 
 ```
-over lord      ← the killer: a space, so \bOverlord\b never matches
+over lord      ← only the space differs: always accepted
 oberlord
 of a lord
 ```
 
-The first one is the important case. The bot heard the word essentially correctly and still did nothing, because the recognizer put a space in the middle. No amount of speaking more clearly fixes that.
+The first one needs nothing from you: where the recognizer puts a space does not matter, `over lord` is *Overlord* and `dark star` is *Darkstar*. The others are different words to it, and no amount of speaking more clearly fixes that.
 
 So a radio can accept **several spellings** of its wake word — `VoskKeywordVariants` globally, `Radios[].KeywordVariants` per radio, or the *"Also accept as the wake word"* field on CH4/CH5:
 
 ```json
 "VoskKeyword": "Overlord",
-"VoskKeywordVariants": ["over lord", "oberlord"]
+"VoskKeywordVariants": ["oberlord", "overload"]
 ```
 
 This is not training the model. The model still hears what it hears; the bot simply stops insisting on one spelling of it. (The request phrases have worked this way for a while — `DcsIntelBogeyDopeTriggers` ships `"bogie dope"` and `"bogey dobe"` on purpose.)
 
-**Variants follow the word, not the radio.** A radio using the global wake word also uses the global variants. A radio with its own `Keyword` starts from an empty list, because inheriting would mean a tanker on "Texaco" quietly answering to "over lord".
+**Variants follow the word, not the radio.** A radio using the global wake word also uses the global variants. A radio with its own `Keyword` starts from an empty list, because inheriting would mean a tanker on "Texaco" quietly answering to "oberlord".
 
 #### Don't guess the list — read it off the recordings
 
@@ -1908,18 +1971,18 @@ Variant suggestions from 7 missed recording(s), checked against 12 recording(s) 
 
   phrase                       missed files  edits  note
   --------------------------------------------------------------------------
-  over lord                    5             0
-  oberlord                     2             1
+  oberlord                     5             1
+  overload                     2             1
   of a lord                    3             3      ALSO heard when nobody called - would cause false triggers
 
   For config.json (add to the radio's KeywordVariants, or VoskKeywordVariants globally):
 
-    "VoskKeywordVariants": ["over lord", "oberlord"]
+    "VoskKeywordVariants": ["oberlord", "overload"]
 ```
 
 Two things about that output are worth understanding:
 
-- **`edits` is the distance to your wake word with the spaces removed.** `over lord` scores 0 — only the spacing differed, which is why it is both the most common miss and the safest variant to accept.
+- **`edits` is the distance to your wake word with the spaces removed.** The lower, the more it really is your word misheard, and the safer it is to accept.
 - **The `note` column is the whole point.** A candidate that also appears on recordings where nobody called the bot is listed but *not* recommended, and kept out of the paste-ready line. Accepting it would buy hits at the price of the bot talking over people.
 
 Then run it again with the new list. The missed recordings should now be hits — and your `_silence_` recordings should still be quiet. **That second number is the one that decides whether a variant was worth it**, so keep a set of files named `_silence_`: engine noise, other pilots' chatter, ordinary crosstalk.
@@ -1929,8 +1992,19 @@ Then run it again with the new list. The missed recordings should now be hits �
 The startup log names every accepted spelling, so a radio reacting to something surprising can be traced to what it was allowed to react to:
 
 ```
-251.000 MHz (AM): wake word "Overlord" (also: "over lord", "oberlord"), callsign "Overlord", answers: tactical
+251.000 MHz (AM): wake word "Overlord" (also: "oberlord", "overload"), callsign "Overlord", answers: tactical
 ```
+
+#### Words the model does not know
+
+Vosk only ever produces words from its model's vocabulary. An invented or German wake word may not be in it and can then never be recognised, however clearly it is spoken. The bot asks the model once at startup:
+
+```
+[Hotword] The speech model has no word "darkstar"; "Darkstar" will be recognized as "dark star".
+[Hotword] WARNING: the speech model has no word "adlerhorst", so "Adlerhorst" can never be recognized as written. ...
+```
+
+The first is fine. On the second, choose a wake word made of ordinary English words, or add the spelling the model produces instead.
 
 #### What this does not fix
 
@@ -1941,8 +2015,8 @@ If the transcripts in `--verbose` don't contain anything resembling the wake wor
 | Symptom | Where to look |
 |---|---|
 | Fires on other words | A larger model. Keywords are matched as whole words already, so a longer word containing yours cannot trigger it — `--verbose` will show what was really heard. |
-| Never fires for one particular pilot | Their level, not your settings: check with a recording, then consider 12.3. |
-| Fires on the bot's own replies | Should be impossible — the radio is muted while transmitting. If it happens, keep the log and the recording. |
+| Never fires for one particular pilot | First the `[Hotword]` lines with their name. Without any: their level, not your settings — check with a recording, then consider 12.3. |
+| Fires on the bot's own replies | Its own voice is ignored, so a pilot transmitting next to a loudspeaker sent it; `[Hotword Detected]` names the pilot. A headset cures it. |
 | Two radios react to each other's keyword | Almost always a mis-transcription by a weak model; `--verbose` confirms it. Also check the accepted variants in the startup log — a variant of one wake word can overlap another. |
 | Misses only for non-native speakers | [12.5](#125-accents-accepting-how-the-word-is-really-heard) — accept the spellings the model really produces, worked out from the recordings. |
 
@@ -1951,7 +2025,7 @@ If the transcripts in `--verbose` don't contain anything resembling the wake wor
 ## 13. Costs, limits and privacy
 
 - **What costs money:** nothing, in normal use. Vosk, SRS and DCS-gRPC are free and local; the Gemini free tier is enough for testing and small groups. Heavy use can exceed the free daily quota — that's what `GeminiFallbackModel` is for.
-- **What leaves your machine:** with Gemini, the recorded transmission after the wake word triggered — every one, because it has to be transcribed before the bot knows what was asked — and, with `SpeechMissionHints` on, the callsigns of the pilots on SRS and the mission's airfield names as spelling hints. Continuous listening for the wake word happens entirely locally. With `SpeechEngine` set to Whisper, nothing of this leaves the machine. The `[Privacy]` line at every start says what does with your settings.
+- **What leaves your machine:** with Gemini, the recorded transmission after the wake word triggered — every one, because it has to be transcribed before the bot knows what was asked, and those without it on a radio with `AnswerWithoutWakeWord` or when a second look (`HotwordSecondLook`) suspects it was there — and, with `SpeechMissionHints` on, the callsigns of the pilots on SRS and the mission's airfield names as spelling hints. The search for the wake word happens entirely locally. With `SpeechEngine` set to Whisper, nothing of this leaves the machine. The `[Privacy]` line at every start says what does with your settings.
 - **What is logged:** the recognized text of every processed request lands in the log file. If that matters in your group, say so — or turn logging off with `LoggingEnabled`.
 - **Limits worth knowing:** replies use Windows TTS, so quality depends on the installed voices. Vosk works best on English speech. The tactical replies are only as good as the mission data DCS exposes.
 

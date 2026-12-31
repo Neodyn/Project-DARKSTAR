@@ -301,8 +301,8 @@ public sealed class SpeechAutoGain
 }
 
 /// <summary>
-/// The last few seconds of a radio's audio - the pre-roll a recording starts with, so the words
-/// said while the wake word was still being recognised are not lost.
+/// The last seconds of one speaker's audio - what a recording starts with, so the words said while
+/// the wake word was still being recognised are not lost.
 ///
 /// A ring rather than a list: the list version appended every packet and then removed the same
 /// number of bytes from its front, which moves the whole buffer (192 KB at two seconds) fifty
@@ -365,12 +365,18 @@ public sealed class AudioRing
     }
 
     /// <summary>Oldest byte first.</summary>
-    public byte[] ToArray()
+    public byte[] ToArray() => Last(Count);
+
+    /// <summary>The newest <paramref name="bytes"/>, oldest first, in whole samples; everything if there is less.</summary>
+    public byte[] Last(int bytes)
     {
-        var result = new byte[Count];
-        var first = Math.Min(Count, _buffer.Length - _start);
-        _buffer.AsSpan(_start, first).CopyTo(result);
-        _buffer.AsSpan(0, Count - first).CopyTo(result.AsSpan(first));
+        var result = new byte[Math.Clamp(bytes & ~1, 0, Count)];
+        if (result.Length == 0) return result;
+
+        var start = (_start + Count - result.Length) % _buffer.Length;
+        var first = Math.Min(result.Length, _buffer.Length - start);
+        _buffer.AsSpan(start, first).CopyTo(result);
+        _buffer.AsSpan(0, result.Length - first).CopyTo(result.AsSpan(first));
         return result;
     }
 }

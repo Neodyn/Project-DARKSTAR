@@ -91,7 +91,7 @@ public static class ConfigBackup
     public const string ManifestName = "darkstar-backup.json";
 
     /// <summary>The files a backup holds besides the profiles, in the order they are restored.</summary>
-    public static readonly IReadOnlyList<string> TopFiles = new[] { "phrases.json", "vocabulary.json", CorrectionBook.FileName, "config.json" };
+    public static readonly IReadOnlyList<string> TopFiles = new[] { "phrases.json", "vocabulary.json", CorrectionBook.FileName, AirfieldChartBook.FileName, "config.json" };
 
     private const string ProfilePrefix = ConfigProfiles.FolderName + "/";
 
@@ -431,6 +431,7 @@ public static class ConfigBackup
                 "phrases.json" => JsonSerializer.Deserialize<List<PhraseEntry>>(text, ReadJson),
                 "vocabulary.json" => JsonSerializer.Deserialize<List<string>>(text, ReadJson),
                 CorrectionBook.FileName => JsonSerializer.Deserialize<List<CorrectionEntry>>(text, ReadJson),
+                AirfieldChartBook.FileName => AirfieldChartBook.Parse(text),
                 _ => AppConfig.FromJson(text),
             };
 

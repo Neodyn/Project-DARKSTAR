@@ -192,6 +192,7 @@ public sealed class ConfigStore
             Phrases = PhraseBook.LoadOrCreateDefault(PhrasesPath);
             Vocabulary = VocabularyBook.LoadOrCreateDefault(VocabularyPath);
             Corrections = CorrectionBook.LoadOrCreateDefault(CorrectionsPath);
+            AirfieldChartBook.Folder = ConfigFolder;
 
             IsLoaded = true;
             RefreshPiperVoices(notify: false);

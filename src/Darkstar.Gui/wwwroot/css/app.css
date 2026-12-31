@@ -52,6 +52,7 @@
     --btn-bg: #1F2C33;         /* other buttons */
     --btn-bg-hover: #26363E;   /* other buttons, hovered */
     --btn-line: #3E8C85;       /* border of the other buttons */
+    --map-bg: #1D2226;         /* airfield drawing, dark in both themes: its lines are light */
 }
 
 .theme-light {
@@ -96,6 +97,7 @@
     --btn-bg: #E6F2F1;         /* other buttons */
     --btn-bg-hover: #D3EAE7;   /* other buttons, hovered */
     --btn-line: #0F7F76;       /* border of the other buttons */
+    --map-bg: #1D2226;         /* airfield drawing, dark in both themes */
 }
 
 
@@ -475,3 +477,9 @@ code { font-family: Consolas, monospace; font-size: 0.95em; }
 .checklist .step.problem .detail, .checklist .step.todo .detail { color: var(--amber); }
 .warning-list { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--amber); }
 .warning-list li { margin-bottom: 4px; overflow-wrap: anywhere; }
+
+/* The drawing of an airfield with its parking spots to click on, one picture over the other. */
+.taxi-map { position: relative; width: 100%; background: var(--map-bg); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.taxi-map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.taxi-map svg.pick circle { fill: transparent; cursor: pointer; }
+.taxi-map svg.pick circle:hover { stroke: var(--accent); stroke-width: 2; }

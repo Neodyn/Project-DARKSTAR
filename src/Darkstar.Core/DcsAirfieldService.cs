@@ -388,7 +388,8 @@ public sealed class DcsAirfieldService
 
             var problems = string.Join(" ", loaded.Problems);
             if (problems.Length > 0 && problems != _taxiProblemsLogged)
-                Logger.Log($"[Taxi] {problems} Taxi instructions go out without the route.");
+                Logger.Log($"[Taxi] {problems}" + (loaded.Airfields.Any(a => a.Network != null)
+                    ? "" : " Taxi instructions go out without the route."));
             _taxiProblemsLogged = problems;
 
             _taxiData = loaded;

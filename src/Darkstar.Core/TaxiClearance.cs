@@ -9,7 +9,8 @@ namespace Darkstar;
 /// numbers rather than a running mission. The route comes from <see cref="TaxiPlanner"/>; this only
 /// says it.
 ///
-/// WITHOUT NAMES: DCS's networks carry no taxiway letters, so a route is told the way it can be -
+/// ALMOST WITHOUT NAMES: DCS's networks carry no taxiway letters, so a route is told the way it can
+/// be - the holding point by its letter where the airfield charts settle it (<see cref="TaxiSigns"/>),
 /// the distance, the first turn, and every runway on the way with where to hold short of it. A
 /// route that runs along a runway (an island field without a parallel taxiway) is a backtrack and
 /// is said as one, rather than as two hold shorts on the same strip.
@@ -32,7 +33,8 @@ public static class TaxiClearance
     public static Result ToRunway(TaxiAirfield? field, MapPoint? aircraft, string designator, double departureHeading,
         double declination, AppConfig config, string? pilot = null)
     {
-        var opening = $"{Address(pilot)}taxi to holding point runway {DcsAirfieldService.SpeakDesignator(designator, config)}";
+        var spokenRunway = $"runway {DcsAirfieldService.SpeakDesignator(designator, config)}";
+        var opening = $"{Address(pilot)}taxi to holding point {spokenRunway}";
 
         if (field?.Network == null || aircraft is not { } position)
             return new Result(opening + ".", Why(field, aircraft));
@@ -45,8 +47,14 @@ public static class TaxiClearance
         if (!plan.Ok)
             return new Result(opening + ".", $"no route: {plan.Problem}", plan);
 
+        var (taxiway, why) = config.DcsTaxiSayHoldingPoint
+            ? TaxiSigns.HoldingPoint(field, runway, plan.Destination, declination)
+            : (null, "holding points are not named (DcsTaxiSayHoldingPoint)");
+        if (taxiway != null)
+            opening = $"{Address(pilot)}taxi to holding point {TaxiSigns.Speak(taxiway, config.DcsIntelSlowSpeech)}, {spokenRunway}";
+
         return new Result(opening + Route(plan, runway, departureHeading, declination, config) + ".",
-            $"route {plan.Length:0} m, {plan.Turns.Count} turn(s), {plan.Crossings.Count} runway(s) on the way", plan);
+            $"route {plan.Length:0} m, {plan.Turns.Count} turn(s), {plan.Crossings.Count} runway(s) on the way; {why}", plan);
     }
 
     /// <summary>

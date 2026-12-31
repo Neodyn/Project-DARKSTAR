@@ -1,0 +1,167 @@
+@namespace Darkstar.Gui.Pages
+@using System.Globalization
+@inject ConfigStore Store
+@implements IDisposable
+@* The body of "Try taxi instructions" on CH8 Airfield & taxi: pick a stand on the drawing of an
+   airfield and hear what the tower would say. Runways and stands come from the running mission, the
+   taxi lines and signs from this PC. Nothing is transmitted. *@
+
+<div class="actions">
+    <button class="btn" disabled="@_busy" @onclick="LoadAsync"><BtnIcon Name="refresh" Busy="@_busy" /><span>@(_snapshot == null ? "Load the airfields" : "Load again")</span></button>
+    @if (_snapshot != null)
+    {
+        <span class="badge muted">@_snapshot.Theatre: @_fields.Count airfields</span>
+    }
+</div>
+@foreach (var problem in _problems)
+{
+    <div class="hint" style="color:var(--amber);margin-top:6px">@problem</div>
+}
+
+@if (_field != null)
+{
+    <div class="row3" style="margin-top:12px">
+        <div class="field">
+            <label>AIRFIELD</label>
+            <select value="@_field.Name" @onchange="e => ChooseField(e.Value?.ToString())">
+                @foreach (var field in _fields)
+                {
+                    <option value="@field.Name">@field.Name@(field.Signs.Any(s => s.Taxiway.Length > 0) ? "" : " (no letters)")</option>
+                }
+            </select>
+        </div>
+        <div class="field">
+            <label>THE PILOT</label>
+            <select value="@(_landed ? "landed" : "stand")" @onchange="e => ChooseKind(e.Value?.ToString())">
+                <option value="stand">Requests taxi from a stand</option>
+                <option value="landed">Has landed, taxi to parking</option>
+            </select>
+        </div>
+        <div class="field">
+            <label>RUNWAY</label>
+            <select value="@_end?.Designator" @onchange="e => ChooseEnd(e.Value?.ToString())">
+                @foreach (var end in _ends)
+                {
+                    <option value="@end.Designator">@end.Designator</option>
+                }
+            </select>
+        </div>
+    </div>
+
+    @if (_result != null)
+    {
+        <div class="log-tail" style="user-select:text">@(_result.Text.Length > 0 ? _result.Text : "No instruction.")</div>
+        <div class="actions" style="margin-top:6px">
+            @if (_result.Text.Length > 0)
+            {
+                <VoiceListen @key="_result" Voice="@Store.Config.VoiceName" Say="@_result.Text" Text="Listen" />
+            }
+            <span class="hint">@_result.Diagnostics</span>
+        </div>
+    }
+
+    <div class="hint" style="margin:10px 0 6px">
+        @(_landed ? "The route starts where a landing on this runway leaves it." : $"Click a parking spot to start from there. Now: stand {_stand?.Index}.")
+        Grey: taxi lines, orange: holding points, yellow: their letters, blue: the route.
+    </div>
+    @if (_frame != null)
+    {
+        <div class="taxi-map" style="aspect-ratio:@_frame.Width / @_frame.Height">
+            @((MarkupString)_drawing)
+            @if (!_landed)
+            {
+                <svg class="pick" viewBox="0 0 @_frame.Width @_frame.Height">
+                    @foreach (var stand in _field.Stands)
+                    {
+                        <circle cx="@F(_frame.X(stand.Position))" cy="@F(_frame.Y(stand.Position))" r="6" @onclick="() => ChooseStand(stand)"></circle>
+                    }
+                </svg>
+            }
+        </div>
+    }
+}
+
+@code {
+    private const string Pilot = "Punch 1-1";
+
+    private readonly CancellationTokenSource _closing = new();
+    private bool _busy;
+    private List<string> _problems = new();
+    private DcsTaxiService.Snapshot? _snapshot;
+    private List<TaxiAirfield> _fields = new();
+    private TaxiAirfield? _field;
+    private List<TaxiTry.RunwayEnd> _ends = new();
+    private TaxiTry.RunwayEnd? _end;
+    private TaxiStand? _stand;
+    private bool _landed;
+    private TaxiClearance.Result? _result;
+    private TaxiCheck.Frame? _frame;
+    private string _drawing = "";
+
+    private static string F(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
+
+    private async Task LoadAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _problems = new();
+        try
+        {
+            var before = _field?.Name;
+            var loaded = await Task.Run(() => DcsTaxiService.LoadAsync(Store.Config, TimeSpan.FromSeconds(20), _closing.Token, _snapshot), _closing.Token);
+            _problems = loaded.Problems.ToList();
+            _snapshot = loaded;
+            _fields = TaxiTry.Fields(loaded.Airfields);
+            if (_fields.Count == 0 && _problems.Count == 0) _problems.Add("No airfield of this mission has a taxi network.");
+            var first = _fields.FirstOrDefault(f => f.Name == before)
+                        ?? _fields.FirstOrDefault(f => f.Signs.Any(s => s.Taxiway.Length > 0)) ?? _fields.FirstOrDefault();
+            _field = null;
+            ChooseField(first?.Name);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _problems = new() { $"That did not work: {ex.Message}" };
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void ChooseField(string? name)
+    {
+        _field = _fields.FirstOrDefault(f => f.Name == name);
+        if (_field == null || _snapshot == null) return;
+        _ends = TaxiTry.Ends(_field, _snapshot.Declination);
+        _end = _ends.FirstOrDefault();
+        _stand = _field.Stands.FirstOrDefault(s => s.ForAirplanes) ?? _field.Stands[0];
+        Work();
+    }
+
+    private void ChooseKind(string? kind) { _landed = kind == "landed"; Work(); }
+
+    private void ChooseEnd(string? designator) { _end = _ends.FirstOrDefault(e => e.Designator == designator) ?? _end; Work(); }
+
+    private void ChooseStand(TaxiStand stand) { _stand = stand; Work(); }
+
+    private void Work()
+    {
+        if (_snapshot == null || _field?.Network == null || _end == null || _stand == null) return;
+
+        // The charts as they are now: a letter changed or a map read in above counts at once.
+        TaxiSigns.Attach(_snapshot.Airfields, AirfieldChartBook.LoadOwn(out _, Store.ConfigFolder).Merged(_snapshot.Theatre));
+
+        MapPoint? start = _stand.Position;
+        if (_landed) (_result, start) = TaxiTry.AfterLanding(_field, _end, _snapshot.Declination, Store.Config, Pilot);
+        else _result = TaxiTry.FromStand(_field, _stand, _end, _snapshot.Declination, Store.Config, Pilot);
+        _frame = TaxiCheck.FrameOf(_field.Network);
+        _drawing = TaxiCheck.Svg(_field, _result.Plan, start);
+    }
+
+    public void Dispose()
+    {
+        _closing.Cancel();
+        _closing.Dispose();
+    }
+}

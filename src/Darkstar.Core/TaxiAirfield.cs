@@ -77,6 +77,9 @@ public sealed class TaxiAirfield
     /// <summary>Set by <see cref="TaxiData.Attach"/>; null when no .rn4 file matched this field.</summary>
     public TaxiNetwork? Network { get; set; }
 
+    /// <summary>The holding point signs from the airfield charts, set by <see cref="TaxiSigns.Attach"/>.</summary>
+    public List<TaxiSign> Signs { get; set; } = new();
+
     /// <summary>How many stands and runway ends of this field the network has nodes at - the match score.</summary>
     public int MatchScore { get; set; }
 

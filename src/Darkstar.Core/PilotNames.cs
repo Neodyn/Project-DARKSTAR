@@ -147,6 +147,24 @@ public static class PilotNames
         return Regex.Replace(builder.ToString(), @"\s+", " ").Trim();
     }
 
+    /// <summary>A flight number after a name in running text: "Punch 1-1", not "runway 09-27" or "in 5-7 minutes".</summary>
+    private static readonly Regex FlightNumber = new(@"(?<=\b\p{Lu}\p{L}*[ _]?)(?<flight>\d)-(?<member>\d{1,2})(?![\d-])", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// A whole sentence for the voice. Speech engines read "1-1" as "one to one", so callsigns in it
+    /// become "1 1" - every flight number, and <paramref name="name"/> however it is written. Unlike
+    /// <see cref="ForSpeech"/> it leaves the other figures alone: 1050 meters stay 1050 meters.
+    /// </summary>
+    public static string InSpeech(string? text, string? name = null)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+
+        if (!string.IsNullOrWhiteSpace(name))
+            text = Regex.Replace(text, @"(?<![\p{L}\d])" + Regex.Escape(name.Trim()) + @"(?![\p{L}\d-])", _ => ForSpeech(name),
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return FlightNumber.Replace(text, m => m.Groups["flight"].Value + " " + string.Join(" ", m.Groups["member"].Value.ToCharArray()));
+    }
+
     /// <summary>
     /// Number words to figures, so a spoken callsign can be compared with a written one. Includes
     /// the aviation forms - "niner" for 9, and "tree"/"fower"/"fife" which some pilots use and

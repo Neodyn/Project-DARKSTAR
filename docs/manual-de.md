@@ -39,7 +39,7 @@ Pilot sendet auf 251.000
 SRS-Server  ──UDP (Opus)──▶  Bot dekodiert das Audio
         │
         ▼
-Vosk transkribiert laufend, lokal, offline
+Vosk transkribiert, solange die Taste gedrückt ist, lokal, offline
         │   Hotword erkannt („Overlord“)?
         ▼
 Aufnahme startet (inklusive ~2 s gepufferter Audio von VOR dem Hotword)
@@ -62,9 +62,9 @@ Antworttext → DCS-SR-ExternalAudio.exe → Windows-TTS → Aussendung auf ders
 Zwei Punkte vorweg:
 
 - **Die Hotword-Erkennung läuft vollständig auf deinem Rechner.** Vosk transkribiert lokal alles Gehörte und prüft den Text auf das konfigurierte Schlüsselwort. Für diesen Schritt verlässt kein Audio deinen PC, es braucht keinen Account und kostet nichts pro Anfrage.
-- **In die Cloud geht nur die eigentliche Frage** — und auch das nur, wenn das Hotword ausgelöst hat und die Antwort nicht schon durch eine feste Phrase oder durch Missionsdaten abgedeckt ist.
+- **In die Cloud geht nur die eigentliche Frage** — und auch das nur, wenn das Hotword ausgelöst hat (oder auf einem Radio, das ohne antwortet: dort jede Aussendung) und die Antwort nicht schon durch eine feste Phrase oder durch Missionsdaten abgedeckt ist.
 
-Jedes konfigurierte Radio ist vollständig eigenständig: eigenes Hotword, eigenes Rufzeichen, eigener Aufnahmezustand. Zwei Piloten können gleichzeitig auf zwei Frequenzen sprechen, ohne sich gegenseitig zu stören.
+Jedes konfigurierte Radio ist vollständig eigenständig: eigenes Hotword, eigenes Rufzeichen, eigener Aufnahmezustand. Zwei Piloten können gleichzeitig auf zwei Frequenzen sprechen, ohne sich gegenseitig zu stören — und auf derselben wird jeder für sich gehört.
 
 **Nicht nur per Sprache.** Dieselben Calls gehen auch über das F10-Menü ([8.6](#86-das-f10-menü-wenn-der-funkweg-nicht-funktioniert)), getippt in den DCS-Chat ([8.7](#87-anfragen-über-den-chat)) oder gewählt am **Funkrad** — einem kleinen Programm auf dem PC des Piloten, das die Calls als Rad über DCS legt, geöffnet mit einer Taste oder einem HOTAS-Knopf ([8.8](#88-das-funkrad-für-den-pc-des-piloten)). Die Antwort kommt in jedem Fall über Funk.
 
@@ -158,7 +158,7 @@ Die neue `Setup.exe` einfach über die alte laufen lassen — vorher deinstallie
 
 Was ein Update erhält und selbst erledigt:
 
-- **`config.json`, `phrases.json`, `vocabulary.json` und `corrections.json` werden nie überschrieben.** Neue Einstellungen aus dem Update ergänzt der Bot beim nächsten Start selbst in deiner vorhandenen `config.json` — mit ihren Standardwerten und nach einer Sicherung in `Backup\`.
+- **`config.json`, `phrases.json`, `vocabulary.json`, `corrections.json` und `airfield-charts.json` werden nie überschrieben.** Neue Einstellungen aus dem Update ergänzt der Bot beim nächsten Start selbst in deiner vorhandenen `config.json` — mit ihren Standardwerten und nach einer Sicherung in `Backup\`.
 - **Der Windows-Dienst wird vor dem ersten Dateikopieren gestoppt und danach wieder gestartet.** Ohne das würde das Update an einer gesperrten `Darkstar.exe` scheitern, denn ein laufender Dienst hält seine eigene Programmdatei offen. Lässt sich der Dienst nicht wieder starten, sagt der Installer das, statt dich raten zu lassen.
 - **Eine auf einen alten Pfad zeigende Dienstregistrierung wird repariert** — die vorhandene Registrierung wird entfernt und neu angelegt.
 - **Der Konfigurationseditor wird über den Windows-Neustart-Manager behandelt**: Ist er offen, bietet das Setup an, ihn zu schließen, statt an einer gesperrten Datei zu scheitern.
@@ -277,7 +277,9 @@ Der Bot liest drei JSON-Dateien neben seiner EXE. Alle drei werden bei Bedarf mi
 | `Radios` | `[]` | Die gleichzeitig überwachten Radios. Je Eintrag: `FrequencyHz`, `Modulation` (`"AM"`/`"FM"`), optional `Keyword`, optional `Callsign`, optional `Voice`. |
 | `Radios[].Voice` | `""` | TTS-Stimme für die Antworten dieses Radios. Leer = die globale `VoiceName`. Damit klingen mehrere Radios nach mehreren Personen. |
 | `Radios[].KeywordVariants` | `[]` | Weitere Schreibweisen für das Hotword dieses Radios. Ein Radio mit eigenem `Keyword` erbt die globalen Varianten **nicht**. |
-| `TowerPlanBaseMHz` | `133.000` | Niedrigste Frequenz des erzeugten Tower-Plans. Diese Frequenzen sind **erfunden** — DCS-gRPC liefert die echte nicht. |
+| `Radios[].AnswerWithoutWakeWord` | `false` | Die Sprechtaste genügt auf diesem Radio — siehe [12.0](#120-die-sprechtaste-genügt). Mit Gemini geht jede Aussendung auf der Frequenz an Google. |
+| `TowerPlanFrequencies` | `"VHF"` | Welche Frequenzen erzeugte Tower bekommen: `VHF` oder `UHF`, die eigene des Platzes in DCS aus den [Platzkarten](#platzkarten-buchstaben-und-frequenzen), oder `Invented` (erfunden). |
+| `TowerPlanBaseMHz` | `133.000` | Niedrigste **erfundene** Frequenz — für einen Platz, zu dem keine bekannt oder dessen eigene schon belegt ist. |
 | `TowerPlanStepMHz` | `0.500` | Abstand zwischen den erzeugten Tower-Frequenzen. |
 | `TowerPlanModulation` | `"AM"` | Modulation der erzeugten Tower. |
 | `TowerPlanCallsignSuffix` | `"Tower"` | Wird an den Flugplatznamen angehängt, z. B. „Batumi Tower". Leer = nur der Name. |
@@ -301,7 +303,7 @@ Der Bot liest drei JSON-Dateien neben seiner EXE. Alle drei werden bei Bedarf mi
 ]
 ```
 
-Jedes Radio reagiert **ausschließlich** auf sein eigenes Hotword. Leere `Keyword`/`Callsign` fallen auf die globalen Werte `VoskKeyword`/`BotCallsign` zurück.
+Jedes Radio reagiert **ausschließlich** auf sein eigenes Hotword, außer sein `AnswerWithoutWakeWord` ist an. Leere `Keyword`/`Callsign` fallen auf die globalen Werte `VoskKeyword`/`BotCallsign` zurück.
 
 #### Identität des Bots
 
@@ -327,9 +329,10 @@ Vor der Sprachausgabe werden Bindestriche durch Leerzeichen ersetzt, damit „1-
 |---|---|---|
 | `VoskModelPath` | `""` | Ordner des entpackten Vosk-Modells. Ohne ihn greift ein reiner Lautstärke-Platzhalter, der keine Wörter erkennt. |
 | `VoskKeyword` | `"computer"` | Globales Hotword für Radios ohne eigenes. |
-| `VoskKeywordVariants` | `[]` | Weitere Schreibweisen, die ebenfalls als Hotword gelten — dafür, wie der Erkenner es wirklich hört, z. B. `["over lord"]` für `"Overlord"`. Aus einer Messung füllen, nicht raten: siehe [12.5](#125-akzent-akzeptieren-wie-das-wort-wirklich-ankommt). |
+| `VoskKeywordVariants` | `[]` | Weitere Schreibweisen, die ebenfalls als Hotword gelten — dafür, wie der Erkenner es wirklich hört, z. B. `["oberlord"]` für `"Overlord"`. Leerzeichen brauchen keinen Eintrag: `over lord` wird immer akzeptiert. Aus einer Messung füllen, nicht raten: siehe [12.5](#125-akzent-akzeptieren-wie-das-wort-wirklich-ankommt). |
 | `HotwordAudioFilter` | `"LowPass"` | Audio-Aufbereitung vor Vosk. `"Average"` ist der alte Weg, nur zum Vergleich — siehe [Kapitel 12](#12-hotword-genauigkeit). |
 | `HotwordAutoGain` | `false` | Leise Piloten für die Erkennung verstärken. Standardmäßig aus; kann Fehlauslösungen verursachen. |
+| `HotwordSecondLook` | `true` | Eine Aussendung ohne Hotword noch einmal durchgehen und dabei auf nichts anderes hören — siehe [12.3b](#123b-ein-zweiter-blick-auf-verpasste-rufe). |
 | `SaveRecordings` | `false` | Jede Aussendung nach `recordings\` speichern, um die Genauigkeit zu messen. |
 | `RecordingRetentionDays` | `7` | Aufnahmen, die älter sind, werden gelöscht. `0` = für immer behalten. |
 | `RecordingRetentionMaxMb` | `500` | Hält `recordings\` unter dieser Größe, älteste zuerst. `0` = kein Limit. |
@@ -533,6 +536,7 @@ Der Bot funkt nie dazwischen: Läuft die Zeit ab, während der Pilot noch sendet
 | `DcsAirfieldUnknownReply` | `"Say the airfield you want conditions for."` | Aus Position und Name ließ sich kein Platz ermitteln. |
 | `DcsAirfieldUnavailableReply` | `"Negative, no airfield data available at this time."` | Die Flugplatzdaten waren gar nicht lesbar — meist `evalEnabled = false` auf dem DCS-gRPC-Server, siehe [8.4](#84-bahn-in-benutzung-und-atis). |
 | `DcsTaxiEnabled` | `true` | Rollanfragen beantworten, zusammen mit `DcsAirfieldEnabled` — siehe [Rollanweisungen](#rollanweisungen). |
+| `DcsTaxiSayHoldingPoint` | `true` | *„Holding point Alpha“*, wo die Platzkarten klären, welcher es ist — siehe [Platzkarten](#platzkarten-buchstaben-und-frequenzen). |
 | `DcsTaxiRequestTriggers` | `["request taxi", "ready to taxi", "taxi to runway", "taxi clearance"]` | Zum Rollhalteort der Bahn in Benutzung. |
 | `DcsTaxiParkingTriggers` | `["taxi to parking", "taxi to the ramp", "taxi to ramp", "request parking"]` | Zum nächsten freien Abstellplatz. Vor den Taxi-Phrasen geprüft. |
 | `DcsTaxiSayAgainTriggers` | `["say again taxi", "repeat taxi"]` | Die letzte Rollanweisung noch einmal. Vor allen anderen Flugplatz-Calls und vor dem allgemeinen *say again* geprüft. |
@@ -662,6 +666,10 @@ Bei einer neuen Installation leer; am einfachsten füllst du sie im Konfiguratio
 
 > **Das ist die einzige Stelle, an der Wörter zu einer Anfrage werden dürfen** — „boogie dub“ → „bogey dope“ lässt den Bot darauf mit einem Bogey Dope antworten. Das ist Absicht: Es ist eine Entscheidung über den Funkverkehr deines Servers, die ein Mensch getroffen hat. Der Editor markiert solche Zeilen, und der Bot listet sie beim Start unter `[Correct]`. Halte „Heard“ so genau wie möglich; ein „Heard“ mit weniger als drei Buchstaben wird nie angewendet.
 
+### 5.5 `airfield-charts.json`
+
+Haltepunkte und Towerfrequenzen, die du eingelesen oder selbst geändert hast; das Mitgelieferte steht nicht darin. Geschrieben vom Konfigurationseditor (CH8 → Airfield & taxi → Airfield charts), und nicht vorhanden, bis du dort etwas änderst. Ein Platz darin ersetzt den mitgelieferten gleichen Namens. Der Bot übernimmt Änderungen innerhalb etwa einer halben Minute, ohne Neustart.
+
 ---
 
 ## 6. Der Konfigurationseditor (GUI)
@@ -685,7 +693,7 @@ Die Kanäle sind danach gruppiert, was man gerade einrichtet, nicht nach ihrer N
 | **CH7 Vocabulary** | Die Hinweiswortliste als Chips, wobei alles, was auch eine Triggerphrase ist, rot markiert wird; darunter deine Korrekturen (`corrections.json`) und die Liste dessen, was der Bot gehört und nicht verstanden hat — daraus wird mit einem Klick eine Korrektur. |
 | **CH9 Discord** | Hauptschalter und Webhook-URL. |
 | **CH10 Logging** | Log-Schalter, ermittelter Log-Ordner, Aufräumgrenzen für Logs und eine Live-Ansicht der neuesten Logzeilen. |
-| **CH8 DCS-gRPC** | Fünf Einträge in der Seitenleiste: **Server & test** (Verbindung und Testknopf), **Tactical replies** (Bogey Dope bis Alpha Check mit eigenem Testknopf, Positionen von Freunden, der Threat Circle), **Airfield & taxi** (Bahn in Benutzung, ATIS, Divert, Rollanweisungen, mit Testknopf), **F10, chat & wheel** (das F10-Menü, Anfragen über den Chat, das Funkrad) und **Mission explorer**. |
+| **CH8 DCS-gRPC** | Fünf Einträge in der Seitenleiste: **Server & test** (Verbindung und Testknopf), **Tactical replies** (Bogey Dope bis Alpha Check mit eigenem Testknopf, Positionen von Freunden, der Threat Circle), **Airfield & taxi** (Bahn in Benutzung, ATIS, Divert, Rollanweisungen, Platzkarten, mit Testknopf und Rollanweisungen zum Ausprobieren von jeder Parkposition), **F10, chat & wheel** (das F10-Menü, Anfragen über den Chat, das Funkrad) und **Mission explorer**. |
 | **CH2 Service** | Windows-Dienst installieren, starten, stoppen und sauber entfernen. |
 | **CH3 Profiles & Backup** | Der Konfigurationsordner, benannte `config.json`-Profile und **Backup & Restore**: das ganze Setup als eine ZIP-Datei, und wieder zurück. Siehe Kapitel 10. |
 
@@ -950,11 +958,11 @@ Die Bahn ist das Ende mit dem meisten Gegenwind, aus dem echten Missionswetter. 
 
 | Anfrage | Beispielantwort |
 |---|---|
-| *„Overlord, Punch 1-1, request taxi"* | *„Punch 1-1, taxi to holding point runway two seven, 1350 meters, first turn left in 150 meters, hold short runway three one in 600 meters, QNH one zero one three, altimeter two niner niner two."* |
+| *„Overlord, Punch 1-1, request taxi"* | *„Punch 1-1, taxi to holding point Alpha, runway two seven, 1350 meters, first turn left in 150 meters, hold short runway three one in 600 meters, QNH one zero one three, altimeter two niner niner two."* |
 | *„Overlord, taxi to parking"* | *„Punch 1-1, taxi to parking, stand 12, 800 meters, first turn right in 200 meters."* |
 | *„Overlord, say again taxi"* | Die letzte Rollanweisung noch einmal. |
 
-Die Bahn ist die Bahn in Benutzung — die, die *runway in use* nennt, nach dem Wind gewählt — und der Rollhalteort der, der ihrem Anfang am nächsten liegt, damit die ganze Länge zur Verfügung steht. Die Rollnetze von DCS haben keine Namen, also wird der Weg so gesagt, wie es geht: die Strecke, die erste Kurve und jede Bahn unterwegs mit dem Punkt, vor dem zu halten ist, in Metern ab deinem Standort. Geparkt wird auf dem nächsten freien Platz für Flächenflugzeuge, nach Rollstrecke.
+Die Bahn ist die Bahn in Benutzung — die, die *runway in use* nennt, nach dem Wind gewählt — und der Rollhalteort der, der ihrem Anfang am nächsten liegt, damit die ganze Länge zur Verfügung steht. Den Buchstaben des Rollhalteorts liefern die [Platzkarten](#platzkarten-buchstaben-und-frequenzen), wo er sicher ist; sonst wird nur die Bahn genannt. Die Rollnetze von DCS haben keine Namen, also wird der Weg so gesagt, wie es geht: die Strecke, die erste Kurve und jede Bahn unterwegs mit dem Punkt, vor dem zu halten ist, in Metern ab deinem Standort. Geparkt wird auf dem nächsten freien Platz für Flächenflugzeuge, nach Rollstrecke.
 
 Führt der einzige Weg **entlang** einer Bahn — ein Inselplatz ohne Parallelrollweg —, ist das ein **Backtrack**: *„backtrack runway two seven in 250 meters for 1000 meters"* heißt, nach 250 m die Bahn erreichen und dann 1000 m auf ihr entgegen der Richtung der 27 zu ihrer Schwelle rollen. In Betriebsrichtung heißt es *„taxi along runway two seven"*. Ein Stück entlang einer Bahn ist eine Anweisung, kein Halt an jedem Ende.
 
@@ -1155,14 +1163,14 @@ Auch über `ExternalAudioExtraArgs`: `--gender=male`, `--culture=en-GB`. Externa
 Eine Kaukasus-Mission hat ein Dutzend Flugplätze oder mehr. Statt für jeden einen Radio-Eintrag zu tippen, auf CH4 den Knopf **Generate from the running mission** drücken: er liest die Flugplatzliste aus der gerade geladenen Mission und legt pro Platz ein Radio an — Rufzeichen `<Flugplatz> Tower`, Flugplatz-Anfragen an, Taktik aus. Vorhandene Radios bleiben, ihre Frequenzen werden übersprungen statt doppelt belegt.
 
 ```
-133.000 MHz (AM): wake word "Overlord", callsign "Batumi Tower",   answers: airfield
-133.500 MHz (AM): wake word "Overlord", callsign "Kobuleti Tower", answers: airfield
+131.000 MHz (AM): wake word "Overlord", callsign "Batumi Tower",   answers: airfield
+133.000 MHz (AM): wake word "Overlord", callsign "Kobuleti Tower", answers: airfield
 134.000 MHz (AM): wake word "Overlord", callsign "Kutaisi Tower",  answers: airfield
 ```
 
 Zwei Dinge daran sind bewusst so, und beide betreffen Fehlerfälle, nicht Geschmack.
 
-**Die Frequenzen sind erfunden.** DCS-gRPC liefert die echte Funkfrequenz eines Flugplatzes nicht — die `Airbase`-Daten enthalten Name, Rufzeichen, Koalition und Position, sonst nichts. Diese Frequenzen stehen in der Missionsdatei und erreichen die Skriptumgebung nie. Ein echter Verlust ist das nicht, weil der Bot über SRS sendet und nicht über das DCS-eigene ATIS, er braucht also ohnehin einen eigenen Plan — aber es heißt, dass **deine Piloten diese Zahlen nirgends nachlesen können**, und dafür ist der nächste Abschnitt da. Wähle mit `TowerPlanBaseMHz` und `TowerPlanStepMHz` einen Bereich, den deine Mission nicht anderweitig nutzt.
+**Die Frequenzen sind die echten der Plätze.** Der Tower von Batumi liegt in DCS und auf jedem Kneeboard auf 131.000 VHF und 260.000 UHF, und genau dorthin legt ihn der Generator (`TowerPlanFrequencies`; die Zahlen stammen aus den [Platzkarten](#platzkarten-buchstaben-und-frequenzen), denn DCS-gRPC liefert sie nicht). Ein Platz ohne bekannte Frequenz — ein FARP, eine Karte ohne Platzkarten — oder einer, dessen Frequenz schon ein anderes Radio nutzt, bekommt eine **erfundene**, ab `TowerPlanBaseMHz` in Schritten von `TowerPlanStepMHz`; der Hinweis unter dem Knopf nennt sie. Die können deine Piloten nirgends nachlesen, und dafür ist der nächste Abschnitt da. `Invented` nummeriert alle durch, wie in älteren Versionen.
 
 **Das Hotword bleibt das globale.** Es liegt nahe, jeden Tower auf seinen Flugplatznamen hören zu lassen. Tu es nicht: „Kobuleti" und „Senaki-Kolkhi" durch ein kleines englisches Sprachmodell, gesprochen von einem Nicht-Muttersprachler, ist genau der Fehlerfall, für den [Kapitel 12.5](#125-akzent-akzeptieren-wie-das-wort-wirklich-ankommt) existiert — und als *Hotword* heißt ein Fehlschlag, dass der Bot überhaupt nicht reagiert, ohne jede Spur im Log. Die **Frequenz** identifiziert den Platz. Der Pilot sagt ein Wort, das er aussprechen kann, und der Bot antwortet als „Batumi Tower".
 
@@ -1181,7 +1189,7 @@ Ist ein Tower pro Platz besser als einer für alle? Performance spielt kaum eine
 
 ### Den Piloten die Frequenzen mitteilen
 
-Weil die Tower-Frequenzen erfunden sind, stehen sie in keinem Briefing und auf keinem Kneeboard. Der Bot schreibt sie deshalb beim Start in die laufende Mission (`AnnounceFrequenciesEnabled`, standardmäßig an — **CH4 Radios → Announce the frequencies in game**, unter dem Tower-Generator):
+Eine erfundene Frequenz steht in keinem Briefing und auf keinem Kneeboard, und nirgends steht, welche Plätze überhaupt einen Tower haben. Der Bot schreibt sie deshalb beim Start in die laufende Mission (`AnnounceFrequenciesEnabled`, standardmäßig an — **CH4 Radios → Announce the frequencies in game**, unter dem Tower-Generator):
 
 - **Ein F10-Kartenmarker pro Flugplatz**, an dessen Position, mit dem zuständigen Tower, den nicht platzgebundenen Frequenzen — AWACS, Tanker — und dem Hotword. Das ist die dauerhafte Hälfte: bleibt die ganze Mission über stehen und ist jederzeit nachlesbar.
 - **Eine einmalige Bildschirmmeldung** beim Start, für den, der schon fliegt. Sie nennt die nicht platzgebundenen Radios vollständig und fasst die Tower zusammen, weil ein Dutzend davon aus dem Bild scrollen würde.
@@ -1192,7 +1200,7 @@ Schlägt das fehl — keine Mission geladen, DCS-gRPC nicht erreichbar — steht
 
 ### Einen Piloten begrüßen, der sich aufschaltet
 
-Ein Pilot, der eine dieser erfundenen Frequenzen einstellt und nichts hört, kann einen funktionierenden Bot nicht von einem kaputten unterscheiden. Der Bot kann ihn deshalb begrüßen — mit dem Kanal, den er erreicht hat, und mit der Information, wo das taktische Radio liegt. Genau das kann ihm der Marker an seinem Startplatz nicht mehr sagen, sobald er in der Luft ist:
+Ein Pilot, der eine dieser Frequenzen einstellt und nichts hört, kann einen funktionierenden Bot nicht von einem kaputten unterscheiden. Der Bot kann ihn deshalb begrüßen — mit dem Kanal, den er erreicht hat, und mit der Information, wo das taktische Radio liegt. Genau das kann ihm der Marker an seinem Startplatz nicht mehr sagen, sobald er in der Luft ist:
 
 > *„Punch 1-1, Batumi Tower. Overlord is on two five one decimal zero. Say my callsign to be heard."*
 
@@ -1247,6 +1255,27 @@ Auf dem Server ausführen, während eine Mission läuft (DCS-gRPC mit `evalEnabl
 
 **Woher die Netze kommen:** Jede Karte bringt pro Flugplatz eine Datei mit, `Mods\terrains\<Karte>\AirfieldsTaxiways\*.rn4`, mit der DCS KI-Flugzeuge rollen lässt. Der Bot liest sie aus der DCS-Installation **auf seinem eigenen Rechner** und kopiert sie nirgendwohin. Das Format ist nicht dokumentiert; der Leser folgt der Arbeit von DCS-ATC, dessen Autor es entschlüsselt hat. Rollwegnamen stehen nicht darin, die Anweisungen nennen also Entfernungen und Abbiegungen, nicht *via Alpha, Bravo*.
 
+### Platzkarten: Buchstaben und Frequenzen
+
+DCS-gRPC liefert weder die Buchstaben auf den Haltepunkt-Schildern noch die Frequenzen der Tower. Darkstar bringt beides mit, je Karte:
+
+| Karten | Haltepunkte | Towerfrequenzen |
+|---|---|---|
+| Persischer Golf | Al Ain, Al Minhad, Havadarya; der Rest aus deinem DCS | ja |
+| Kaukasus | Batumi, Vaziani; der Rest aus deinem DCS | ja |
+| Syrien, Kola, Nevada, Normandie, The Channel, Sinai, Südatlantik, Afghanistan, Marianen | aus deinem DCS | ja |
+| Germany Cold War | ja, 86 Plätze | ja |
+
+**Die Haltepunkte deiner Karten einlesen** geht mit einem Klick, einmalig: CH8 → **Airfield & taxi** → **Airfield charts** → **Look for installed maps** → **Read all of them** (oder **Read in** für eine). Darkstar nimmt sie von den Rollweg-Schildern, die auf der Karte stehen; der Bot sagt also, was der Pilot sieht. Dafür muss DCS auf dem PC liegen, auf dem der Editor läuft, eine Mission braucht es nicht. Nach einem DCS-Patch, der eine Karte ändert, einfach noch einmal. Wo ein Platz keine Schilder hat (etwa Kutaisi), gibt es nichts zu lesen; eine Karte, deren Schilder anders gebaut sind, meldet das und behält, was sie hatte.
+
+**Der Buchstabe wird nur genannt, wenn er sicher ist.** Das Schild muss nahe am Ende der Route stehen, gemessen entlang der Rollwege, und kein anderer Buchstabe darf fast so nah sein. Rechne damit bei manchen Haltepunkten, nicht bei allen: Auf vier Plätzen am Persischen Golf, geprüft an den Rollnetzen von DCS, waren es 9 von 22, und 6 der übrigen tragen auch in DCS keinen Buchstaben auf dem Schild. Überall sonst bleibt die Anweisung, wie sie war: *„taxi to holding point runway two seven"*. Warum, steht in der Diagnose im Log und im Taxi-Check. Die Rollwege unterwegs werden nicht benannt.
+
+**Ändern und ergänzen:** CH8 → **Airfield & taxi** → **Airfield charts**. Karte wählen, bei einem Platz **Edit**: die Frequenzen und je Haltepunkt Buchstabe, Bahn und Position. **Add one where my aircraft stands** holt die Position aus der laufenden Mission — zum Schild rollen, drücken, Buchstaben eintippen. Deine Änderungen stehen in `airfield-charts.json` (siehe [5.5](#55-airfield-chartsjson)) und haben Vorrang vor dem Mitgelieferten.
+
+**Ausprobieren:** CH8 → **Airfield & taxi** → **Try taxi instructions** → **Load the airfields**. Platz und Bahn wählen, auf der Zeichnung eine Parkposition anklicken, und die Anweisung steht da, mit **Listen** auch zum Anhören; die Zeichnung zeigt die Route und die Buchstaben der Schilder. *Has landed, taxi to parking* ist der Rückweg. Daneben steht, welches Schild den Rollhalteort benannt hat oder warum keines. Nötig sind eine laufende Mission auf dieser Karte mit `evalEnabled` (Kapitel 8.1) — irgendeine, es muss niemand darin sein — und DCS auf diesem PC. Der Wortlaut ist der, den ein Pilot bekommt, nur ohne das QNH am Ende. Gesendet wird nichts.
+
+Plätze, die du bearbeitet hast, bleiben beim Einlesen unberührt. Die Frequenzen sind die von DCS, wie sie [pydcs](https://github.com/pydcs/dcs) führt.
+
 **Eine Mission pro Karte:** Die Prüfung braucht eine laufende Mission auf der Karte, die sie liest, aber nichts darin. `dcs\Missions\TaxiCheck` neben `Darkstar.exe` enthält für jede Karte eine leere Mission — Caucasus, Nevada, Normandy, Persian Gulf, The Channel, Syria, Mariana Islands, South Atlantic, Sinai, Kola, Afghanistan, Iraq — ohne Einheiten, mit einem Beobachter-Slot pro Seite (ein Dedicated Server graut Missionen aus, denen niemand beitreten könnte) und einem Trigger, der beim Start DCS-gRPC lädt, wie es die Beispielmission von DCS-gRPC selbst tut.
 
 Nacheinander auf dem Server laden (WebGUI, oder in den `Missions`-Ordner des Servers kopieren), jedes Mal `Darkstar.exe --taxi-check` ausführen, und jede Karte bekommt ihre eigene `taxi-check-<Karte>.html`. Eine nicht installierte Karte lehnt DCS ab; einfach überspringen.
@@ -1291,9 +1320,10 @@ Wake word detection active (Vosk, offline), 2 radio(s):
 
 ### Was normal ist
 
-- **Der Bot hört sich nicht selbst.** Während er antwortet, ist dieses Radio für ihn stummgeschaltet — sonst würde er endlos auf seine eigene Antwort antworten.
+- **Der Bot hört sich nicht selbst.** Seine eigene Stimme wird auf jedem Radio ignoriert — sonst würde er endlos auf seine eigene Antwort antworten. Piloten hört er auch, während er spricht: Ein Ruf in eine laufende Antwort wird danach beantwortet. Zurück kommt seine Stimme nur, wenn ein Pilot die Taste drückt, während neben seinem Mikrofon ein Lautsprecher die Antwort abspielt; ein Headset verhindert das.
 - **Eine Antwort dauert einen Moment.** Transkription plus Formulierung braucht typischerweise 2–5 Sekunden. Genau dafür gibt es die Zwischenansage (`AckEnabled`).
-- **Er reagiert erst nach dem Hotword.** Alles andere auf der Frequenz wird ignoriert — lokal transkribiert wird aber durchgehend, denn nur so lässt sich das Hotword finden.
+- **Er hört nur zu, solange jemand in SRS die Sprechtaste drückt.** Und nur auf einer überwachten Frequenz; auf ein Mikrofon hat er keinen Zugriff, und zwischen den Aussendungen läuft nichts. Das Intercom hört er nicht.
+- **Er reagiert nur auf das Hotword.** Jede Aussendung wird lokal danach durchsucht; eine ohne Hotword wird ignoriert — außer das Radio soll [ohne antworten](#120-die-sprechtaste-genügt).
 
 ---
 
@@ -1432,7 +1462,7 @@ Peilungen folgen `DcsIntelMagneticBearings` wie überall sonst: der von DCS geme
 
 #### Was nicht möglich ist
 
-**Rollwegnamen.** DCS gibt einer Mission keine Rollwege heraus — weder über gRPC noch über die eigene Scripting-API. Der Bot liest sie stattdessen aus den Dateien des Terrains ([Rollnetze](#rollnetze-woher-die-wege-kommen)), und dort stehen keine Namen: Rollanweisungen nennen Strecken und Kurven, nie *via Alpha*.
+**Rollwegnamen.** DCS gibt einer Mission keine Rollwege heraus — weder über gRPC noch über die eigene Scripting-API. Der Bot liest sie stattdessen aus den Dateien des Terrains ([Rollnetze](#rollnetze-woher-die-wege-kommen)), und dort stehen keine Namen: Rollanweisungen nennen Strecken und Kurven, nie *via Alpha*. Nur der Rollhalteort kann seinen Buchstaben haben, aus den [Platzkarten](#platzkarten-buchstaben-und-frequenzen).
 
 ### 8.5 Der Missionsdaten-Explorer
 
@@ -1611,6 +1641,7 @@ Alles liegt neben der EXE des Bots:
 | `phrases.json` | Feste Frage-/Antwortpaare. |
 | `vocabulary.json` | Erkennungshinweise. |
 | `corrections.json` | Deine eigenen Korrekturen: Wörter, die die Spracherkennung schreibt, und was gemeint war. Siehe 5.4. |
+| `airfield-charts.json` | Haltepunkte und Towerfrequenzen, die du eingelesen oder geändert hast. Siehe 5.5. |
 | `speech-review.json` | Was der Bot gehört und nicht verstanden hat, das Häufigste zuerst — vom Bot geschrieben, solange das Logging an ist, vom Konfigurationseditor gelesen (CH7). Darf gelöscht werden. |
 | `logs\` | Logdateien mit Zeitstempel, eine pro Start, benannt `darkstar_<Datum>_<Zeit>.log`. Ausführliche Paketdetails nur mit `DebugLogging`; bei einem Fehler kommen die letzten 200 ausführlichen Zeilen automatisch mit. |
 | `recordings\` | Nur mit aktivem `SaveRecordings`. Eine WAV pro Aussendung, etwa 100 KB pro Sekunde Sprache. |
@@ -1626,7 +1657,7 @@ Alles liegt neben der EXE des Bots:
 
 Angetastet wird sonst nichts — nur `*.wav` in `recordings\` und `*.log` in `logs\`. `Backup\` und `grpc-dumps\` bleiben absichtlich unberührt: Die gibt es ja gerade für den Fall, dass man sie später noch braucht.
 
-**Ein Backup des ganzen Setups** entsteht im Konfigurationseditor auf **CH3 Profiles & Backup**: eine ZIP-Datei mit `config.json`, `phrases.json`, `vocabulary.json`, `corrections.json` und, wenn eingeschaltet, den Profilen — so, wie sie auf der Platte stehen, also vorher speichern. Sie landet in `Backup\` oder mit **Back up to a file…** woanders, etwa auf einem USB-Stick. Mit **Leave out keys and passwords** werden Gemini-Schlüssel, DCS-gRPC-Schlüssel, Discord-Webhook und AWACS-Passwort in der Kopie geleert; ohne diese Option die Datei wie ein Passwort behandeln.
+**Ein Backup des ganzen Setups** entsteht im Konfigurationseditor auf **CH3 Profiles & Backup**: eine ZIP-Datei mit `config.json`, `phrases.json`, `vocabulary.json`, `corrections.json`, `airfield-charts.json` und, wenn eingeschaltet, den Profilen — so, wie sie auf der Platte stehen, also vorher speichern. Sie landet in `Backup\` oder mit **Back up to a file…** woanders, etwa auf einem USB-Stick. Mit **Leave out keys and passwords** werden Gemini-Schlüssel, DCS-gRPC-Schlüssel, Discord-Webhook und AWACS-Passwort in der Kopie geleert; ohne diese Option die Datei wie ein Passwort behandeln.
 
 **Beim Wiederherstellen** wird jede Datei im Backup so geprüft, wie der Bot sie liest, bevor irgendetwas geändert wird, und der aktuelle Stand vorher als `…-before-restore.zip` gesichert — wer diese Datei wiederherstellt, macht den Restore rückgängig. Profile, die nicht im Backup sind, bleiben. Ein Backup ohne Schlüssel behält die Schlüssel, die auf dem Ziel-PC eingetragen sind. Danach den Bot neu starten.
 
@@ -1689,7 +1720,7 @@ Jede Zeile trägt das Kennzeichen des Teils, aus dem sie stammt. Eine Startzeile
 | `[SRS]` | Verbinden, verbunden, Verbindungsversuch fehlgeschlagen, neuer Versuch | Der Bot versucht es **alle 5 Sekunden, endlos**. Ein zurückkehrender Server wird ohne Neustart wieder aufgenommen. |
 | `[SRS UDP]` | Die Sprachverbindung ist abgerissen oder die Empfangsschleife lief auf einen unerwarteten Fehler | Auch das ist nicht tödlich, es geht zurück über `[SRS]`. |
 | `[Watchdog]` | Eine Aufnahme wurde beendet, weil keine weiteren Audiopakete kamen | Normal, wenn jemand abrupt aufhört zu senden statt in Stille auszulaufen. |
-| `[Hotword]` | Beim Start, wenn die automatische Verstärkung an ist | Sagt, dass leise Piloten für die Erkennung verstärkt werden. |
+| `[Hotword]` | Beim Start, und wenn ein Pilot nah am Hotword war | Ob das Sprachmodell das Hotword kennt, die automatische Verstärkung, und Beinahe-Treffer mit der Schreibweise zum Eintragen — siehe [Kapitel 12](#12-hotword-genauigkeit). |
 | `[Hotword Detected]` | Das Hotword hat ausgelöst: Frequenz, SRS-Name, erkanntes Rufzeichen | Der Anfang jeder Anfrage. |
 | `[Recording finished]` | Die Aussendung ist zu Ende, mit der Menge Audio | |
 | `[STT]` | Was die Transkription verstanden hat — oder dass nichts Verständliches dabei war | Die mit Abstand nützlichste Zeile der Datei. |
@@ -1706,7 +1737,7 @@ Jede Zeile trägt das Kennzeichen des Teils, aus dem sie stammt. Eine Startzeile
 | `[RadioCheck]` | Ein Radio Check wurde beantwortet, mit der Phrase, die gepasst hat | |
 | `[Roster]` | Ein Pilot hat ein- oder ausgecheckt oder um Wiederholung gebeten — mit der Phrase, die gepasst hat, und wie viele Piloten erfasst sind | Sagt auch, ob für ein „say again" überhaupt etwas vorlag. Eine durch `DcsIntelCheckInGatesCalls` zurückgehaltene Warnung ist eine `[ThreatCircle]`-Debug-Zeile, keine `[Roster]`-Zeile. |
 | `[ThreatCircle]` | Ein Circle wurde aktiviert, abgebrochen oder lief ab; die Warnungen jedes Durchlaufs | |
-| `[Radio]` | Eine Anfrage kam auf einer Frequenz an, die sie nicht bedient | Sagt, ob an die richtige Frequenz verwiesen wurde oder ob sie zu `phrases.json` durchgefallen ist. |
+| `[Radio]` | Eine Anfrage kam auf einer Frequenz an, die sie nicht bedient; oder eine Aussendung ohne Hotword auf einem Radio, auf dem die Sprechtaste genügt | An die richtige Frequenz verwiesen oder zu `phrases.json` durchgefallen; beantwortet und warum, oder in Ruhe gelassen. |
 | `[Coalition Check]` | Beim Start, und immer wenn eine Aussendung der gegnerischen Koalition ignoriert wurde | |
 | `[Rate limit]` | Ein Pilot ist über dem Limit, und wenn er erneut sendet, während er noch darüber ist | Der zweite Fall wird protokolliert, aber **nicht** beantwortet — das ist die Regel „einmal gesagt, dann still". |
 | `[Ack]` | Die Standby-Zwischenmeldung wurde scharf geschaltet, gesendet oder konnte nicht gesendet werden | |
@@ -1740,12 +1771,12 @@ Ein Reconnect löst **keine** Welle von Begrüßungen aus: der Bot weiß weiterh
 | **Bot erscheint nicht in der SRS-Clientliste** | Falscher `SrsHost`/`SrsPort`, Server läuft nicht, oder Firewall. Verbindungszeile im Log prüfen. |
 | **Bot verhört dieselben Wörter immer wieder** | Im Konfigurationseditor CH7 öffnen: Die Liste der Fehlschläge zeigt, was er gehört hat, das Häufigste zuerst. *Correct it* macht daraus eine Korrektur in `corrections.json` (5.4). Bei Rufzeichen prüfen, dass der SRS-Name so geschrieben ist, wie er gesprochen wird — knappe Verfehlungen werden auf den SRS-Namen hin korrigiert. |
 | **Bot beantwortet die falsche Anfrage, wenn er dich nicht verstanden hat** | Eine Auslösephrase steht in `vocabulary.json` — siehe [5.3](#53-vocabularyjson). Der Bot warnt beim Start davor, der Konfigurationseditor markiert es rot. Die `[STT]`-Zeile im Log zeigt, was tatsächlich transkribiert wurde, die `[Intel]`-Zeile darunter nennt die Auslösephrase, die gegriffen hat. |
-| **Bot reagiert auf gar nichts** | `VoskModelPath` leer oder falsch (das Log sagt es beim Start), falsche Frequenz/Modulation, oder das Hotword wird nicht erkannt — `[STT]`-Zeilen ansehen und [Kapitel 12](#12-hotword-genauigkeit). |
-| **Hotword wird nur manchmal erkannt** | Modell zu schwach. Auf `Standard` wechseln (`-VoskModelSize Standard`), vorher den alten Modellordner löschen. Das ist mit Abstand die häufigste Ursache. Systematisch nachmessen: [Kapitel 12](#12-hotword-genauigkeit). |
+| **Bot reagiert auf gar nichts** | `VoskModelPath` leer oder falsch (das Log sagt es beim Start), falsche Frequenz/Modulation, oder ein Hotword, das das Sprachmodell nicht kennt — beim Start auf `[Hotword] WARNING` achten, siehe [Kapitel 12](#12-hotword-genauigkeit). |
+| **Hotword wird nur manchmal erkannt** | Zuerst auf `[Hotword]`-Zeilen achten: Sie nennen, was stattdessen gehört wurde, fertig zum Eintragen. Danach das Modell — auf `Standard` wechseln (`-VoskModelSize Standard`), vorher den alten Modellordner löschen; das kleine ist mit Abstand die häufigste Ursache. Systematisch nachmessen: [Kapitel 12](#12-hotword-genauigkeit). |
 | **Ein Radio reagiert auf das falsche Hotword** | Fast immer eine Fehltranskription des schwachen Modells — `[STT]` prüfen. Schlüsselwörter werden als ganze Wörter verglichen, ein längeres Wort löst also nicht aus. |
 | **Keine Antwort, im Log ein Gemini-Fehler** | Key fehlt/ungültig oder Kontingent erschöpft. `GeminiFallbackModel` setzen oder auf die Zurücksetzung warten. |
 | **Antwort wird erzeugt, aber nie gehört** | `ExternalAudioExePath` falsch oder TTS-Stimme nicht installiert. Auf CH1 **Detect SRS installation** drücken, dann eine Aussendung manuell testen (siehe [Kapitel 4](#4-erster-start)). Das Log nennt den gefundenen Pfad, wenn der eingetragene nicht existiert. |
-| **Bot antwortet auf seine eigenen Antworten** | Sollte unmöglich sein — das Radio ist währenddessen selbst stummgeschaltet. Falls doch, bitte mit Log melden. |
+| **Bot antwortet auf seine eigenen Antworten** | Die eigene Stimme wird ignoriert, sie kommt also über einen Piloten zurück, der neben einem Lautsprecher sendet: `[Hotword Detected]` nennt ihn. Ein Headset behebt es. Steht dort der Bot, bitte mit Log melden. |
 | **Zahlen werden heruntergerattert / sind schwer verständlich** | `DcsIntelSlowSpeech` einschalten (GUI: CH8 → **Tactical replies** → *Slow, clearly spoken numbers*). Ist die Stimme insgesamt zu schnell, eine andere `VoiceName` probieren oder — falls deine SRS-Version das kann — einen Tempo-Parameter über `ExternalAudioExtraArgs` setzen. |
 | **Der Tower sagt nach Start oder Landung nichts** | Die Startzeile `[Tower] Tower calls active` prüfen — sonst fehlt DCS-gRPC oder ein Platz-Radio. Mit Debug-Logging sagt `[Tower]`, warum ein Ereignis still blieb: meist war der Pilot in SRS nicht auf der Tower-Frequenz, oder der Platz hat keinen nach ihm benannten Tower, während es mehrere Platz-Radios gibt. |
 | **Eine Piper-Stimme spricht stattdessen mit der Windows-Stimme** | Die `[Piper]`-Zeile nennt den Grund: Piper oder die Stimme nicht geladen, oder Piper ist gescheitert. Auf CH5 → Piper voices laden, in dem Editor, der mit dem Ordner des Bots arbeitet — Piper wird nur in dessen Unterordner `piper\` gesucht. |
@@ -1777,7 +1808,21 @@ Kommst du nicht weiter: Die Logdatei samt den `[STT]`-Zeilen rund um den Fehler 
 
 ## 12. Hotword-Genauigkeit
 
-Ein Hotword, das nicht anspringt — oder anspringt, obwohl niemand es gesagt hat — ist die häufigste Beschwerde über so einen Aufbau. Vier Dinge entscheiden darüber, in dieser Reihenfolge.
+Ein Hotword, das nicht anspringt — oder anspringt, obwohl niemand es gesagt hat — ist die häufigste Beschwerde über so einen Aufbau. Vier Dinge entscheiden darüber, in dieser Reihenfolge — oder es spielt gar keine Rolle:
+
+### 12.0 Die Sprechtaste genügt
+
+Am sichersten hilft gegen ein überhörtes Hotword, keines zu brauchen. **CH4 Radios → „The transmit key is enough — answer without the wake word"** (`Radios[].AnswerWithoutWakeWord`) lässt die Transkription entscheiden statt des kleinen Offline-Modells. Taste drücken, fragen, loslassen: *„Request bogey dope."*
+
+- **Beantwortet:** jede Anfrage, die dieses Radio bedient, feste Phrasen, Radio Check, *Say again*, Check-in — und alles, in dessen Transkript das Hotword oder das Rufzeichen steht, in jeder akzeptierten Schreibweise.
+- **In Ruhe gelassen:** alles andere. Piloten, die miteinander reden, bekommen kein „Say again" und keine Ersatzantwort; im Log steht eine Zeile `[Radio] … not answered`.
+- **Eine freie Frage** („how is the weather over the target") braucht das Rufzeichen: *„Overlord, how is …"*.
+
+Gedacht ist das für eine Frequenz, die dem Bot gehört. Auf einer Staffelfrequenz fragt ein Pilot, der seinem Wingman von einem *Picture* erzählt, aus Sicht des Bots nach einem.
+
+> **Mit Gemini geht jede Aussendung auf dieser Frequenz an Google** und zählt gegen das Kontingent, auch Gespräche zwischen Piloten. Die `[Privacy]`-Zeilen beim Start nennen die Frequenz. Mit Whisper bleibt alles auf deinem Rechner.
+
+Eine Zwischenansage gibt es bei so einer Anfrage nicht, und das Anfragelimit des Piloten zählt sie erst, wenn feststeht, dass es eine ist.
 
 ### 12.1 Die Modellgröße (mit Abstand der größte Effekt)
 
@@ -1805,6 +1850,14 @@ SRS liefert 48 kHz, Vosk will 16 kHz. Der Weg dorthin bedeutet, zwei von drei Sa
 
 **„Even out quiet pilots"** verstärkt Aussendungen, die zu leise für die Erkennung ankommen. Bewusst standardmäßig aus: jede automatische Verstärkung hebt auch Hintergrundgeräusche, und in den Sprachbereich gehobenes Rauschen ist genau das, was Hotwords erzeugt, die niemand gesagt hat. Wer es einschaltet, sollte danach auf Fehlauslösungen achten. Das transkribierte und gespeicherte Audio bleibt unberührt — es betrifft nur, was der Detektor hört.
 
+### 12.3b Ein zweiter Blick auf verpasste Rufe
+
+Du hörst das Hotword in einer `_missed_`-Aufnahme klar, der Bot aber nicht? So arbeitet der Erkenner: Er schreibt mit, jedes englische Wort konkurriert, und ein Hotword mit Akzent verliert gegen die gewöhnlichen Wörter, die am nächsten kommen. Eine verpasste Aussendung wird deshalb noch einmal durchgegangen (**CH5 → „Second look at missed calls"**, `HotwordSecondLook`, standardmäßig an), wobei nur das Hotword und „etwas anderes" zugelassen sind.
+
+Das findet mehr und irrt öfter, deshalb antwortet es nie von selbst. Die Aussendung wird transkribiert und nur beantwortet, wenn im Text das Hotword, das Rufzeichen oder eine Anfrage steht, die dieses Radio bedient. Im Log steht `[Hotword] … second look at "Enfield 1-1"`, danach `[Radio] … answering` oder `not answered`. Mit Gemini ist das jedes Mal eine Aussendung mehr, die an Google geht.
+
+Allein auf das Hotword zu hören geht nur mit einem **kleinen** Modell; ein großes geht nur Beinahe-Treffern nach.
+
 ### 12.4 Was das Log schon verrät
 
 Bevor man etwas aufsetzt: Der Bot führt im Betrieb Buch über sein eigenes Zuhören und schreibt es ins Log. Eine Zeile alle fünfundzwanzig Aussendungen, und das ganze Bild beim Beenden:
@@ -1830,10 +1883,18 @@ Das deckt Stufe 2 und 3 ab — Transkription und Zuordnung. Ein Hotword, das nie
 
 ### 12.4b Das Hotword messen
 
+**Das Log sagt, wenn jemand nah dran war.** Eine Aussendung ohne Hotword, aber mit etwas Ähnlichem, bekommt pro Radio und Schreibweise eine Zeile:
+
+```
+[Hotword] 251.000 MHz: "Enfield 1-1" was heard saying "overload", which is close to "overlord" but not accepted. If that was a call, add it under "Also accept as the wake word" (CH4/CH5).
+```
+
+Mit eingeschaltetem Debug-Log steht jede Aussendung ohne Hotword mit dem Gehörten darin. Zum richtigen Messen dienen Aufnahmen:
+
 **„Save every transmission to `recordings\`"** (CH5 Speech) einschalten und eine Weile normal fliegen. Der Bot schreibt eine WAV-Datei pro Aussendung, benannt nach dem, was passiert ist:
 
 - `..._hit_...` — das Hotword hat ausgelöst.
-- `..._missed_...` — jemand hat gesendet und es hat nicht ausgelöst. Das sind die interessanten, und ihretwegen gibt es das Ganze: ein Überhören hinterlässt sonst nirgends eine Spur.
+- `..._missed_...` — jemand hat gesendet und es hat nicht ausgelöst. Das sind die interessanten, und ihretwegen gibt es das Ganze. Sie enthalten die ganze Aussendung, bis zu 20 Sekunden. Ältere Versionen behielten nur die letzten zwei Sekunden, meist ohne das Hotword: diese Dateien vor dem Messen löschen.
 
 Dann lässt man den Bot sich selbst bewerten:
 
@@ -1853,6 +1914,8 @@ Average: 4 of 6 as expected (67%), 2 missed, 0 fired when they shouldn't.
 LowPass: 6 of 6 as expected (100%), 0 missed, 0 fired when they shouldn't.
 ```
 
+`2nd look` in einer Spalte heißt: zuerst verpasst, vom [zweiten Blick](#123b-ein-zweiter-blick-auf-verpasste-rufe) gefunden.
+
 Alle Optionen — keine davon fasst `config.json` an:
 
 | Option | Wirkung |
@@ -1860,7 +1923,7 @@ Alle Optionen — keine davon fasst `config.json` an:
 | `--verbose` | Zeigt, was Vosk tatsächlich transkribiert hat. Meist der Moment, in dem klar wird, was schiefging. |
 | `--compare` | Lässt beide Audiowege laufen und stellt sie nebeneinander. |
 | `--filter LowPass\|Average` | Nur einen der beiden Wege. |
-| `--keyword <wort>` | Ein anderes Hotword. |
+| `--keyword <wort>` | Ein anderes Hotword. Ohne diese Option wird jede Aufnahme gegen das Hotword des Radios geprüft, dessen Frequenz in ihrem Namen steht. |
 | `--variants <a,b,c>` | Andere akzeptierte Schreibweisen — eine Variantenliste ausprobieren, bevor man sie festschreibt (siehe [12.5](#125-akzent-akzeptieren-wie-das-wort-wirklich-ankommt)). |
 | `--suggest-variants` | Schlägt Schreibweisen aus den verpassten Aufnahmen vor. Impliziert `--verbose` und endet immer mit 0. |
 | `--model <ordner>` | Ein anderes Vosk-Modell — so vergleicht man Modellgrößen an den eigenen Aufnahmen. |
@@ -1879,23 +1942,23 @@ Das ist der Abschnitt für einen Server, dessen Piloten überwiegend keine engli
 Das Hotword läuft durch ein kleines **englisches** Modell. „Overlord" aus einem deutschen Mund kommt typischerweise als eines davon zurück:
 
 ```
-over lord      ← der Killer: ein Leerzeichen, also trifft \bOverlord\b nie
+over lord      ← nur das Leerzeichen ist anders: wird immer akzeptiert
 oberlord
 of a lord
 ```
 
-Der erste Fall ist der wichtige. Der Bot hat das Wort im Grunde richtig gehört und trotzdem nichts getan, weil der Erkenner mitten hinein ein Leerzeichen gesetzt hat. Noch deutlicher zu sprechen hilft dagegen nicht.
+Für den ersten Fall ist nichts zu tun: Wo der Erkenner ein Leerzeichen setzt, spielt keine Rolle, `over lord` ist *Overlord* und `dark star` ist *Darkstar*. Die anderen sind für ihn andere Wörter, und noch deutlicher zu sprechen hilft dagegen nicht.
 
 Deshalb kann ein Radio **mehrere Schreibweisen** seines Hotwords akzeptieren — `VoskKeywordVariants` global, `Radios[].KeywordVariants` pro Radio, oder das Feld *„Also accept as the wake word"* auf CH4/CH5:
 
 ```json
 "VoskKeyword": "Overlord",
-"VoskKeywordVariants": ["over lord", "oberlord"]
+"VoskKeywordVariants": ["oberlord", "overload"]
 ```
 
 Das ist **kein** Nachtrainieren des Modells. Das Modell hört weiterhin, was es hört; der Bot besteht nur nicht mehr auf einer einzigen Schreibweise davon. (Bei den Anfragen funktioniert das längst so — `DcsIntelBogeyDopeTriggers` enthält absichtlich `"bogie dope"` und `"bogey dobe"`.)
 
-**Varianten gehören zum Wort, nicht zum Radio.** Ein Radio, das das globale Hotword nutzt, nutzt auch die globalen Varianten. Ein Radio mit eigenem `Keyword` beginnt mit einer leeren Liste — sonst würde ein Tanker auf „Texaco" stillschweigend auf „over lord" antworten.
+**Varianten gehören zum Wort, nicht zum Radio.** Ein Radio, das das globale Hotword nutzt, nutzt auch die globalen Varianten. Ein Radio mit eigenem `Keyword` beginnt mit einer leeren Liste — sonst würde ein Tanker auf „Texaco" stillschweigend auf „oberlord" antworten.
 
 #### Die Liste nicht raten — aus den Aufnahmen ablesen
 
@@ -1912,18 +1975,18 @@ Variant suggestions from 7 missed recording(s), checked against 12 recording(s) 
 
   phrase                       missed files  edits  note
   --------------------------------------------------------------------------
-  over lord                    5             0
-  oberlord                     2             1
+  oberlord                     5             1
+  overload                     2             1
   of a lord                    3             3      ALSO heard when nobody called - would cause false triggers
 
   For config.json (add to the radio's KeywordVariants, or VoskKeywordVariants globally):
 
-    "VoskKeywordVariants": ["over lord", "oberlord"]
+    "VoskKeywordVariants": ["oberlord", "overload"]
 ```
 
 Zwei Dinge an dieser Ausgabe sind wichtig:
 
-- **`edits` ist der Abstand zu deinem Hotword, ohne Leerzeichen gerechnet.** `over lord` erreicht 0 — es unterschied sich nur in der Wortgrenze. Genau deshalb ist es der häufigste Fehlschlag *und* die sicherste Variante.
+- **`edits` ist der Abstand zu deinem Hotword, ohne Leerzeichen gerechnet.** Je kleiner, desto eher ist es wirklich dein verhörtes Wort, und desto sicherer kann man es akzeptieren.
 - **Die Spalte `note` ist der eigentliche Zweck.** Ein Kandidat, der auch auf Aufnahmen auftaucht, bei denen niemand den Bot gerufen hat, wird aufgeführt, aber *nicht* empfohlen — und bleibt aus der fertigen Zeile heraus. Ihn zu akzeptieren würde Treffer gegen einen Bot eintauschen, der Leuten ins Wort fällt.
 
 Danach denselben Lauf mit der neuen Liste wiederholen. Die verpassten Aufnahmen sollten jetzt Treffer sein — und deine `_silence_`-Aufnahmen sollten weiterhin still bleiben. **Diese zweite Zahl entscheidet, ob eine Variante es wert war**, also lohnt sich ein Satz `_silence_`-Dateien: Motorengeräusch, Funk anderer Piloten, normales Durcheinander.
@@ -1933,8 +1996,19 @@ Danach denselben Lauf mit der neuen Liste wiederholen. Die verpassten Aufnahmen 
 Das Startup-Log nennt jede akzeptierte Schreibweise, damit ein Radio, das auf etwas Überraschendes reagiert, auf das zurückgeführt werden kann, worauf es reagieren durfte:
 
 ```
-251.000 MHz (AM): wake word "Overlord" (also: "over lord", "oberlord"), callsign "Overlord", answers: tactical
+251.000 MHz (AM): wake word "Overlord" (also: "oberlord", "overload"), callsign "Overlord", answers: tactical
 ```
+
+#### Wörter, die das Modell nicht kennt
+
+Vosk liefert immer nur Wörter aus dem Wortschatz seines Modells. Ein erfundenes oder deutsches Hotword steht womöglich nicht darin und kann dann nie erkannt werden, so deutlich man es auch spricht. Der Bot fragt das Modell einmal beim Start:
+
+```
+[Hotword] The speech model has no word "darkstar"; "Darkstar" will be recognized as "dark star".
+[Hotword] WARNING: the speech model has no word "adlerhorst", so "Adlerhorst" can never be recognized as written. ...
+```
+
+Die erste Zeile ist in Ordnung. Bei der zweiten ein Hotword aus gewöhnlichen englischen Wörtern wählen oder die Schreibweise eintragen, die das Modell stattdessen liefert.
 
 #### Was das nicht behebt
 
@@ -1945,8 +2019,8 @@ Wenn in den Transkripten von `--verbose` überhaupt nichts vorkommt, was dem Hot
 | Symptom | Wo ansetzen |
 |---|---|
 | Löst auf andere Wörter aus | Größeres Modell. Schlüsselwörter werden schon als ganze Wörter verglichen, ein längeres Wort mit deinem darin kann also nicht auslösen — `--verbose` zeigt, was wirklich gehört wurde. |
-| Löst bei einem bestimmten Piloten nie aus | Dessen Pegel, nicht deine Einstellungen: mit einer Aufnahme prüfen, dann 12.3 erwägen. |
-| Löst auf die eigenen Antworten aus | Sollte unmöglich sein — das Radio ist während der Aussendung stummgeschaltet. Falls doch, Log und Aufnahme aufbewahren. |
+| Löst bei einem bestimmten Piloten nie aus | Zuerst die `[Hotword]`-Zeilen mit seinem Namen. Gibt es keine: sein Pegel, nicht deine Einstellungen — mit einer Aufnahme prüfen, dann 12.3 erwägen. |
+| Löst auf die eigenen Antworten aus | Die eigene Stimme wird ignoriert, also hat ein Pilot sie gesendet, neben dessen Mikrofon ein Lautsprecher steht; `[Hotword Detected]` nennt ihn. Ein Headset behebt es. |
 | Verpasst nur bei Nicht-Muttersprachlern | [12.5](#125-akzent-akzeptieren-wie-das-wort-wirklich-ankommt) — die Schreibweisen akzeptieren, die das Modell wirklich produziert, aus den Aufnahmen ermittelt. |
 | Zwei Radios reagieren auf das Hotword des anderen | Fast immer ein Verhören des schwachen Modells; `--verbose` bestätigt es. |
 
@@ -1955,7 +2029,7 @@ Wenn in den Transkripten von `--verbose` überhaupt nichts vorkommt, was dem Hot
 ## 13. Kosten, Grenzen und Datenschutz
 
 - **Was Geld kostet:** im Normalbetrieb nichts. Vosk, SRS und DCS-gRPC sind kostenlos und laufen lokal; Geminis Freikontingent reicht für Tests und kleine Gruppen. Bei starker Nutzung kann das Tageskontingent überschritten werden — dafür gibt es `GeminiFallbackModel`.
-- **Was deinen Rechner verlässt:** mit Gemini die aufgenommene Aussendung nach Auslösen des Hotwords – jede, denn sie muss transkribiert werden, bevor der Bot weiß, was gefragt wurde – und mit `SpeechMissionHints` die Rufzeichen der Piloten auf SRS und die Flugplatznamen der Mission als Schreibhinweise. Das dauerhafte Mithören für das Hotword passiert vollständig lokal. Mit `SpeechEngine` auf Whisper verlässt nichts davon den Rechner. Die `[Privacy]`-Zeile bei jedem Start sagt, was mit deinen Einstellungen hinausgeht.
+- **Was deinen Rechner verlässt:** mit Gemini die aufgenommene Aussendung nach Auslösen des Hotwords – jede, denn sie muss transkribiert werden, bevor der Bot weiß, was gefragt wurde, und die ohne Hotword auf einem Radio mit `AnswerWithoutWakeWord` oder wenn ein zweiter Blick (`HotwordSecondLook`) es darin vermutet – und mit `SpeechMissionHints` die Rufzeichen der Piloten auf SRS und die Flugplatznamen der Mission als Schreibhinweise. Die Suche nach dem Hotword geschieht vollständig lokal. Mit `SpeechEngine` auf Whisper verlässt nichts davon den Rechner. Die `[Privacy]`-Zeile bei jedem Start sagt, was mit deinen Einstellungen hinausgeht.
 - **Was protokolliert wird:** Der erkannte Text jeder verarbeiteten Anfrage landet in der Logdatei. Falls das in deiner Gruppe relevant ist, sag es den Leuten — oder schalte das Logging über `LoggingEnabled` ab.
 - **Grenzen, die man kennen sollte:** Die Antworten nutzen Windows-TTS, die Qualität hängt also von den installierten Stimmen ab. Vosk arbeitet am besten mit englischer Sprache. Die taktischen Antworten sind nur so gut wie die Daten, die DCS bereitstellt.
 

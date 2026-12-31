@@ -407,6 +407,25 @@ internal static class TaxiNetworkTests
         Check("the report draws the airfield and escapes names", html.Contains("<svg", StringComparison.Ordinal)
             && html.Contains("&lt;Nowhere&gt;", StringComparison.Ordinal) && !html.Contains("<Nowhere>", StringComparison.Ordinal));
 
+        Section("Trying it from any stand, without an aircraft");
+
+        Eq("every runway end is offered", string.Join(" ", TaxiTry.Ends(field, 0).Select(e => e.Designator)), "09 27");
+        Check("only airfields with a network", TaxiTry.Fields(new[] { field, noNetwork }).Count == 1);
+        foreach (var runwayEnd in TaxiTry.Ends(field, 0))
+        {
+            var spot = field.Stands[0];
+            Eq($"to {runwayEnd.Designator}: word for word what the pilot gets", TaxiTry.FromStand(field, spot, runwayEnd, 0, plain, "Enfield 1-1").Text,
+                TaxiClearance.ToRunway(field, spot.Position, runwayEnd.Designator, runwayEnd.Heading, 0, plain, "Enfield 1-1").Text);
+            var (landed, begins) = TaxiTry.AfterLanding(field, runwayEnd, 0, plain, null);
+            Check($"landed on {runwayEnd.Designator}: a way to parking from beyond its threshold",
+                landed.Plan is { Ok: true } && begins is { } leaves && runway.FromStart(leaves, runwayEnd.Heading) > 0, $"{landed.Text} {landed.Diagnostics}");
+        }
+        var frame = TaxiCheck.FrameOf(field.Network!);
+        Check("every stand on the network is on the drawing, where the drawing has it", field.Network!.Nodes.All(n =>
+            frame.X(n) > 0 && frame.X(n) < frame.Width && frame.Y(n) > 0 && frame.Y(n) < frame.Height));
+        var card = ReadSource("src/Darkstar.Gui/Pages/TaxiTryCard.razor");
+        Check("the editor's picture is clickable and speaks", card.Contains("ChooseStand(stand)", StringComparison.Ordinal) && card.Contains("Say=\"@_result.Text\"", StringComparison.Ordinal));
+
         Section("Reports name no user");
 
         Eq("the profile folder in a path", TaxiCheck.WithoutProfile(@"C:\Users\Pilot\source\Darkstar.exe", @"C:\Users\Pilot"), @"%USERPROFILE%\source\Darkstar.exe");
@@ -463,7 +482,7 @@ internal static class TaxiNetworkTests
         Check("nothing of Eagle Dynamics' in the repository", !Directory.EnumerateFiles(Root, "*.rn4", SearchOption.AllDirectories).Any());
     }
 
-    private static TaxiAirfield Field(string name, MapPoint[] nodes, (int A, int B, MapPoint[] Line)[] edges, TaxiRunway runway) => new()
+    internal static TaxiAirfield Field(string name, MapPoint[] nodes, (int A, int B, MapPoint[] Line)[] edges, TaxiRunway runway) => new()
     {
         Name = name,
         Center = runway.Center,

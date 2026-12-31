@@ -8,9 +8,8 @@ namespace Darkstar;
 ///
 /// THE PROBLEM THIS SOLVES: the hotword runs through a small English Vosk model, and most players
 /// on a German-speaking server are not native English speakers. "Overlord" spoken with a German
-/// accent comes back as "over lord", "oberlord" or "of a lord" - and the first of those already
-/// fails a <c>\bOverlord\b</c> match because of the space, so the bot stays silent and nobody can
-/// tell why. The request phrases have had variant lists for a while (DcsIntelBogeyDopeTriggers
+/// accent comes back as "over lord", "oberlord" or "of a lord", so the bot stayed silent and nobody
+/// could tell why. The first of those is accepted as it is (see <see cref="BuildRegex"/>). The request phrases have had variant lists for a while (DcsIntelBogeyDopeTriggers
 /// ships "bogie dope" and "bogey dobe" on purpose); the wake word had exactly one accepted string.
 ///
 /// WHAT THIS IS NOT: training the speech model. That would be a Kaldi training run with hours of
@@ -90,14 +89,19 @@ public static class HotwordVariants
     /// <remarks>
     /// Still whole-word anchored, for the reason the single-keyword version was: a substring match
     /// fires on a wake word that is merely part of a longer recognized word, and makes one radio's
-    /// detector sensitive to another's. Runs of whitespace inside a phrase match any whitespace,
-    /// so a variant written "over lord" also matches "over  lord" from the recognizer.
+    /// detector sensitive to another's.
+    ///
+    /// Where the spaces are does not matter: "overlord" also accepts "over lord", and the other way
+    /// round. The recognizer decides where to put a space, the pilot did not say one - it is the
+    /// same sounds, so accepting it risks no false trigger that the word itself does not. It is the
+    /// most common way a correctly heard wake word was ignored, and for an invented word such as
+    /// "Darkstar" the only way it can ever arrive: the model knows "dark" and "star" and nothing else.
     /// </remarks>
     public static Regex BuildRegex(IEnumerable<string> acceptedPhrases)
     {
         var alternatives = acceptedPhrases
             .Where(p => !string.IsNullOrWhiteSpace(p))
-            .Select(p => string.Join(@"\s+", Normalize(p).Split(' ').Select(Regex.Escape)))
+            .Select(p => string.Join(@"\s*", Compact(p).Select(c => Regex.Escape(c.ToString()))))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -211,6 +215,39 @@ public static class HotwordVariants
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// The phrase in a transmission without the wake word that sounds enough like it to be worth a
+    /// line in the log, or null. The pilot who was ignored gets a reason, and the operator the
+    /// spelling to add - without having to record anything first.
+    /// </summary>
+    public static string? NearMiss(IReadOnlyList<string> accepted, string heard) =>
+        accepted
+            .SelectMany(phrase => Suggest(phrase, new[] { heard }, alreadyAccepted: accepted))
+            .OrderBy(s => s.Distance)
+            .ThenBy(s => s.Phrase.Length)
+            .Select(s => s.Phrase)
+            .FirstOrDefault();
+
+    /// <summary>
+    /// The spellings of the radio a saved recording came from, by the frequency in its name
+    /// ("..._252.000MHz_missed_..."), or null when it names none that is configured. Testing a call
+    /// to "Crystal Palace" against the AWACS's "Overlord" reports a miss that never was one.
+    /// </summary>
+    public static List<string>? ForRecording(string fileName, AppConfig config)
+    {
+        // A comma too: file names were written in the machine's own number format.
+        var match = Regex.Match(fileName, @"_(\d+)[.,](\d{3})MHz_");
+        if (!match.Success) return null;
+
+        var kilohertz = long.Parse(match.Groups[1].Value) * 1000 + long.Parse(match.Groups[2].Value);
+        var radio = (config.Radios ?? new List<RadioConfig>())
+            .FirstOrDefault(r => (long)Math.Round(r.FrequencyHz / 1000) == kilohertz);
+
+        return radio == null
+            ? null
+            : Resolve(radio.Keyword, radio.KeywordVariants, config.VoskKeyword, config.VoskKeywordVariants);
     }
 
     // ---------------------------------------------------------------------------------------

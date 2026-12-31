@@ -36,8 +36,8 @@
                        @onchange="e => SetGlobalVariants(e.Value?.ToString() ?? string.Empty)" />
                 <div class="hint">
                     For how the recognizer really hears the word. On a server where most pilots aren't native
-                    English speakers, "Overlord" often arrives as <code>over lord</code> — and the space alone
-                    makes the whole-word match fail, so the bot never reacts and nothing says why.
+                    English speakers, "Overlord" often arrives as <code>oberlord</code> or <code>overload</code>.
+                    Spacing needs no entry: <code>over lord</code> is always accepted.
                 </div>
                 <div class="hint">
                     <strong>Don't guess this list.</strong> Every entry also raises the false-trigger rate.
@@ -90,6 +90,20 @@
                 into the speech range and be misheard. <strong>Average</strong> is the old behaviour and is
                 only here so the two can be compared on the same recordings.
             </div>
+        </div>
+
+        <div class="toggle-row">
+            <div>
+                <div>Second look at missed calls</div>
+                <div style="font-size:11px;color:var(--faint);margin-top:3px">
+                    A transmission without the wake word is gone over again, listening for nothing else. If it may
+                    have been there, the transmission is transcribed, and answered only if the text confirms it.
+                    Best with the small model; a large one follows up near misses only.
+                </div>
+            </div>
+            <button class="toggle @(Store.Config.HotwordSecondLook ? "on" : "")" @onclick="() => Store.Config.HotwordSecondLook = !Store.Config.HotwordSecondLook">
+                <span class="knob"></span>
+            </button>
         </div>
 
         <div class="toggle-row">
@@ -676,6 +690,7 @@
         get
         {
             var parts = new List<string> { Store.Config.HotwordAudioFilter.ToString() };
+            if (Store.Config.HotwordSecondLook) parts.Add("second look");
             if (Store.Config.HotwordAutoGain) parts.Add("auto gain");
             if (Store.Config.SaveRecordings) parts.Add("saving recordings");
             return string.Join(" · ", parts);

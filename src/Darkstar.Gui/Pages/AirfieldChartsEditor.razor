@@ -1,0 +1,471 @@
+@namespace Darkstar.Gui.Pages
+@using System.Globalization
+@using System.IO
+@inject ConfigStore Store
+@implements IDisposable
+@* The body of "Airfield charts" on CH8 Airfield & taxi. Edits airfield-charts.json, which is a file of
+   its own: every change here is written at once, "Save changes" at the bottom is for config.json. *@
+
+@{
+    var maps = _own.AllMaps();
+    var fields = _own.Merged(_theatre);
+    var shown = fields.Where(f => _filter.Trim().Length == 0 ||
+        f.Name.Contains(_filter.Trim(), StringComparison.OrdinalIgnoreCase) || f.Code.Contains(_filter.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+}
+
+<div class="row3">
+    <div class="field">
+        <label>MAP</label>
+        <select style="background:var(--bg-input);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:7px 10px;width:100%" value="@_theatre" @onchange="e => ChooseMap(e.Value?.ToString())">
+            @foreach (var map in maps)
+            {
+                <option value="@map.Theatre">@map.Title</option>
+            }
+        </select>
+    </div>
+    <div class="field">
+        <label>FIND AN AIRFIELD</label>
+        <input type="text" @bind="_filter" @bind:event="oninput" placeholder="name or code" />
+    </div>
+    <div class="field">
+        <label>&nbsp;</label>
+        <button class="btn" @onclick="NewAirfield"><BtnIcon Name="add" /><span>Add an airfield</span></button>
+    </div>
+</div>
+
+<div class="hint" style="margin-bottom:8px">
+    @fields.Count airfields, @fields.Count(f => f.Signs.Any(s => s.Taxiway.Length > 0)) with lettered holding points,
+    @fields.Count(f => f.TowerVhfMhz != null || f.TowerUhfMhz != null) with a tower frequency.
+    @if ((_own.Map(_theatre) ?? AirfieldChartBook.BuiltIn.Map(_theatre))?.Source is { Length: > 0 } source)
+    {
+        <text>Source: @source.</text>
+    }
+</div>
+
+@if (_message != null)
+{
+    <div class="hint" style="margin-bottom:8px;color:@(_failed ? "var(--bad)" : "var(--ok)")">@_message</div>
+}
+
+@if (_edit != null)
+{
+    <div class="card">
+        <div class="card-head" style="margin-bottom:8px">
+            <span class="card-title">@(_original == null ? "NEW AIRFIELD" : _original.Name.ToUpperInvariant())</span>
+        </div>
+        <div class="row3">
+            <div class="field">
+                <label>NAME, AS DCS WRITES IT</label>
+                <input type="text" @bind="_edit.Name" disabled="@(_original != null)" />
+            </div>
+            <div class="field">
+                <label>CODE</label>
+                <input type="text" @bind="_edit.Code" />
+            </div>
+            <div class="field">
+                <label>POSITION</label>
+                <input type="text" @bind="_position" placeholder="N24°26.981 E054°30.784" />
+            </div>
+        </div>
+        <div class="row3">
+            <div class="field">
+                <label>TOWER VHF (MHZ)</label>
+                <input type="text" @bind="_vhf" placeholder="none" />
+            </div>
+            <div class="field">
+                <label>TOWER UHF (MHZ)</label>
+                <input type="text" @bind="_uhf" placeholder="none" />
+            </div>
+            <div class="field"></div>
+        </div>
+
+        <div class="hint" style="margin-bottom:6px">
+            Holding points: the letter on the sign, the runway it stands at (<code>15-33</code>, may stay empty) and
+            the position — <code>N24°26.981 E054°30.784</code> or <code>24.4497, 54.5131</code>, as on the F10 map. A sign
+            without a letter is never named, but keeps the bot from taking its neighbour's.
+        </div>
+        <table class="phrase-table">
+            <tbody>
+                @foreach (var row in _rows)
+                {
+                    <tr>
+                        <td style="width:90px"><input type="text" @bind="row.Taxiway" placeholder="A" /></td>
+                        <td style="width:130px"><input type="text" @bind="row.Runways" placeholder="15-33" /></td>
+                        <td><input type="text" @bind="row.Position" placeholder="N24°26.981 E054°30.784" /></td>
+                        <td style="width:32px;text-align:center">
+                            <button class="icon-btn" title="Remove" @onclick="() => _rows.Remove(row)">✕</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="actions">
+            <button class="btn small" @onclick="() => _rows.Add(new Row())"><BtnIcon Name="add" /><span>Add a holding point</span></button>
+            <button class="btn small" disabled="@(_busy || !Store.Config.DcsGrpcEnabled)" @onclick="FindAircraft">
+                <BtnIcon Name="position" Busy="@_busy" /><span>Add one where my aircraft stands</span>
+            </button>
+            @foreach (var player in _players)
+            {
+                <button class="btn small" @onclick="() => AddAt(player)"><span>@player.Name</span></button>
+            }
+        </div>
+
+        <div class="actions foot">
+            <button class="btn primary" @onclick="SaveAirfield"><BtnIcon Name="save" /><span>Save airfield</span></button>
+            <button class="btn text" @onclick="Close"><span>Cancel</span></button>
+            <span class="spacer"></span>
+            @if (_original != null && _own.Airfield(_theatre, _original.Name) != null)
+            {
+                <button class="btn text danger" @onclick="Forget">
+                    <span>@(AirfieldChartBook.BuiltIn.Airfield(_theatre, _original.Name) != null ? "Back to the built-in chart" : "Remove this airfield")</span>
+                </button>
+            }
+        </div>
+    </div>
+}
+else
+{
+    <div style="max-height:340px;overflow-y:auto;border:1px solid var(--line);border-radius:4px">
+        <table class="phrase-table">
+            <tbody>
+                @foreach (var field in shown)
+                {
+                    var own = _own.Airfield(_theatre, field.Name) != null;
+                    <tr>
+                        <td>@field.Name <span style="color:var(--faint)">@field.Code</span></td>
+                        <td style="width:80px">@Mhz(field.TowerVhfMhz)</td>
+                        <td style="width:80px">@Mhz(field.TowerUhfMhz)</td>
+                        <td style="color:var(--muted)">@Letters(field)</td>
+                        <td style="width:80px">
+                            @if (field.Edited)
+                            {
+                                <span class="badge amber">edited</span>
+                            }
+                            else if (own)
+                            {
+                                <span class="badge">read in</span>
+                            }
+                        </td>
+                        <td style="width:70px"><button class="btn small text" @onclick="() => Open(field)"><span>Edit</span></button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<div style="margin-top:14px">
+    <div style="margin-bottom:4px">Read the signs in DCS</div>
+    <div class="hint" style="margin-bottom:8px">
+        Every map installed on this PC, from the taxiway signs that stand in it - what a pilot sees is what the bot
+        says. Nothing has to run and nothing is changed in the DCS folder. A map takes from a few seconds to a few minutes.
+        Airfields you edited stay as they are; frequencies are kept.
+    </div>
+    <div class="actions">
+        <button class="btn" disabled="@_busy" @onclick="FindInstalled"><BtnIcon Name="search" Busy="@_busy" /><span>Look for installed maps</span></button>
+        @if (_installed.Count > 1)
+        {
+            <button class="btn" disabled="@_busy" @onclick="() => ReadInstalled(_installed)"><BtnIcon Name="download" /><span>Read all of them</span></button>
+        }
+        @if (_busy)
+        {
+            <button class="btn text" @onclick="() => _cancel?.Cancel()"><span>Cancel</span></button>
+        }
+    </div>
+    @if (_progress != null)
+    {
+        <div class="hint" style="margin-top:6px">@_progress</div>
+    }
+    @if (_installed.Count > 0)
+    {
+        <table class="phrase-table" style="margin-top:8px">
+            <tbody>
+                @foreach (var map in _installed)
+                {
+                    <tr>
+                        <td>@map.Title</td>
+                        <td style="color:var(--muted)">@_results.GetValueOrDefault(map.Theatre)</td>
+                        <td style="width:110px">
+                            <button class="btn small" disabled="@_busy" @onclick="() => ReadOneInstalled(map)"><BtnIcon Name="download" /><span>Read in</span></button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    /// <summary>A holding point while it is edited: the position is text until it is saved.</summary>
+    private sealed class Row
+    {
+        public string Taxiway { get; set; } = "";
+        public string Runways { get; set; } = "";
+        public string Position { get; set; } = "";
+    }
+
+    private AirfieldChartBook _own = new();
+    private string _theatre = "";
+    private string _filter = "";
+    private string? _message;
+    private bool _failed;
+
+    private ChartAirfield? _original;
+    private ChartAirfield? _edit;
+    private string _position = "", _vhf = "", _uhf = "";
+    private List<Row> _rows = new();
+
+    private bool _busy;
+    private string? _progress;
+    private CancellationTokenSource? _cancel;
+    private List<DcsTaxiService.PlayerPosition> _players = new();
+    private List<TaxiSignReader.InstalledMap> _installed = new();
+
+    /// <summary>What came of reading each installed map, shown in its line.</summary>
+    private readonly Dictionary<string, string> _results = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The own layer could not be read. Writing would replace a file somebody may still want to
+    /// repair, so nothing is written until it reads again.
+    /// </summary>
+    private bool _unreadable;
+
+    protected override void OnInitialized()
+    {
+        _own = AirfieldChartBook.LoadOwn(out var problem, Store.ConfigFolder);
+        _unreadable = problem != null;
+        if (problem != null) Say($"{problem} Nothing here is saved until it is repaired or deleted.", failed: true);
+        _theatre = (_own.Maps.FirstOrDefault() ?? _own.AllMaps().FirstOrDefault())?.Theatre ?? "";
+    }
+
+    public void Dispose() => _cancel?.Cancel();
+
+    private void Say(string message, bool failed = false) => (_message, _failed) = (message, failed);
+
+    private void ChooseMap(string? theatre)
+    {
+        _theatre = theatre ?? "";
+        _message = null;
+        Close();
+    }
+
+    private static string Mhz(double? value) => value?.ToString("0.000", CultureInfo.InvariantCulture) ?? "—";
+
+    private static string Letters(ChartAirfield field)
+    {
+        var letters = field.Signs.Select(s => s.Taxiway).Where(t => t.Length > 0).Distinct().OrderBy(t => t.Length).ThenBy(t => t, StringComparer.Ordinal).ToList();
+        if (letters.Count == 0) return field.Signs.Count == 0 ? "" : $"{field.Signs.Count} holding points without a letter";
+        return string.Join(" ", letters.Take(14)) + (letters.Count > 14 ? $" … ({letters.Count})" : "");
+    }
+
+    // ----- Editing one airfield -----------------------------------------------------------------
+
+    private void Open(ChartAirfield field)
+    {
+        _message = null;
+        _players.Clear();
+        _original = field;
+        _edit = field.Copy();
+        _position = GeoText.Format(field.Lat, field.Lon);
+        _vhf = field.TowerVhfMhz?.ToString("0.000", CultureInfo.InvariantCulture) ?? "";
+        _uhf = field.TowerUhfMhz?.ToString("0.000", CultureInfo.InvariantCulture) ?? "";
+        _rows = field.Signs.Select(s => new Row { Taxiway = s.Taxiway, Runways = s.Runways, Position = GeoText.Format(s.Lat, s.Lon) }).ToList();
+    }
+
+    private void NewAirfield()
+    {
+        _message = null;
+        _players.Clear();
+        _original = null;
+        _edit = new ChartAirfield();
+        (_position, _vhf, _uhf) = ("", "", "");
+        _rows = new List<Row>();
+    }
+
+    private void Close() => (_edit, _original) = (null, null);
+
+    private void SaveAirfield()
+    {
+        if (_edit == null) return;
+        if (_edit.Name.Trim().Length == 0) { Say("The airfield needs a name.", true); return; }
+        if (_original == null && _own.Merged(_theatre).Any(f => AirfieldChartBook.NameKey(f.Name) == AirfieldChartBook.NameKey(_edit.Name)))
+        {
+            Say($"{_edit.Name} is already in the list.", true);
+            return;
+        }
+        if (!GeoText.TryParse(_position, out var lat, out var lon)) { Say($"Position not recognized: \"{_position}\".", true); return; }
+        if (!Frequency(_vhf, 100, 160, out var vhf)) { Say($"Not a VHF frequency: \"{_vhf}\".", true); return; }
+        if (!Frequency(_uhf, 200, 400, out var uhf)) { Say($"Not a UHF frequency: \"{_uhf}\".", true); return; }
+
+        var signs = new List<ChartSign>();
+        foreach (var row in _rows.Where(r => (r.Taxiway + r.Runways + r.Position).Trim().Length > 0))
+        {
+            if (!GeoText.TryParse(row.Position, out var y, out var x)) { Say($"Position of holding point {row.Taxiway} not recognized: \"{row.Position}\".", true); return; }
+            if (DistanceKm(lat, lon, y, x) > 10) { Say($"Holding point {row.Taxiway} is more than 10 km from the airfield.", true); return; }
+            signs.Add(new ChartSign { Taxiway = row.Taxiway.Trim().ToUpperInvariant(), Runways = row.Runways.Replace(" ", "").ToUpperInvariant(), Lat = y, Lon = x });
+        }
+
+        _edit.Name = _edit.Name.Trim();
+        (_edit.Lat, _edit.Lon, _edit.TowerVhfMhz, _edit.TowerUhfMhz, _edit.Signs, _edit.Edited) = (lat, lon, vhf, uhf, signs, true);
+
+        var map = _own.AllMaps().First(m => m.Theatre == _theatre);
+        _own.Put(map, _edit);
+        if (Write($"{_edit.Name} saved.")) Close();
+    }
+
+    private void Forget()
+    {
+        if (_original == null) return;
+        _own.Remove(_theatre, _original.Name);
+        if (Write($"{_original.Name}: your version removed.")) Close();
+    }
+
+    private static bool Frequency(string text, double from, double to, out double? mhz)
+    {
+        mhz = null;
+        if (text.Trim().Length == 0) return true;
+        if (!double.TryParse(text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || value < from || value > to) return false;
+        mhz = value;
+        return true;
+    }
+
+    /// <summary>Near enough for "is this on the same airfield".</summary>
+    private static double DistanceKm(double lat1, double lon1, double lat2, double lon2) =>
+        111.2 * Math.Sqrt(Math.Pow(lat2 - lat1, 2) + Math.Pow((lon2 - lon1) * Math.Cos(lat1 * Math.PI / 180), 2));
+
+    /// <summary>Writes the file. The bot reads it again within a few minutes, without a restart.</summary>
+    private bool Write(string done)
+    {
+        if (_unreadable) { Say($"{AirfieldChartBook.FileName} is damaged; nothing was saved.", true); return false; }
+        try
+        {
+            _own.Save(Store.ConfigFolder);
+            Say(done);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Say($"{AirfieldChartBook.FileName} could not be written: {ex.Message}", true);
+            return false;
+        }
+    }
+
+    // ----- A holding point where the aircraft stands ----------------------------------------------
+
+    private async Task FindAircraft()
+    {
+        _busy = true;
+        _players.Clear();
+        try
+        {
+            var players = await DcsTaxiService.PlayersAsync(Store.Config, TimeSpan.FromSeconds(10));
+            if (players.Count == 0) Say("No player is in an aircraft right now.", true);
+            else if (players.Count == 1) AddAt(players[0]);
+            else
+            {
+                _players = players;
+                Say("Which aircraft?");
+            }
+        }
+        catch (Exception ex)
+        {
+            Say($"The aircraft could not be read: {ex.Message}", true);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void AddAt(DcsTaxiService.PlayerPosition player)
+    {
+        _players = new();
+        _rows.Add(new Row { Position = GeoText.Format(player.Lat, player.Lon) });
+        if (_position.Length == 0) _position = GeoText.Format(player.Lat, player.Lon);
+        Say($"Added where {player.Name} is. Type the letter, then save the airfield.");
+    }
+
+    // ----- Reading maps in ------------------------------------------------------------------------
+
+    private Task FindInstalled() => Work(async (progress, token) =>
+    {
+        progress.Report("Looking for DCS...");
+        var (dcs, _) = await Task.Run(() => DcsInstall.Find(Store.Config), token);
+        if (dcs == null)
+        {
+            Say("No DCS installation found on this PC. Set its folder under Server & test.", true);
+            return;
+        }
+        _installed = await Task.Run(() => TaxiSignReader.Installed(dcs.Folder), token);
+        if (_installed.Count == 0) Say($"No maps found in {dcs.Folder}.", true);
+        else Say(_installed.Count == 1 ? "1 installed map found." : $"{_installed.Count} installed maps found.");
+    });
+
+    private Task ReadOneInstalled(TaxiSignReader.InstalledMap map) => ReadInstalled(new List<TaxiSignReader.InstalledMap> { map });
+
+    /// <summary>One map after the other, each saved as soon as it is read: Cancel keeps what is done.</summary>
+    private Task ReadInstalled(List<TaxiSignReader.InstalledMap> maps) => Work(async (progress, token) =>
+    {
+        foreach (var map in maps.ToList())
+        {
+            progress.Report($"{map.Title}: reading the scenery...");
+            var share = new Progress<double>(done => progress.Report($"{map.Title}: {done * 100:0} %"));
+            var (read, problem) = await Task.Run(() => TaxiSignReader.ReadMap(map, _own, share, token), token);
+            if (read == null)
+            {
+                _results[map.Theatre] = problem ?? "nothing found";
+                if (maps.Count == 1) Say($"{map.Title}: {problem}. Its airfields are as before.", true);
+                continue;
+            }
+
+            var signs = read.Airfields.SelectMany(a => a.Signs).ToList();
+            _results[map.Theatre] = $"{signs.Count(s => s.Taxiway.Length > 0)} of {signs.Count} holding points with a letter, at {read.Airfields.Count} airfields";
+            Take(new List<ChartMap> { read });
+            if (_failed) return;
+        }
+        if (maps.Count > 1) Say($"{maps.Count} maps read; what came of each is in the list.");
+    });
+
+    private void Take(List<ChartMap> read)
+    {
+        var lines = new List<string>();
+        foreach (var map in read)
+        {
+            var (taken, kept, unchanged) = _own.Import(map);
+            lines.Add($"{map.Title}: {taken} airfields new or changed, {unchanged} as built in" + (kept > 0 ? $", {kept} edited by you and left alone" : ""));
+        }
+        if (Write(string.Join("; ", lines) + ".")) _theatre = read[0].Theatre;
+    }
+
+    /// <summary>One job at a time, with its progress on screen and a Cancel button.</summary>
+    private async Task Work(Func<IProgress<string>, CancellationToken, Task> job)
+    {
+        if (_busy) return;
+        Close();
+        _busy = true;
+        _message = null;
+        _cancel = new CancellationTokenSource();
+        var running = _cancel;
+        // Reports are posted, so the last one can arrive after the end.
+        var progress = new Progress<string>(line =>
+        {
+            if (!_busy || running != _cancel) return;
+            _progress = line;
+            StateHasChanged();
+        });
+        try
+        {
+            await job(progress, running.Token);
+        }
+        catch (Exception ex)
+        {
+            Say(ex is OperationCanceledException ? "Cancelled." : $"That did not work: {ex.Message}", true);
+        }
+        finally
+        {
+            _busy = false;
+            _progress = null;
+        }
+    }
+}

@@ -51,6 +51,10 @@ Console.WriteLine("======== Audio front end ========");
 AudioFrontEndTests.Run();
 
 Console.WriteLine();
+Console.WriteLine("======== Who is heard on a radio ========");
+RadioListenerTests.Run();
+
+Console.WriteLine();
 Console.WriteLine("======== Pilot names ========");
 PilotNameTests.Run();
 
@@ -133,6 +137,10 @@ TowerCallsTests.Run();
 Console.WriteLine();
 Console.WriteLine("======== Taxi networks ========");
 TaxiNetworkTests.Run();
+
+Console.WriteLine();
+Console.WriteLine("======== Airfield charts ========");
+AirfieldChartTests.Run();
 
 Console.WriteLine();
 Console.WriteLine("======== High value ground targets ========");

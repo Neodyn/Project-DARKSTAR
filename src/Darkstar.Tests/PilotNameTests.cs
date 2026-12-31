@@ -85,6 +85,15 @@ internal static class PilotNameTests
         Eq("a plain callsign is left alone", PilotNames.ForSpeech("Overlord"), "Overlord");
         Eq("three-digit callsigns split too", PilotNames.ForSpeech("Chevy 123"), "Chevy 1 2 3");
         Eq("nothing in, nothing out", PilotNames.ForSpeech(null), "");
+        Eq("a callsign inside a sentence is not \"one to one\"", PilotNames.InSpeech("Punch 1-1, taxi to holding point Alpha, runway two seven, 1050 meters."),
+            "Punch 1 1, taxi to holding point Alpha, runway two seven, 1050 meters.");
+        Eq("twice as well, and with two figures", PilotNames.InSpeech("Punch 1 1, this is Batumi Tower... Punch 1-1, traffic is Uzi 2-14."),
+            "Punch 1 1, this is Batumi Tower... Punch 1 1, traffic is Uzi 2 1 4.");
+        Eq("the pilot's name however it is written", PilotNames.InSpeech("Spare 15, taxi to parking, stand 15.", "Spare 15"), "Spare 1 5, taxi to parking, stand 15.");
+        Eq("a name that is the start of another is not touched", PilotNames.InSpeech("traffic is Punch11.", "Punch1"), "traffic is Punch11.");
+        Eq("other figures with a hyphen stay", PilotNames.InSpeech("Expect it in 5-7 minutes, runway 09-27."), "Expect it in 5-7 minutes, runway 09-27.");
+        Check("everything the bot transmits goes through it", ReadSource("src/Darkstar.Bot/BotService.cs").Contains("SendTextAsync(PilotNames.InSpeech(spokenText),", StringComparison.Ordinal));
+        Check("and what the editor's Listen buttons say", ReadSource("src/Darkstar.Gui/Pages/VoiceListen.razor").Contains("PilotNames.InSpeech(text)", StringComparison.Ordinal));
 
         // --- matching -------------------------------------------------------------------------------
 

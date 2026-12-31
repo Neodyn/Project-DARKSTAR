@@ -174,7 +174,15 @@
             for a different map remove the old towers first. Nothing is saved until you press Save changes.
         </div>
 
-        <div class="row4">
+        <div class="row3">
+            <div class="field">
+                <label>FREQUENCIES</label>
+                <select @bind="Store.Config.TowerPlanFrequencies" style="background:var(--bg-input);border:1px solid var(--line);border-radius:4px;color:var(--text);padding:7px 10px;width:100%">
+                    <option value="VHF">The airfield's own, VHF</option>
+                    <option value="UHF">The airfield's own, UHF</option>
+                    <option value="Invented">Invented, numbered</option>
+                </select>
+            </div>
             <div class="field" style="margin-bottom:0">
                 <label>FIRST FREQUENCY (MHZ)</label>
                 <input type="number" step="0.025" @bind="Store.Config.TowerPlanBaseMHz" />
@@ -198,9 +206,10 @@
 
         <div class="card" style="border-color:var(--amber-line);background:var(--note-bg);margin:10px 0 0">
             <div style="font-size:11.5px;color:var(--accent)">
-                <strong>These frequencies are invented.</strong> DCS-gRPC does not report an airfield's real
-                radio frequency. Pick a range your mission doesn't use, and leave "Announce the frequencies in
-                game" on: an F10 marker is the only place your pilots can learn these numbers.
+                An airfield's own frequency is the one DCS and every kneeboard give for its tower; it comes from the
+                airfield charts (CH8, Airfield &amp; taxi). First frequency, step and modulation are for <strong>invented</strong>
+                ones: an airfield without one on file, or whose own is taken, gets the next in line. Leave "Announce
+                the frequencies in game" on — an F10 marker is the only place your pilots can learn an invented number.
             </div>
         </div>
 
@@ -256,8 +265,8 @@
             <div>
                 <div>Announce at startup</div>
                 <div style="font-size:11px;color:var(--faint);margin-top:3px">
-                    The bot writes its frequencies into the running mission, because invented frequencies appear
-                    in no briefing and on no kneeboard. On by default.
+                    The bot writes its frequencies into the running mission: an invented one appears in no briefing
+                    and on no kneeboard, and nothing else says which airfields have a tower. On by default.
                 </div>
             </div>
             <button class="toggle @(Store.Config.AnnounceFrequenciesEnabled ? "on" : "")"
@@ -481,6 +490,10 @@
                 {
                     <span class="tag" title="Its own wake word">wake word: @radio.Keyword</span>
                 }
+                @if (radio.AnswerWithoutWakeWord)
+                {
+                    <span class="tag" title="Answers requests without the wake word">transmit key is enough</span>
+                }
                 @if (!string.IsNullOrWhiteSpace(radio.Voice))
                 {
                     <span class="tag" title="Its own voice">voice: @radio.Voice</span>
@@ -524,6 +537,23 @@
                     </div>
                 </div>
 
+                <div class="toggle-row">
+                    <div>
+                        <div>The transmit key is enough — answer without the wake word</div>
+                        <div class="hint">
+                            Press the key and ask: "request bogey dope". Known requests and phrases are answered, anything
+                            else only with the callsign in it. For a frequency of the bot's own.
+                            @if (!string.Equals(Store.Config.SpeechEngine, "Whisper", StringComparison.OrdinalIgnoreCase))
+                            {
+                                <text><strong>Sends every transmission on this frequency to Gemini</strong>, conversations between pilots included, and each counts against the quota.</text>
+                            }
+                        </div>
+                    </div>
+                    <button class="toggle @(radio.AnswerWithoutWakeWord ? "on" : "")" @onclick="() => radio.AnswerWithoutWakeWord = !radio.AnswerWithoutWakeWord">
+                        <span class="knob"></span>
+                    </button>
+                </div>
+
                 <div class="field">
                     <label>ALSO ACCEPT AS THE WAKE WORD (comma separated)</label>
                     @* value + onchange rather than @bind: the stored value is a list, the field is one
@@ -531,7 +561,7 @@
                     <input type="text" value="@VariantsFor(radio)" placeholder="@VariantsPlaceholder(radio)"
                            @onchange="e => SetVariants(radio, e.Value?.ToString() ?? string.Empty)" />
                     <div class="hint">
-                        How the recognizer really hears the wake word, e.g. <code>over lord</code>.
+                        How the recognizer really hears the wake word, e.g. <code>oberlord</code>.
                         @if (string.IsNullOrWhiteSpace(radio.Keyword))
                         {
                             <text>Empty: this radio uses the global variants from CH5.</text>
@@ -544,8 +574,9 @@
                     <details class="more">
                         <summary>How to measure what to put here</summary>
                         <div class="hint">
-                            A German speaker's "Overlord" often arrives as <code>over lord</code> — which fails the
-                            whole-word match on the space, so the bot stays silent. Every entry here also raises the
+                            A German speaker's "Overlord" often arrives as <code>oberlord</code>, and the bot stays silent.
+                            Spacing needs no entry: <code>over lord</code> is always accepted. The log names near
+                            misses (<code>[Hotword]</code>). Every entry here also raises the
                             false-trigger rate, so fill it from measurements: turn on <code>SaveRecordings</code> (CH5),
                             fly a session, then run <code>Darkstar.exe --test-hotword recordings --suggest-variants</code>,
                             which reads out what the model heard on the transmissions it missed and proposes the list.
@@ -806,9 +837,12 @@
             var airfields = await service.ListAirfieldsAsync();
 
             var reserved = Store.Config.Radios.Select(r => r.FrequencyHz).ToList();
-            var plan = TowerPlan.Plan(airfields, Store.Config, reserved);
+            var theatre = await DcsTaxiService.TheatreAsync(Store.Config, TimeSpan.FromSeconds(10));
+            var charts = AirfieldChartBook.LoadOwn(out var chartProblem, Store.ConfigFolder).Merged(theatre);
+            var plan = TowerPlan.Plan(airfields, Store.Config, reserved, charts);
 
             _planNotes = new List<string>(plan.Notes);
+            if (chartProblem != null) _planNotes.Add($"{chartProblem} The built-in charts were used.");
             _planFailed = !plan.Any;
 
             if (plan.Any)

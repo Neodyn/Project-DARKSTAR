@@ -92,6 +92,10 @@ public static class TaxiCheck
                       $"running {-(zone.AlongMin + zone.Runway.Length / 2):0} m and {zone.AlongMax - zone.Runway.Length / 2:0} m past the two ends DCS reports, " +
                       $"{TaxiPlanner.Entries(network, zone.Runway, field.Runways).Count} holding points.");
 
+        if (field.Signs.Count > 0)
+            lines.Add($"Airfield chart: {field.Signs.Count} holding point signs, {field.Signs.Count(s => s.Taxiway.Length > 0)} with a letter, " +
+                      $"{field.Signs.Count(s => network.SnapTo(s.Position, 40) != null)} within 40 m of a taxi line.");
+
         // A few stands spread over the field, so one dead corner does not pass for the whole.
         var airplaneStands = field.Stands.Where(s => s.ForAirplanes).OrderBy(s => s.Index).ToList();
         var samples = new[] { 0, airplaneStands.Count / 2, airplaneStands.Count - 1 }
@@ -120,7 +124,8 @@ public static class TaxiCheck
                         routes.Add(plan);
                         sample ??= plan;
                         sampleStart ??= start;
-                        lines.Add($"Runway {designator} from {label}: {Clearance(designator, plan, declination, runway, heading)}");
+                        lines.Add($"Runway {designator} from {label}: {Clearance(designator, plan, declination, runway, heading)}" +
+                                  (field.Signs.Count == 0 ? "" : $" ({TaxiSigns.HoldingPoint(field, runway, plan.Destination, declination).Why}.)"));
                     }
                     else
                     {
@@ -161,9 +166,10 @@ public static class TaxiCheck
     /// large node gaps is reported (looking for the node Sas Al Nakheel is missing). 10: node frames
     /// that are no clean rotation read too - that was the node. 11: a run along a runway is one
     /// backtrack ("backtrack runway 27 in 250 meters for 1000 meters"), not two hold shorts, and
-    /// the way to parking names the runways on it as well.
+    /// the way to parking names the runways on it as well. 12: the holding point signs of the
+    /// airfield charts, and which one each route ends at.
     /// </summary>
-    public const int Format = 11;
+    public const int Format = 12;
 
     private static string F0(double value) =>
         double.IsNaN(value) ? "?" : value.ToString("0", System.Globalization.CultureInfo.InvariantCulture);
@@ -227,20 +233,32 @@ public static class TaxiCheck
         return html.Append("</body></html>").ToString();
     }
 
+    /// <summary>Where an airfield's points are on its drawing, in the drawing's own units. North is up.</summary>
+    public sealed record Frame(double MinZ, double MaxX, double Scale, int Width, int Height)
+    {
+        public double X(MapPoint p) => (p.Z - MinZ) * Scale;
+        public double Y(MapPoint p) => (MaxX - p.X) * Scale;
+    }
+
+    public static Frame FrameOf(TaxiNetwork network)
+    {
+        var points = network.Nodes.Concat(network.Edges.SelectMany(e => e.Line)).ToList();
+        double minX = points.Min(p => p.X) - 100, maxX = points.Max(p => p.X) + 100;
+        double minZ = points.Min(p => p.Z) - 100, maxZ = points.Max(p => p.Z) + 100;
+        var scale = 900 / Math.Max(maxX - minX, maxZ - minZ);
+        return new Frame(minZ, maxX, scale, (int)Math.Ceiling((maxZ - minZ) * scale), (int)Math.Ceiling((maxX - minX) * scale));
+    }
+
     /// <summary>
     /// A drawing of one airfield: taxi lines grey, lines along a runway dark red, runways as strips,
-    /// stands as dots, holding points orange, the sample route blue from a green start.
+    /// stands as dots, holding points orange, the letters of the signs yellow, the sample route blue from a green start.
     /// North is up.
     /// </summary>
     public static string Svg(TaxiAirfield field, TaxiPlanner.Plan? route, MapPoint? start, IReadOnlyList<TaxiPlanner.Plan>? others = null)
     {
         var network = field.Network!;
         var layout = TaxiPlanner.LayoutOf(network, field.Runways);
-        var points = network.Nodes.Concat(network.Edges.SelectMany(e => e.Line)).ToList();
-        double minX = points.Min(p => p.X) - 100, maxX = points.Max(p => p.X) + 100;
-        double minZ = points.Min(p => p.Z) - 100, maxZ = points.Max(p => p.Z) + 100;
-        var scale = 900 / Math.Max(maxX - minX, maxZ - minZ);
-        int width = (int)Math.Ceiling((maxZ - minZ) * scale), height = (int)Math.Ceiling((maxX - minX) * scale);
+        var (minZ, maxX, scale, width, height) = FrameOf(network);
 
         string F(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
         string Px(MapPoint p) => $"{F((p.Z - minZ) * scale)},{F((maxX - p.X) * scale)}";
@@ -278,6 +296,9 @@ public static class TaxiCheck
         foreach (var runway in field.Runways)
             foreach (var entry in TaxiPlanner.Entries(network, runway, field.Runways))
                 svg.Append($"<circle cx=\"{F((entry.Point.Z - minZ) * scale)}\" cy=\"{F((maxX - entry.Point.X) * scale)}\" r=\"4\" fill=\"none\" stroke=\"#ffa726\" stroke-width=\"2\"/>");
+
+        foreach (var sign in field.Signs.Where(s => s.Taxiway.Length > 0))
+            svg.Append($"<text x=\"{F((sign.Position.Z - minZ) * scale + 5)}\" y=\"{F((maxX - sign.Position.X) * scale - 5)}\" fill=\"#ffd54f\" font-size=\"11\">{WebUtility.HtmlEncode(sign.Taxiway)}</text>");
 
         foreach (var dropped in network.Stats?.Dropped ?? Array.Empty<TaxiNetwork.DroppedLine>())
             svg.Append($"<polyline points=\"{Line(dropped.Line)}\" fill=\"none\" stroke=\"#ab47bc\" stroke-width=\"1.5\" stroke-dasharray=\"5 3\"/>");

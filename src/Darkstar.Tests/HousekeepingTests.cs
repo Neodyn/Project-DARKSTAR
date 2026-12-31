@@ -985,7 +985,7 @@ internal static class HousekeepingTests
         Check("a limited transmission cancels the pending standby, rather than promising an answer",
             bot.Contains("if (verdict != RateLimiter.Verdict.Allow)") &&
             bot[bot.IndexOf("if (verdict != RateLimiter.Verdict.Allow)", StringComparison.Ordinal)..]
-               .StartsWith("if (verdict != RateLimiter.Verdict.Allow)\n            {\n                CancelPendingAck",
+               .StartsWith("if (verdict != RateLimiter.Verdict.Allow)\n                {\n                    CancelPendingAck",
                    StringComparison.Ordinal));
         Check("a silently dropped transmission is still logged",
             bot.Contains("transmission ignored, already advised"));
@@ -2112,6 +2112,7 @@ internal static class HousekeepingTests
             ("phrases.json", "per-installation edits"),
             ("vocabulary.json", "per-installation edits"),
             ("corrections.json", "per-installation edits"),
+            ("airfield-charts.json", "per-installation edits"),
             ("speech-review.json", "transcripts of what pilots said that the bot did not understand"),
         };
 

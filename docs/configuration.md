@@ -52,7 +52,7 @@ Both folders are pruned at startup and once an hour, by age first and then by si
 | `Radios` | `[]` | List of radios to monitor simultaneously. Each entry: `FrequencyHz`, `Modulation`, optional `Keyword`, optional `Callsign`, optional `Voice`. Takes priority over the legacy fields above once it has entries. |
 | `Radios[].Voice` | `""` | TTS voice for this radio's replies. Empty falls back to the global `VoiceName`. |
 
-Each radio gets its own independent hotword detector, recording buffer, and reply channel — activity on one frequency never affects another. `Keyword`, `Callsign` and `Voice` per radio are optional; when left empty, a radio falls back to the global `VoskKeyword`/`BotCallsign`/`VoiceName` below. This lets you run, for example, an AWACS frequency answering to "Overlord" and a tanker frequency answering to "Texaco" at the same time, in two different voices:
+Each radio gets its own listener and reply channel — activity on one frequency never affects another, and on one frequency each pilot is heard and recorded on their own (`RadioListener`), up to four at once. `Keyword`, `Callsign` and `Voice` per radio are optional; when left empty, a radio falls back to the global `VoskKeyword`/`BotCallsign`/`VoiceName` below. This lets you run, for example, an AWACS frequency answering to "Overlord" and a tanker frequency answering to "Texaco" at the same time, in two different voices:
 
 ```json
 "Radios": [
@@ -67,9 +67,10 @@ The voice is resolved once at startup and travels with the radio that answers, s
 
 | Field | Default | Description |
 |---|---|---|
-| `TowerPlanBaseMHz` | `133.000` | Lowest frequency of the generated plan. |
-| `TowerPlanStepMHz` | `0.500` | Spacing between generated frequencies. |
-| `TowerPlanModulation` | `"AM"` | Modulation for generated towers. |
+| `TowerPlanFrequencies` | `"VHF"` | `VHF` or `UHF`: the airfield's own tower frequency in DCS, from the airfield charts (`AirfieldChartBook`). `Invented`: numbered from the base. An airfield without one on file, or whose own is taken, gets an invented one either way. |
+| `TowerPlanBaseMHz` | `133.000` | Lowest invented frequency. |
+| `TowerPlanStepMHz` | `0.500` | Spacing between invented frequencies. |
+| `TowerPlanModulation` | `"AM"` | Modulation for invented frequencies; the airfields' own are AM. |
 | `TowerPlanCallsignSuffix` | `"Tower"` | Appended to the airfield name. Empty uses the bare name. |
 | `AnnounceFrequenciesEnabled` | `true` | Write the frequencies into the running mission at startup. |
 | `AnnounceFrequenciesMarkers` | `true` | One F10 map marker per airfield. |
@@ -165,12 +166,14 @@ A failed or slow lookup answers with `RadioCheckReply`, never `RadioCheckReplyNo
 | Field | Default | Description |
 |---|---|---|
 | `VoskModelPath` | `""` | Path to an unpacked [Vosk model](https://alphacephei.com/vosk/models) folder. This is the primary (and effectively only supported) wake-word engine. |
-| `VoskKeyword` | `"computer"` | Global default keyword the continuously transcribed text is checked against. Overridable per radio via `Radios[].Keyword`. |
-| `VoskKeywordVariants` | `[]` | Further spellings that also count as the wake word. The hotword runs through a small English model, and on a server where most pilots are not native English speakers "Overlord" arrives as `over lord` — which fails the whole-word match on the space alone, so the bot stays silent with nothing to show why. Listing what the model really produces fixes that without touching the model. |
+| `VoskKeyword` | `"computer"` | Global default keyword the text of each transmission is checked against. Overridable per radio via `Radios[].Keyword`. |
+| `VoskKeywordVariants` | `[]` | Further spellings that also count as the wake word. The hotword runs through a small English model, and on a server where most pilots are not native English speakers "Overlord" arrives as `oberlord` or `overload`, so the bot stays silent. Listing what the model really produces fixes that without touching the model; near misses are named in the log (`[Hotword]`). Spacing needs no entry: `over lord` is always accepted. |
 | `Radios[].KeywordVariants` | `[]` | The same, per radio. **Variants follow the word, not the radio:** a radio using the global wake word inherits the global variants, while a radio with its own `Keyword` starts from an empty list — otherwise a tanker on "Texaco" would quietly begin answering to a variant configured for the AWACS. |
+| `Radios[].AnswerWithoutWakeWord` | `false` | The transmit key is enough on this radio: a transmission without the wake word is transcribed too, and answered when the transcript holds a request the radio serves, a fixed phrase or the callsign (`KeyedRequest`); otherwise the bot stays silent. For a frequency of the bot's own — with Gemini, every transmission on it goes to Google and counts against the quota. |
 | `HotwordAudioFilter` | `"LowPass"` | How 48 kHz radio audio is reduced to the 16 kHz Vosk wants. `LowPass` filters before discarding samples, so content above 8 kHz cannot fold down into the speech range and be misheard (measured: fold-over 60–79 dB down, against 5–22 dB for the old path). `"Average"` is that old path, kept only for comparing the two on the same recordings. See [manual-en.md, chapter 12](manual-en.md#12-wake-word-accuracy). |
 | `HotwordAutoGain` | `false` | Amplifies quiet pilots before the wake word is looked for. Off by default: automatic gain also lifts background noise, and lifted noise is what produces wake words nobody said. Never affects the audio that is transcribed or saved. |
-| `SaveRecordings` | `false` | Writes every transmission to `recordings\` as a WAV, tagged `_hit_` or `_missed_`, so accuracy can be measured with `Darkstar.exe --test-hotword recordings --compare`. Roughly 100 KB per second of speech, pruned by the two fields below. |
+| `HotwordSecondLook` | `true` | Goes over a transmission without the wake word again: near misses (`overload`), and with a small Vosk model a recogniser that may only choose between the wake word and *something else* (`HotwordSecondLook`). A find is transcribed and answered only if the transcript confirms it (`KeyedRequest`), so the price is a transcription now and then, not wrong answers. |
+| `SaveRecordings` | `false` | Writes every transmission to `recordings\` as a WAV, tagged `_hit_` or `_missed_`, so accuracy can be measured with `Darkstar.exe --test-hotword recordings --compare`. A miss holds the whole transmission, up to 20 seconds. Roughly 100 KB per second of speech, pruned by the two fields below. |
 | `RecordingRetentionDays` | `7` | Recordings older than this are deleted. `0` disables the age rule. |
 | `RecordingRetentionMaxMb` | `500` | `recordings\` is trimmed oldest-first until it fits. `0` disables the size rule. |
 | `HotwordEnergyThreshold` | `2000` | Volume threshold (0–32767) for the placeholder energy-based detector, only used as a last-resort fallback if `VoskModelPath` is left empty. Does not recognize actual words. |
@@ -178,7 +181,7 @@ A failed or slow lookup answers with `RadioCheckReply`, never `RadioCheckReplyNo
 | `SilenceFramesToStopRecording` | `50` | Consecutive "silent" 20ms frames (1 second at the default) after the hotword that end the recording. |
 | `PreRollSeconds` | `2.0` | Seconds of audio always buffered before a hotword match and prepended to the recording, so the start of the actual message isn't cut off while detection is still triggering. |
 
-Every accepted variant also raises the false-trigger rate, so the list is meant to be measured rather than guessed. `Darkstar.exe --test-hotword recordings --suggest-variants` reads the transcripts the model produced on the recordings that were supposed to trigger and didn't, proposes the candidates within an edit distance of the wake word (measured with spaces removed, so a word split in two scores 0), and flags any candidate that also appears on `_silence_` recordings instead of recommending it. `HotwordVariants` in `Darkstar.Core` holds both the resolution rule and the suggestion logic, both as pure functions so the arithmetic is tested rather than trusted.
+Every accepted variant also raises the false-trigger rate, so the list is meant to be measured rather than guessed. `Darkstar.exe --test-hotword recordings --suggest-variants` reads the transcripts the model produced on the recordings that were supposed to trigger and didn't, proposes the candidates within an edit distance of the wake word (measured with spaces removed), and flags any candidate that also appears on `_silence_` recordings instead of recommending it. `HotwordVariants` in `Darkstar.Core` holds both the resolution rule and the suggestion logic, both as pure functions so the arithmetic is tested rather than trusted.
 
 Wake words and trigger phrases must **never** go into `vocabulary.json` — that list makes the transcriber snap anything that merely sounds like an entry onto its exact spelling, turning unintelligible audio into a command nobody gave. Pronunciation variants belong here.
 
@@ -217,7 +220,7 @@ Wake words and trigger phrases must **never** go into `vocabulary.json` — that
 
 > **Check the machine before you plan on this.** The Whisper runtime needs **Windows 11 or Server 2022** and a CPU with AVX2. A DCS server on Server 2019 or Windows 10 cannot run it. It also needs the Visual C++ Redistributable, which the installer already puts there for Vosk.
 
-Vosk keeps doing the wake word under either engine. That runs continuously on every 20 ms frame, which is not what either of these is for.
+Vosk keeps doing the wake word under either engine. That runs on every 20 ms frame of every transmission, which is not what either of these is for.
 
 ### Understanding requests: hints, asking back, read-back
 
@@ -455,6 +458,7 @@ The reply is built by `BuildFriendlyPosition`, measuring from the caller's aircr
 | Field | Default | Description |
 |---|---|---|
 | `DcsTaxiEnabled` | `true` | Answer taxi requests. Rides on `DcsAirfieldEnabled` and a radio's airfield role, like the runway call. |
+| `DcsTaxiSayHoldingPoint` | `true` | Name the holding point — *"holding point Alpha, runway two seven"* — where the airfield charts settle which one it is (`TaxiSigns`); otherwise the runway alone. |
 | `DcsTaxiRequestTriggers` | `["request taxi", "ready to taxi", "taxi to runway", "taxi clearance"]` | To the holding point of the runway in use: distance, first turn, every runway on the way (hold short, or a backtrack along it), and the QNH. |
 | `DcsTaxiParkingTriggers` | `["taxi to parking", "taxi to the ramp", "taxi to ramp", "request parking"]` | To the nearest free stand for airplanes, by taxi distance. Checked before `DcsTaxiRequestTriggers`, so "request taxi to parking" is parking. |
 | `DcsTaxiSayAgainTriggers` | `["say again taxi", "repeat taxi"]` | The pilot's last taxi instruction (kept twenty minutes, under their SRS name and their F10 group). Checked first, and the general `DcsIntelSayAgainTriggers` leaves it alone. |
@@ -605,6 +609,26 @@ Created empty at the first start. Unlike the automatic steps, a correction may t
 
 **`speech-review.json`** sits beside it: what the bot heard and could not answer, grouped case- and punctuation-insensitively, commonest first, at most 50 lines — the source the editor's CH7 makes corrections from. Written only while `LoggingEnabled` is on, because it holds what pilots said; deleting it is always safe. Both files are in `.gitignore`.
 
+## `airfield-charts.json`
+
+Holding point signs and tower frequencies per map, on top of what is built in. Written by the config editor (CH8 → Airfield & taxi → Airfield charts); absent until something is changed or read in there. The bot reads it with the taxi data, so a change needs no restart. Part of every backup, not of a profile.
+
+```json
+{
+  "Format": 1,
+  "Maps": [ {
+    "Theatre": "Caucasus", "Title": "Caucasus", "Source": "…",
+    "Airfields": [ {
+      "Name": "Batumi", "Code": "UGSB", "Lat": 41.6095833, "Lon": 41.6002333,
+      "TowerVhfMhz": 131, "TowerUhfMhz": 260, "Edited": true,
+      "Signs": [ { "Taxiway": "C", "Runways": "13-31", "Lat": 41.6051, "Lon": 41.6081 } ]
+    } ]
+  } ]
+}
+```
+
+`Theatre` is DCS's own name for the map. An airfield replaces the built-in one of the same name; `Edited` keeps it when the map is read in again. A `Taxiway` left empty is a sign without a letter: never named, but it stops the bot from using its neighbour's. `Runways` may be empty; the sign then counts for the nearest runway.
+
 ## `wheel.json` (the radio wheel, on the pilot's PC)
 
 Not read by the bot. The radio wheel keeps its own settings in `%LOCALAPPDATA%\Darkstar\wheel.json` on the PC of the pilot using it; it is created at the first start and written whenever a key or button is learnt or cleared, the hat switched, the size changed with `+`/`-`, a call sent (for the repeat), or the settings reset — a reset keeps the file before as `wheel.json.bak`, and `Darkstar.Wheel.exe --reset` (the Start menu's *Reset the Darkstar Radio Wheel's keys*) does the same for key, button, hat, size and last call without opening anything. Uninstalling the wheel keeps it. Field names are case-insensitive, because the file is meant to be edited by hand; anything unusable is repaired to its default rather than refused, since a pilot in a cockpit cannot fix a JSON file.
@@ -639,4 +663,4 @@ Neither is a setting; both are rewritten all the time and safe to delete.
 
 Every automatic edit to any of the four files (schema merges, GUI saves) is preceded by a timestamped backup copy written to a `Backup/` subfolder next to the file — nothing is ever overwritten without a recoverable copy.
 
-A backup of all four files together, with the profiles, is made by hand in the config editor on CH3 and lands in the same folder as `Darkstar-Backup-<date>_<time>.zip`; restoring one checks it completely before anything is written and backs up the current state first. See [gui.md](gui.md#backup-and-restore).
+A backup of all four files together, with `airfield-charts.json` and the profiles, is made by hand in the config editor on CH3 and lands in the same folder as `Darkstar-Backup-<date>_<time>.zip`; restoring one checks it completely before anything is written and backs up the current state first. See [gui.md](gui.md#backup-and-restore).

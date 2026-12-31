@@ -54,13 +54,14 @@ public sealed class VoskHotwordDetector : IHotwordDetector, IDisposable
     public string? LastMatchedPhrase { get; private set; }
 
     /// <summary>
-    /// Anti-alias filter + decimation 48 kHz → 16 kHz. One per detector, i.e. one per radio,
-    /// because it carries state across frames (see AudioFrontEnd for why that matters).
+    /// Anti-alias filter + decimation 48 kHz → 16 kHz. One per detector, i.e. one per speaker
+    /// (see RadioListener), because it carries state across frames (see AudioFrontEnd for why that
+    /// matters).
     /// Null when the old averaging path is selected for comparison.
     /// </summary>
     private readonly DecimatingLowPass? _lowPass;
 
-    /// <summary>Optional level evening-out, off unless asked for. Also per radio.</summary>
+    /// <summary>Optional level evening-out, off unless asked for. Also per speaker.</summary>
     private readonly SpeechAutoGain? _autoGain;
 
     /// <summary>Loads its own model from disk. Fine for a single radio; for multiple radios
@@ -204,14 +205,69 @@ public sealed class VoskHotwordDetector : IHotwordDetector, IDisposable
         }
     }
 
+    /// <summary>Whether the model can produce a word at all - see <see cref="WakeWordVocabulary"/>.</summary>
+    public static bool Knows(Model model, string word) => model.FindWord(word) >= 0;
+
     /// <summary>
-    /// The transcript Vosk last produced, for diagnosing why a wake word did or didn't fire.
+    /// Everything recognised in the current transmission, or in the last one that ended - for
+    /// diagnosing why a wake word did or didn't fire.
     /// </summary>
-    public string LastText { get; private set; } = "";
+    public string Heard => string.Join(' ', new[] { _settled, _partial }.Where(t => t.Length > 0));
+
+    /// <summary>The part of the transcript Vosk will not revise any more, and the part it still may.</summary>
+    private string _settled = "", _partial = "";
+
+    private bool _ended = true;
+
+    /// <summary>
+    /// Silence after the last packet, at 16 kHz. SRS stops sending the moment the key is released,
+    /// which cuts the last word off mid-sound; a fifth of a second gives it an ending.
+    /// </summary>
+    private static readonly byte[] Tail = new byte[DecimatingLowPass.OutputSampleRate / 5 * 2];
+
+    /// <summary>
+    /// Vosk works some tenths of a second behind the audio, and only learns that there is no more
+    /// of it from <c>FinalResult</c> - which also makes it start the next transmission with a fresh
+    /// pipeline, not adapted to the voice of whoever spoke before.
+    /// </summary>
+    public bool EndTransmission()
+    {
+        if (_ended) return false; // nothing had been said
+        _ended = true;
+
+        // The silence comes first for a second reason: without any audio since the last result,
+        // FinalResult does nothing at all, and the old pipeline would live on.
+        _recognizer.AcceptWaveform(Tail, Tail.Length);
+        var text = ExtractText(_recognizer.FinalResult(), isFinal: true);
+        _partial = "";
+        Settle(text);
+        _lowPass?.Reset();
+        _autoGain?.Reset();
+
+        return Matches(text);
+    }
+
+    private void Settle(string text)
+    {
+        if (!string.IsNullOrWhiteSpace(text)) _settled = _settled.Length == 0 ? text : _settled + " " + text;
+    }
+
+    private bool Matches(string text)
+    {
+        var match = _keywordRegex.Match(text);
+        if (match.Success) LastMatchedPhrase = match.Value;
+        return match.Success;
+    }
 
     public bool ProcessAudio(byte[] pcm16Mono48k)
     {
         if (pcm16Mono48k.Length < 2) return false;
+
+        if (_ended)
+        {
+            _ended = false;
+            _settled = _partial = "";
+        }
 
         if (_autoGain != null)
         {
@@ -232,14 +288,17 @@ public sealed class VoskHotwordDetector : IHotwordDetector, IDisposable
         string json = isFinal ? _recognizer.Result() : _recognizer.PartialResult();
         string text = ExtractText(json, isFinal);
 
-        if (!string.IsNullOrWhiteSpace(text)) LastText = text;
+        if (isFinal)
+        {
+            Settle(text);
+            _partial = "";
+        }
+        else
+        {
+            _partial = text;
+        }
 
-        if (string.IsNullOrWhiteSpace(text)) return false;
-
-        var match = _keywordRegex.Match(text);
-        if (!match.Success) return false;
-
-        LastMatchedPhrase = match.Value;
+        if (string.IsNullOrWhiteSpace(text) || !Matches(text)) return false;
 
         // Match: reset the recognizer so the same word doesn't keep re-triggering and the next
         // recording cycle starts from a "clean" state again.
@@ -247,7 +306,7 @@ public sealed class VoskHotwordDetector : IHotwordDetector, IDisposable
         return true;
     }
 
-    private static string ExtractText(string json, bool isFinal)
+    internal static string ExtractText(string json, bool isFinal)
     {
         try
         {

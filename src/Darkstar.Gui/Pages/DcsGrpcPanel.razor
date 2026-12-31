@@ -1009,11 +1009,21 @@
             <div class="hint" style="margin-bottom:10px">
                 <em>"Request taxi"</em> gets the way to the holding point of the runway in use (the same
                 runway the runway call names), <em>"taxi to parking"</em> the way to the nearest free stand.
-                Said without taxiway names, which DCS does not have: the distance, the first turn, and every
-                runway on the way with where to hold short — a run along a runway is a backtrack. The routes
+                Said with the distance, the first turn, and every runway on the way with where to hold
+                short — a run along a runway is a backtrack. The routes
                 come from the map's taxiway networks in the DCS installation on this machine; without them
                 the instruction still goes out, without the route. Check a map with
                 <code>Darkstar.exe --taxi-check</code>.
+            </div>
+            <div style="margin-bottom:10px">
+                <label class="switch">
+                    <input type="checkbox" @bind="Store.Config.DcsTaxiSayHoldingPoint" />
+                    <span>Name the holding point</span>
+                </label>
+                <div class="hint">
+                    <em>"Taxi to holding point Alpha, runway one five"</em> — only where the airfield charts below settle
+                    which one it is. Otherwise the runway alone, as without this.
+                </div>
             </div>
             <div class="row3">
                 <div class="field">
@@ -1046,6 +1056,38 @@
                     <input type="text" @bind="Store.Config.DcsTaxiNothingToRepeatReply" />
                 </div>
             </div>
+        </div>
+    </details>
+
+    <details class="card section">
+        <summary>
+            <span class="chev" aria-hidden="true">›</span>
+            <span class="section-name">Airfield charts</span>
+            <span class="badge muted">holding points &amp; tower frequencies</span>
+        </summary>
+        <div class="section-body">
+            <div class="hint" style="margin-bottom:10px">
+                What DCS-gRPC does not report: the letters of the holding points and each tower's own frequency. Changes
+                here are saved at once, to <code>airfield-charts.json</code> next to <code>config.json</code>; the bot takes
+                them over within about half a minute.
+            </div>
+            <AirfieldChartsEditor />
+        </div>
+    </details>
+
+    <details class="card section">
+        <summary>
+            <span class="chev" aria-hidden="true">›</span>
+            <span class="section-name">Try taxi instructions</span>
+            <span class="badge muted">from any parking spot, without an aircraft</span>
+        </summary>
+        <div class="section-body">
+            <div class="hint" style="margin-bottom:10px">
+                Pick a parking spot on the airfield's drawing and hear what the tower would say. Needs a running mission
+                on that map - any will do, nobody has to be in it - because runways and parking spots come from
+                there, and DCS on this PC for the taxi lines. Nothing is transmitted on SRS.
+            </div>
+            <TaxiTryCard />
         </div>
     </details>
 

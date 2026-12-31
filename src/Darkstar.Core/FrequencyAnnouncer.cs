@@ -8,7 +8,7 @@ namespace Darkstar;
 /// <summary>
 /// Telling the pilots which frequencies exist, inside the game.
 ///
-/// WHY THIS IS NOT OPTIONAL GARNISH: the tower frequencies are invented by <see cref="TowerPlan"/>,
+/// WHY THIS IS NOT OPTIONAL GARNISH: a tower frequency may be invented by <see cref="TowerPlan"/>,
 /// because DCS-gRPC does not report an airfield's real radio frequency. They are therefore written
 /// down nowhere a pilot can look - not in the briefing, not on the F10 map, not in the kneeboard.
 /// Without this, the bot is a radio service nobody can find.

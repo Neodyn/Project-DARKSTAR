@@ -67,7 +67,8 @@ The bot (`src/Darkstar.Bot/`):
 | `BotService.cs` | The `BackgroundService`: per-radio sessions, recording state machine, the order requests are classified in, transmitting. The biggest file, and the one to read first. |
 | `SrsConnection.cs`, `SrsModels.cs`, `SrsAudioPacket.cs` | SRS external-AWACS protocol: TCP JSON sync, UDP voice packets. |
 | `OpusCodec.cs` | Opus decode, one decoder per sender GUID (decoder state is per stream and not thread-safe). Decode only: replies go out through ExternalAudio, which encodes them itself. |
-| `HotwordDetector.cs`, `VoskHotwordDetector.cs` | The detector interface, the Vosk implementation, and the energy-threshold fallback. |
+| `HotwordDetector.cs`, `VoskHotwordDetector.cs` | The Vosk implementation of `IHotwordDetector`, including getting the last words out of it when a transmission ends, and the energy-threshold fallback. |
+| `HotwordSecondLook.cs` | A missed transmission heard again with a recogniser restricted to the wake word. Never answers by itself; the transcript decides. |
 | `TaxiCheckRunner.cs` | `--taxi-check [airfield]`: loads the running mission's airfields and the map's taxi networks and writes the HTML report (`TaxiCheck`). Reads only. |
 | `HotwordTestRunner.cs` | `--test-hotword`: replays recordings through the real detector, compares audio paths, proposes wake-word variants. |
 | `GeminiClient.cs` | Transcription + reply in one call, retries, fallback model, the prompt itself. |
@@ -93,8 +94,11 @@ The bot (`src/Darkstar.Bot/`):
 | `PiperInstaller.cs` | The editor's download buttons: Piper's release zip and the catalogue voices, via `.part` files; unpacking refuses entries that would land outside the Piper folder. The bot never calls it. |
 | `VoicePreview.cs` | The editor's Listen buttons, the testable half: the sample sentence and the operator's own (`{callsign}`), what an empty voice stands for (ExternalAudio's `--gender`/`--culture` fallback), and the line shown when a voice is missing or a cloud voice. The player is `WindowsVoicePlayer` in the editor. |
 | `VoskModelCheck.cs` | Validating a Vosk model folder *before* the native call, which is uncatchable if it fails. |
-| `AudioFrontEnd.cs` | The anti-alias filter, decimation and optional auto-gain feeding the detector; `AudioRing`, the per-radio pre-roll kept as a ring buffer. |
-| `HotwordVariants.cs` | Accepting several spellings of a wake word, and proposing them from recordings. |
+| `RadioListener.cs` | Who is heard on a radio: every speaker with a recogniser of their own, where a transmission ends, recording, misses, and telling pilots from the bot's own voice. Also `IHotwordDetector`. |
+| `KeyedRequest.cs` | Whether a transmission without the wake word was meant for the bot, from its transcript (`AnswerWithoutWakeWord`). |
+| `AudioFrontEnd.cs` | The anti-alias filter, decimation and optional auto-gain feeding the detector; `AudioRing`, the ring buffer holding a speaker's current transmission. |
+| `HotwordVariants.cs` | Accepting several spellings of a wake word whatever the spacing, proposing them from recordings, and near misses for the log. |
+| `WakeWordVocabulary.cs` | Whether the speech model can produce the wake word at all. |
 | `RateLimiter.cs` | Keeping one pilot from using the whole Gemini quota and the frequency. |
 | `TowerPlan.cs` | Turning a mission's airfields into one tower radio each. Pure; the GUI applies the result. |
 | `FrequencyAnnouncer.cs` | F10 markers and the startup message that tell pilots the generated frequencies. |
@@ -103,6 +107,12 @@ The bot (`src/Darkstar.Bot/`):
 | `TaxiAirfield.cs` | Runways, stands and airfields in map coordinates (x north, z east, as DCS and the `.rn4` files use), the Eval query that reads them, matching networks to airfields by content, and merging runways DCS lists twice on one strip (`MergeOverlapping`). |
 | `TaxiPlanner.cs` | Routes without names: the holding point drawn on the hold line nearest the start of the runway, the route there or to the nearest free stand, the turns at junctions and every runway crossed with where to hold short. Runway lines (`LayoutOf`, including those running past the painted ends — `RunwayZone`; a piece inside the strip is never more runway) are expensive for a route (`RunwaySurcharge`), not forbidden: where the only way across is over the runway or its overrun (Kobuleti), the route takes it and holds short; distances to a runway are to its stretched centreline, so a taxiway joining at an end has a holding point too. A stretch along a runway is one `Crossing` with its `Travel` (a backtrack), and two visits close together are joined (`JoinBacktracks`). |
 | `TaxiClearance.cs` | The taxi instruction as words: to the holding point of the runway in use, or to a free stand; the route said as distance, first turn, hold short or backtrack. Pure. Falls back to the bare instruction without a network. `TaxiClearanceMemory` keeps each pilot's last one for *say again taxi*. |
+| `AirfieldCharts.cs` | Holding point signs and tower frequencies per map: the built-in layer (`Data/airfield-charts.json`, embedded) and the user's `airfield-charts.json` on top (`AirfieldChartBook`), and reading positions as text (`GeoText`). |
+| `TaxiTry.cs` | Taxi instructions from any stand or after a landing, for the editor's *Try taxi instructions* (`TaxiTryCard.razor`); the drawing is the taxi check's (`TaxiCheck.Svg`, `TaxiCheck.FrameOf`). |
+| `TaxiSignReader.cs` | The holding points of an installed map from its taxiway signs: which tiles make a board (DCS has two ways, the Germany map's being the other), what it says, which two boards belong together, which airfield they stand on. To add a map to the built-in data, read it in with the editor and copy its airfields over from `airfield-charts.json`: the format is the same. |
+| `SceneryFile.cs` | Picking objects by name out of a terrain's `.scn5`, without loading it. The format follows the notes of dcs-terrain. |
+| `MapProjection.cs` | DCS map coordinates to latitude and longitude and back without a mission: fitted to the map's `Beacons.lua`, else from a list. |
+| `TaxiSigns.cs` | A sign's latitude and longitude onto DCS's map without a projection table, which holding point a route ends at — or that it is not certain — and saying the letter. |
 | `DcsInstall.cs` | Finding the DCS installation (config, chat bridge hook, registry incl. other users' profiles, Steam, usual folders) and a map's folder under `Mods\terrains` (via `entry.lua` when the names differ). |
 | `DcsTaxiService.cs` | Map, airfields and declination from DCS-gRPC plus the map's networks, in one snapshot; a reload for the same map reuses the networks already read. |
 | `TaxiCheck.cs` | The `--taxi-check` report: per airfield the match, sample routes with the clearance text, and an SVG drawing. |
@@ -179,6 +189,7 @@ One command, a readable transcript, exit code 0 when every assertion held. No SR
 | `AirfieldTests.cs` | Runway selection, ATIS units, the radio roles and the handoff. |
 | `TranscriptCorrectionTests.cs` | The spelling table held to spelling only, the operator's corrections and their limits, near-miss callsigns (and that request words never become names), flight numbers said as one number, both files on disk, the list of misses, and where it is all wired in. |
 | `TaxiNetworkTests.cs` | A small airfield built in the test and written as a `.rn4` file in the layout DCS uses, handles included (no real file is ever in the repo): reading, lines stored either way and with DCS's outer handle points (one 100 m out), a misread shortcut, runway lines past the ends, one straight segment across a runway, leaving a runway, an island field reached only along its runway (a backtrack, said as one), a header that cannot be right, two aprons joined only over the overrun, a side connector inside the strip, user folders kept out of reports, holding points, routes with turns and crossings, parking, matching, the report, the taxi instruction a pilot hears (with and without a network), say again taxi, finding DCS. Every case from a real report gets one here. |
+| `AirfieldChartTests.cs` | Reading a chart, what ships, the user's layer and importing over it, positions as text, the conversion against the full projection, when a holding point is named and when not, reading signs out of a small scenery file made in the test, map coordinates, and the generated towers' frequencies. |
 | `TowerCallsTests.cs` | Which tower speaks for which airbase (named, single, FARP, ambiguous), who counts as listening, the sentences, touch-and-go, bounce and repeat rules, the conversion from the DCS event, and the wiring. |
 | `PiperTests.cs` | Piper names and the catalogue (pinned revision, licences), the folder rules and what counts as a downloaded voice, the command line, WAV reading and the Ogg stream (closed, no sample short), zip entries kept inside their folder, and the fallback to a spoken reply. |
 | `VoicePreviewTests.cs` | The Listen buttons: the sample sentences, `{callsign}` and the length limit, the stand-in for an empty voice, the failure lines, and that the editor plays through one registered player that never throws. |
@@ -186,6 +197,7 @@ One command, a readable transcript, exit code 0 when every assertion held. No SR
 | `BackupTests.cs` | Backup and restore round trips, the copy without keys, and every way a restore must refuse with nothing changed: not a ZIP, no `config.json`, a file the bot could not read, a newer format, a duplicate, an oversized entry, paths outside the folder. |
 | `GroundTargetTests.cs` | Coordinates (MGRS against an independent library incl. Norway and Svalbard, DDM/DMS with the carry, spoken), which groups are targets, the pick, the waypoint in the call, the flight-plan JSON and the read-only route Lua, the format per aircraft, the replies, the classifier, the menu and the warnings. |
 | `ThreatCircleCallsTests.cs` | Merged, faded and splash sweep by sweep: the merge range and the 30 s limit, helicopters, turned away versus faded, a pop-up after fading, splash once per loss, good kill never for a friend, the event parsing, the words and the settings. |
+| `RadioListenerTests.cs` | The wake words that used to be lost: two pilots at once, a call over before the recogniser is, a call while the bot talks; what a recording and a miss contain; spacing, near misses, the vocabulary check. |
 | `PerformanceTests.cs` | The cheaper versions give the same answers: the pre-roll ring against the list it replaced, the log tail against reading the whole log, and that mission data is shared between askers and nothing is built for a log level that is off. |
 | `HousekeepingTests.cs` | Retention, alpha check, radio check, voices, wake-word variants, friendly positions, rate limiting, the installer's contents, and the documentation checks. |
 
@@ -254,3 +266,12 @@ call, and it fails until the kneeboard knows about it.
 ## Reporting issues
 
 Please include your `config.json` (with `GeminiApiKey`, `DiscordWebhookUrl`, and `DcsGrpcApiKey` redacted) and the relevant excerpt from `logs/` when reporting a bug — most issues are much faster to diagnose with the actual log output than a description alone.
+
+## Data from other projects
+
+| What | From | Terms |
+|---|---|---|
+| How a scenery file (`.scn5`) is laid out | the notes of [dcs-terrain](https://github.com/tritiumgg/dcs-terrain) by tritiumgg | MIT. No code taken. |
+| Tower frequencies and airfield positions (`src/Darkstar.Core/Data/airfield-charts.json`) | the values DCS has, as in [pydcs](https://github.com/pydcs/dcs); the Caucasus checked against two published tables | Values only, no code. |
+
+Each map's `Source` in the file says the same, and the config editor shows it.

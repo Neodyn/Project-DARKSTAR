@@ -1,7 +1,7 @@
 # Config Editor GUI (`Darkstar.Gui`)
 
-A desktop editor for `config.json`, `phrases.json`, `vocabulary.json` and `corrections.json` — an alternative to
-hand-editing JSON.
+A desktop editor for `config.json`, `phrases.json`, `vocabulary.json`, `corrections.json` and
+`airfield-charts.json` — an alternative to hand-editing JSON.
 
 Built as a **Blazor Hybrid** app: a WPF window hosting a WebView2 pane that renders Razor
 components. That lets the interface reuse plain HTML/CSS while calling straight into
@@ -270,7 +270,7 @@ looks.
 ### Backup and restore
 
 A backup is the whole setup at one moment, in one ZIP file: `config.json`, `phrases.json`,
-`vocabulary.json`, `corrections.json` and, if **Include the profiles** is on, every profile. It is taken from the files
+`vocabulary.json`, `corrections.json`, `airfield-charts.json` (if there is one) and, if **Include the profiles** is on, every profile. It is taken from the files
 **on disk**, not from the screen — a backup is something to go back to, so it has to be a state the
 bot has actually run with. Save first if the edits on screen belong in it.
 
@@ -328,6 +328,7 @@ Opened, a radio holds:
 | Frequency, modulation | MHz as a pilot reads it — `251.000`, typed with a point or a comma — and AM/FM. `config.json` keeps hertz, so nothing changes for an existing installation; a value that is not a frequency is refused with a line above the radios. |
 | Wake word, callsign | Per radio. Empty shows the global default as a placeholder. |
 | Three role switches | **Default / On / Off** for tactical requests, airfield requests and friendly positions, with a line underneath stating what this radio ends up answering. |
+| The transmit key is enough | Answers requests without the wake word, decided from the transcript. Says so when Gemini would get every transmission on the frequency; the radio's line in the list shows it as a tag. |
 | Also accept as the wake word | Extra spellings for how the recognizer really hears it. |
 | Voice | So the AWACS, the tanker and the tower sound like three people. Empty falls back to the global voice. |
 
@@ -340,7 +341,7 @@ AWACS frequency. The buttons are greyed out when a feature is off globally, sinc
 narrow what the bot does but never widen it.
 
 **The wake-word variants field** is what a non-English-speaking crew needs: a German speaker's
-"Overlord" often arrives as `over lord`, and the space alone defeats the whole-word match. The
+"Overlord" often arrives as `oberlord`. (`over lord` needs no entry: spacing never matters.) The
 hint changes with the radio — one using the global wake word inherits the global variants, one
 with its own does not, because variants follow the word rather than the radio. Both say the list
 should come from a `--suggest-variants` run rather than from guesswork, since every variant also
@@ -386,9 +387,9 @@ Reads the airfield list from the mission loaded right now and adds a radio per a
 frequency, step, callsign suffix and modulation are editable above the button; its head says how many
 generated towers there are.
 
-- It leads with a **warning card** rather than a hint: the generated frequencies are *invented* —
-  DCS-gRPC does not report an airfield's real one — so the F10 announcement is what makes them
-  findable at all.
+- **Frequencies** chooses between the airfields' own (VHF or UHF, from the airfield charts) and
+  invented ones. First frequency, step and modulation apply to invented ones only; a card says so,
+  and that the F10 announcement is the one place to learn an invented number.
 - A **+** line also says why the wake word stays the global one instead of becoming the airfield's
   name, since that is the first thing somebody would otherwise "improve", and how generated towers
   are recognised.
@@ -467,7 +468,8 @@ repeating the wake word can use up the Gemini quota and hold the frequency at th
 neither failure looks like the pilot who caused it.
 
 **Wake word accuracy** holds the audio preparation (a low-pass anti-alias filter before the
-48 kHz → 16 kHz reduction, or the old three-sample average for comparison), the optional automatic
+48 kHz → 16 kHz reduction, or the old three-sample average for comparison), the second look at
+missed calls, the optional automatic
 gain for quiet pilots, and the switch that saves every transmission to `recordings\` — tagged by
 whether the wake word fired. That tagging is what lets
 `Darkstar.exe --test-hotword recordings --compare` grade a change instead of leaving it to
@@ -606,7 +608,7 @@ empty shows the bullseye variant.
 ### Airfield & taxi
 
 Under the master switch and the note about `evalEnabled`, three sections that open on a click —
-*Runway in use and ATIS*, *Divert*, *Taxi instructions* — and the test.
+*Runway in use and ATIS*, *Divert*, *Taxi instructions*, *Airfield charts*, *Try taxi instructions* — and the test.
 
 **Runway in use and ATIS**, with **Divert** (its phrases, how many airfields and the reply when none is in range): the trigger phrases, whether the altimeter is read
 in hectopascals, inches or both, the two distances that let a pilot's own position decide the
@@ -622,7 +624,28 @@ prints the sentence plus which airfield was used, the wind, and why that runway 
 taxi*: its switch, the three trigger lists (parking and say-again are checked first) and the three
 replies for an aircraft in the air or away from a field, one that could not be found, and a repeat
 with nothing on file. The **Show reply** test offers both taxi requests too; they need the pilot's
-SRS name in the field, since the route starts where their aircraft stands.
+SRS name in the field, since the route starts where their aircraft stands. **Name the holding point**
+switches the letters off.
+
+**Airfield charts** holds what DCS-gRPC does not report: holding point letters and tower frequencies.
+It is a file of its own, `airfield-charts.json`, and every change here is written at once rather than
+with *Save changes*.
+
+- The list shows the airfields of one map with their frequencies and letters; *edited* and *read in*
+  mark what differs from the built-in data. **Edit** opens one in place of the list; *Back to the
+  built-in chart* undoes your version.
+- Positions are typed the way the F10 map shows them, or taken from an aircraft in the running
+  mission. A position or frequency that cannot be right is refused with a line saying which.
+- **Look for installed maps** finds the maps of the DCS on this PC (the folder set under Server & test, or the one
+  it finds) and reads their taxiway signs, one map or all. Each map is saved when it is done, so *Cancel* keeps
+  the ones before it; the list says how many holding points came out, or why none did.
+- A damaged file is reported and never written over.
+
+**Try taxi instructions** says what the tower would, without an aircraft. *Load the airfields* takes runways
+and parking spots from the running mission and the taxi lines from this PC; then the airfield, *Requests taxi
+from a stand* or *Has landed, taxi to parking*, and the runway. A click on a parking spot in the drawing moves
+the start there. **Listen** speaks the sentence in the bot's voice. A letter changed under *Airfield charts*
+counts with the next click, without loading again.
 
 ### F10, chat & wheel
 

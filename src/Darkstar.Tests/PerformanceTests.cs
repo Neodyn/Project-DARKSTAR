@@ -213,6 +213,7 @@ internal static class PerformanceTests
 
         var bot = ReadSource("src/Darkstar.Bot/BotService.cs");
         Check("the pre-roll is no longer shifted with RemoveRange",
-            bot.Contains("session.PreRollBuffer.Append(pcm);", StringComparison.Ordinal) && !bot.Contains("PreRollBuffer.RemoveRange", StringComparison.Ordinal));
+            ReadSource("src/Darkstar.Core/RadioListener.cs").Contains("speaker.Transmission.Append(pcm);", StringComparison.Ordinal) &&
+            !bot.Contains("RemoveRange(0", StringComparison.Ordinal));
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Linq;
@@ -14,7 +15,7 @@ namespace Darkstar;
 /// </summary>
 public sealed class SrsConnection : IAsyncDisposable
 {
-    public event Action<byte[], double, string, int>? OnAudioReceived; // (PCM16 mono 16-bit @ 48kHz, frequency, sender name, sender coalition)
+    public event Action<byte[], double, SrsSpeaker>? OnAudioReceived; // (PCM16 mono 16-bit @ 48kHz, frequency, who is talking)
 
     /// <summary>
     /// Raised when a client's tuned frequencies change - on first sight, and on every radio update.
@@ -41,7 +42,9 @@ public sealed class SrsConnection : IAsyncDisposable
     // ClientGuid -> (Name, Coalition), populated from the TCP sync messages (SYNC client list,
     // RADIO_UPDATE/UPDATE from other clients). Lets us resolve the display name and coalition
     // (0 = Spectator, 1 = Red, 2 = Blue) of the sender for a received audio packet.
-    private readonly Dictionary<string, (string Name, int Coalition)> _clients = new();
+    // Since is when the client was first seen: what tells a pilot from the bot's own transmitter,
+    // which connects anew for every reply - see IsPilot.
+    private readonly ConcurrentDictionary<string, (string Name, int Coalition, DateTime Since)> _clients = new();
 
     /// <summary>
     /// ClientGuid -> the frequencies it had tuned the last time we looked. Kept so a RADIO_UPDATE
@@ -337,7 +340,7 @@ public sealed class SrsConnection : IAsyncDisposable
                     if (clientElement.TryGetProperty("ClientGuid", out var guidEl) && guidEl.ValueKind == JsonValueKind.String)
                     {
                         var goneGuid = guidEl.GetString() ?? "";
-                        _clients.Remove(goneGuid);
+                        _clients.TryRemove(goneGuid, out _);
                         _clientFrequencies.Remove(goneGuid);
                         if (goneGuid.Length > 0) OnClientDisconnected?.Invoke(goneGuid);
                     }
@@ -368,7 +371,8 @@ public sealed class SrsConnection : IAsyncDisposable
             ? coalitionEl.GetInt32()
             : 0;
 
-        _clients[guid] = (name, coalition);
+        var since = _clients.TryGetValue(guid, out var known) ? known.Since : DateTime.UtcNow;
+        _clients[guid] = (name, coalition, since);
 
         // The bot's own client is in this list too. Reporting it would have the bot greet itself.
         if (string.Equals(guid, _clientGuid, StringComparison.Ordinal)) return;
@@ -434,6 +438,15 @@ public sealed class SrsConnection : IAsyncDisposable
     /// <summary>Resolves a ClientGuid to the last known coalition (0 = Spectator, 1 = Red, 2 = Blue). Defaults to 0 (Spectator/unknown) if not known.</summary>
     public int GetClientCoalition(string clientGuid) =>
         _clients.TryGetValue(clientGuid, out var info) ? info.Coalition : 0;
+
+    /// <summary>
+    /// Whether a client is somebody to listen to, rather than the bot's own voice coming back.
+    /// The rule and its reasons are <see cref="RadioListener.IsPilot"/>.
+    /// </summary>
+    public bool IsPilot(string clientGuid, DateTime? transmittingSince) =>
+        _clients.TryGetValue(clientGuid, out var info)
+            ? RadioListener.IsPilot(info.Name, info.Since, _clientName, transmittingSince)
+            : RadioListener.IsPilot(null, null, _clientName, transmittingSince);
 
     /// <summary>
     /// The names of everybody on the SRS server except the bot itself and its transmitter - for
@@ -594,8 +607,8 @@ public sealed class SrsConnection : IAsyncDisposable
 
                 if (pcm.Length > 0)
                 {
-                    var senderName = GetClientName(packet.OriginalClientGuid);
-                    var senderCoalition = GetClientCoalition(packet.OriginalClientGuid);
+                    var speaker = new SrsSpeaker(packet.OriginalClientGuid,
+                        GetClientName(packet.OriginalClientGuid), GetClientCoalition(packet.OriginalClientGuid));
 
                     // BUG FIX: a transmission's Frequencies array can list more than one entry
                     // (e.g. the radio frequency plus an active intercom channel, or several
@@ -617,23 +630,14 @@ public sealed class SrsConnection : IAsyncDisposable
                         if (_radios.Any(r => IsSameFrequency(r.FrequencyHz, freq)))
                         {
                             matchedAnyRadio = true;
-                            OnAudioReceived?.Invoke(pcm, freq, senderName, senderCoalition);
+                            OnAudioReceived?.Invoke(pcm, freq, speaker);
                         }
                     }
 
-                    if (!matchedAnyRadio)
-                    {
-                        // None of this transmission's frequencies match a monitored radio (e.g.
-                        // a relay/intercom-only frequency, or a legacy single-radio setup where
-                        // the sender's exact frequency doesn't quite match) - fall back to the
-                        // first entry so audio still reaches a session rather than being silently
-                        // dropped outright, matching the previous behavior for that edge case.
-                        var fallbackFreq = packet.Frequencies.Length > 0 ? packet.Frequencies[0] : _radios[0].FrequencyHz;
-                        if (Logger.IsDebugEnabled)
-                            Logger.Debug($"[SRS UDP] None of frequencies=[{string.Join(",", packet.Frequencies)}] matched a configured radio - " +
-                                         $"falling back to {fallbackFreq} Hz.");
-                        OnAudioReceived?.Invoke(pcm, fallbackFreq, senderName, senderCoalition);
-                    }
+                    // Keyed on something else, the intercom for instance: not for the bot. (A packet
+                    // without any frequency used to be handed to the first radio.)
+                    if (!matchedAnyRadio && Logger.IsDebugEnabled)
+                        Logger.Debug($"[SRS UDP] Not on a monitored frequency: [{string.Join(",", packet.Frequencies)}] - ignored.");
                 }
             }
         }
@@ -662,3 +666,8 @@ public sealed class SrsConnection : IAsyncDisposable
         CleanupSockets();
     }
 }
+
+/// <summary>Who a voice packet came from.</summary>
+/// <param name="Guid">The SRS client GUID: the only thing that tells two clients apart for certain.</param>
+/// <param name="Name">The display name, or the GUID while the name is not known yet.</param>
+public readonly record struct SrsSpeaker(string Guid, string Name, int Coalition);

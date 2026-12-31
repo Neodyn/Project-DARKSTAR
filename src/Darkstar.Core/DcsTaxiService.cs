@@ -1,5 +1,7 @@
 using Grpc.Core;
 using Grpc.Net.Client;
+using RurouniJones.Dcs.Grpc.V0.Coalition;
+using RurouniJones.Dcs.Grpc.V0.Common;
 using RurouniJones.Dcs.Grpc.V0.Custom;
 using RurouniJones.Dcs.Grpc.V0.World;
 
@@ -8,7 +10,7 @@ namespace Darkstar;
 /// <summary>
 /// Everything taxiing needs from a running mission and this machine, in one place: which map is
 /// loaded (DCS-gRPC), the airfields with runways and stands (one Eval call), the DCS installation
-/// and that map's .rn4 files, matched to the airfields.
+/// and that map's .rn4 files, matched to the airfields, and the holding point signs of the charts.
 /// </summary>
 public static class DcsTaxiService
 {
@@ -32,6 +34,26 @@ public static class DcsTaxiService
         public DateTime LoadedAt { get; init; } = DateTime.UtcNow;
     }
 
+    /// <summary>Which map the running mission is on, as DCS calls it ("PersianGulf").</summary>
+    /// <exception cref="RpcException">DCS-gRPC cannot be reached, or no mission is running.</exception>
+    public static async Task<string> TheatreAsync(AppConfig config, TimeSpan timeout, CancellationToken token = default) =>
+        (await new WorldService.WorldServiceClient(DcsGrpcChannels.For(config.DcsGrpcAddress))
+            .GetTheatreAsync(new GetTheatreRequest(), DcsGrpcChannels.HeadersFor(config.DcsGrpcApiKey), DateTime.UtcNow + timeout, token)).Theatre ?? "";
+
+    /// <summary>A player's aircraft, for putting a holding point where it stands.</summary>
+    public sealed record PlayerPosition(string Name, double Lat, double Lon);
+
+    /// <summary>Every player in an aircraft, both sides.</summary>
+    public static async Task<List<PlayerPosition>> PlayersAsync(AppConfig config, TimeSpan timeout, CancellationToken token = default)
+    {
+        var response = await new CoalitionService.CoalitionServiceClient(DcsGrpcChannels.For(config.DcsGrpcAddress))
+            .GetPlayerUnitsAsync(new GetPlayerUnitsRequest { Coalition = Coalition.All }, DcsGrpcChannels.HeadersFor(config.DcsGrpcApiKey),
+                DateTime.UtcNow + timeout, token);
+        return response.Units.Where(u => u.Position != null)
+            .Select(u => new PlayerPosition(string.IsNullOrWhiteSpace(u.PlayerName) ? u.Name : u.PlayerName, u.Position.Lat, u.Position.Lon))
+            .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
     /// <summary>
     /// Loads everything. With <paramref name="previous"/> from the same map, its networks are used
     /// again instead of read again: the airfields (which stands are taken right now) are always
@@ -48,8 +70,7 @@ public static class DcsTaxiService
         var theatre = "";
         try
         {
-            theatre = (await new WorldService.WorldServiceClient(channel)
-                .GetTheatreAsync(new GetTheatreRequest(), headers, Deadline(), token)).Theatre ?? "";
+            theatre = await TheatreAsync(config, timeout, token);
         }
         catch (RpcException ex)
         {
@@ -113,6 +134,9 @@ public static class DcsTaxiService
                 TaxiData.Attach(airfields, networks);
             }
         }
+
+        TaxiSigns.Attach(airfields, AirfieldChartBook.LoadOwn(out var chartProblem).Merged(theatre));
+        if (chartProblem != null) problems.Add($"{chartProblem} The built-in airfield charts are used.");
 
         return new Snapshot
         {

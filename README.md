@@ -31,7 +31,7 @@ Reference material: [configuration fields](docs/configuration.md) · [config edi
 |---|---|
 | 🎙️ **Offline wake word** | [Vosk](https://alphacephei.com/vosk/) transcribes locally and watches for your keyword. No account, no per-request cost, no audio leaving the machine for this step. |
 | 📈 **Accuracy you can measure** | Proper anti-alias filtering on the detector's audio, plus `--test-hotword` to replay real recordings and count hits and misses instead of guessing. |
-| 🗣️ **Built for non-native speakers** | A wake word can accept the spellings the recognizer really produces ("over lord" for "Overlord"), and `--suggest-variants` works that list out of your own recordings — flagging any variant that would cause false triggers. |
+| 🗣️ **Built for non-native speakers** | A wake word can accept the spellings the recognizer really produces ("oberlord" for "Overlord"), and `--suggest-variants` works that list out of your own recordings — flagging any variant that would cause false triggers. |
 | 🛰️ **Answers from the live mission** | "bogey dope", "picture", "threat check" and "alpha check" answered from real DCS data via [DCS-gRPC](https://github.com/DCS-gRPC/rust-server) — BRAA with aspect from the pilot's own aircraft, or bullseye format. |
 | 🤝 **Where's my flight?** | Optional, off by default: the position of another human player on your own side, measured from your aircraft. Never AI, never the other coalition, and never for a caller whose side can't be determined. |
 | ✅ **Radio check that tells you something** | "Loud and clear" on every frequency, and — with mission data — whether the bot actually has you on scope. Answers before anything else can go wrong. |

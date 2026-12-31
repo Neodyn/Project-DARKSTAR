@@ -1,14 +1,5 @@
 namespace Darkstar;
 
-public interface IHotwordDetector
-{
-    /// <summary>
-    /// Receives a continuous stream of PCM16 audio chunks (48kHz mono) from the radio stream.
-    /// Returns true as soon as the hotword has been detected.
-    /// </summary>
-    bool ProcessAudio(byte[] pcm16Mono48k);
-}
-
 /// <summary>
 /// PLACEHOLDER implementation.
 ///
@@ -34,6 +25,14 @@ public sealed class EnergyThresholdPlaceholderDetector : IHotwordDetector
     {
         _threshold = threshold;
         _consecutiveFramesNeeded = consecutiveFramesNeeded;
+    }
+
+    public string Heard => "";
+
+    public bool EndTransmission()
+    {
+        _loudFrameCount = 0;
+        return false;
     }
 
     public bool ProcessAudio(byte[] pcm16Mono48k)

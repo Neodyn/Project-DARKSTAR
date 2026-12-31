@@ -26,10 +26,23 @@ public sealed class RadioConfig
     ///
     /// Inheritance follows the word, not the radio: a radio using the global wake word also uses
     /// the global variants, while a radio with its own <see cref="Keyword"/> starts from nothing.
-    /// Otherwise a tanker on "Texaco" would begin answering to "over lord" because that variant was
+    /// Otherwise a tanker on "Texaco" would begin answering to "oberlord" because that variant was
     /// configured globally for the AWACS - which is close to impossible to spot in a log.
     /// </summary>
     public List<string> KeywordVariants { get; set; } = new();
+
+    /// <summary>
+    /// The transmit key is enough on this radio: a transmission without the wake word is
+    /// transcribed as well, and answered when it holds a request the bot knows, a fixed phrase or
+    /// the callsign - see <see cref="KeyedRequest"/>.
+    ///
+    /// For a frequency of the bot's own. The wake word goes through a small offline model, and no
+    /// spelling list makes up for a voice it cannot follow; the transcription engine is far better
+    /// and gets the last word here. Off by default because of what it costs: with Gemini, every
+    /// transmission on the frequency goes to Google and counts against the quota, other people's
+    /// conversations included.
+    /// </summary>
+    public bool AnswerWithoutWakeWord { get; set; }
 
     /// <summary>
     /// Callsign this radio identifies itself with in replies. Leave empty to use the global
@@ -611,13 +624,20 @@ public sealed class AppConfig
     // ----- One tower per airfield, and telling the pilots about it --------------------------
 
     /// <summary>
-    /// Lowest frequency of the generated tower plan, in MHz. The towers are numbered upwards from
-    /// here in steps of <see cref="TowerPlanStepMHz"/>.
+    /// Which frequencies generated towers get: "VHF" or "UHF", the airfield's own in DCS from the
+    /// airfield charts (<see cref="AirfieldChartBook"/>) - the ones on every kneeboard - or
+    /// "Invented", numbered from <see cref="TowerPlanBaseMHz"/>. An airfield without one on file,
+    /// or whose frequency another radio already uses, gets an invented one either way.
+    /// </summary>
+    public string TowerPlanFrequencies { get; set; } = "VHF";
+
+    /// <summary>
+    /// Lowest invented frequency of the generated tower plan, in MHz. The towers are numbered upwards
+    /// from here in steps of <see cref="TowerPlanStepMHz"/>.
     ///
-    /// These frequencies are INVENTED, because DCS-gRPC does not report an airfield's real radio
-    /// frequency - see <see cref="TowerPlan"/>. Pick a range your mission does not already use for
-    /// something else, and leave <see cref="AnnounceFrequenciesEnabled"/> on, because this is the
-    /// only place the pilots can learn them.
+    /// Pick a range your mission does not already use for something else, and leave
+    /// <see cref="AnnounceFrequenciesEnabled"/> on, because this is the only place the pilots can
+    /// learn an invented frequency.
     /// </summary>
     public double TowerPlanBaseMHz { get; set; } = 133.000;
 
@@ -919,6 +939,13 @@ public sealed class AppConfig
     /// </summary>
     public bool DcsTaxiEnabled { get; set; } = true;
 
+    /// <summary>
+    /// Say the letter of the holding point - "taxi to holding point Alpha, runway two seven" - where
+    /// the airfield charts settle which one it is (<see cref="TaxiSigns"/>). Where they do not, or
+    /// there is no chart, the instruction names the runway only, as without this.
+    /// </summary>
+    public bool DcsTaxiSayHoldingPoint { get; set; } = true;
+
     /// <summary>Phrases that ask for taxi to the runway. Checked after the parking and say-again phrases.</summary>
     public List<string> DcsTaxiRequestTriggers { get; set; } = new()
     {
@@ -1165,9 +1192,9 @@ public sealed class AppConfig
     /// it rather than how it is spelled.
     ///
     /// The wake word runs through a small English model, and on a server where most pilots are not
-    /// native English speakers "Overlord" arrives as "over lord", "oberlord" or worse - and the
-    /// first of those already fails the whole-word match because of the space, so the bot simply
-    /// stays silent. Listing what the model really produces fixes that without touching the model.
+    /// native English speakers "Overlord" arrives as "oberlord", "overload" or worse, so the bot
+    /// simply stays silent. Listing what the model really produces fixes that without touching the
+    /// model. Spacing needs no entry - "over lord" is always accepted.
     ///
     /// Empty by default on purpose: every variant accepted also raises the false-trigger rate, so
     /// this list is meant to be filled from measurements rather than guesses. Turn on
@@ -1198,6 +1225,16 @@ public sealed class AppConfig
     /// Never affects the audio that is transcribed or saved - only what the detector hears.
     /// </summary>
     public bool HotwordAutoGain { get; set; } = false;
+
+    /// <summary>
+    /// Goes over a transmission again when the wake word was not heard in it: listening for nothing
+    /// but the wake word, and taking near misses ("overload") seriously. What that turns up is
+    /// transcribed, and answered only if the transcript bears it out - so it costs a transcription
+    /// now and then, not wrong answers.
+    ///
+    /// The restricted listening needs a small Vosk model; near misses are followed up with any.
+    /// </summary>
+    public bool HotwordSecondLook { get; set; } = true;
 
     /// <summary>
     /// Writes the audio of every transmission to "recordings\" as a WAV file, so wake word

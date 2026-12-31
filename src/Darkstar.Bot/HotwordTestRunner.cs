@@ -32,7 +32,8 @@ public static class HotwordTestRunner
         public List<string>? Variants;
     }
 
-    private sealed record FileResult(string Name, bool? Expected, bool Detected, double DetectedAtSeconds, string Transcript);
+    private sealed record FileResult(string Name, bool? Expected, bool Detected, double DetectedAtSeconds, string Transcript,
+        string Keyword = "", bool SecondLook = false);
 
     /// <summary>True if these command-line arguments ask for the test runner.</summary>
     public static bool IsRequested(string[] args) =>
@@ -92,9 +93,18 @@ public static class HotwordTestRunner
 
         var accepted = HotwordVariants.Resolve(keyword, variants);
 
-        Console.WriteLine($"Wake word : \"{keyword}\"");
-        if (accepted.Count > 1)
-            Console.WriteLine($"Variants  : {string.Join(", ", accepted.Skip(1).Select(p => $"\"{p}\""))}");
+        // Each recording against the wake word of the radio it came from, unless one was asked for.
+        var perRadio = options.Keyword == null && options.Variants == null && config != null;
+        List<string> AcceptedFor(string file) =>
+            (perRadio ? HotwordVariants.ForRecording(Path.GetFileName(file), config!) : null) ?? accepted;
+
+        var wakeWords = files.Select(AcceptedFor).DistinctBy(a => string.Join("|", a)).ToList();
+        foreach (var words in wakeWords)
+        {
+            Console.WriteLine($"Wake word : \"{words[0]}\"" + (wakeWords.Count > 1 ? $" ({files.Count(f => string.Join("|", AcceptedFor(f)) == string.Join("|", words))} files, by radio)" : ""));
+            if (words.Count > 1)
+                Console.WriteLine($"Variants  : {string.Join(", ", words.Skip(1).Select(p => $"\"{p}\""))}");
+        }
         Console.WriteLine($"Model     : {check.ResolvedPath}");
         Console.WriteLine($"Files     : {files.Count}");
         Console.WriteLine();
@@ -113,11 +123,23 @@ public static class HotwordTestRunner
 
         try
         {
+            foreach (var words in wakeWords)
+            {
+                var vocabulary = WakeWordVocabulary.Check(words, word => VoskHotwordDetector.Knows(model, word));
+                if (vocabulary.Verdict == WakeWordVocabulary.Verdict.Unknown)
+                    Console.WriteLine($"WARNING   : the model has no word {string.Join(", ", vocabulary.Unknown.Select(w => $"\"{w}\""))} - " +
+                                      $"\"{words[0]}\" can never be recognized as written.");
+            }
+
+            if (!HotwordSecondLook.IsSupported(modelPath!))
+                Console.WriteLine("NOTE      : this model cannot listen for the wake word alone, so the second look covers near misses only.");
+            Console.WriteLine();
+
             if (options.Compare)
-                return RunComparison(model, keyword!, files, options);
+                return RunComparison(model, modelPath!, AcceptedFor, files, options);
 
             var results = files
-                .Select(f => RunOneFile(model, keyword!, f, options.Filter, options.AutoGain, variants))
+                .Select(f => RunOneFile(model, modelPath!, AcceptedFor(f), f, options.Filter, options.AutoGain))
                 .ToList();
 
             PrintTable(results, options.Verbose);
@@ -125,7 +147,8 @@ public static class HotwordTestRunner
 
             if (options.SuggestVariants)
             {
-                PrintSuggestions(results, keyword!, accepted);
+                foreach (var words in wakeWords)
+                    PrintSuggestions(results.Where(r => r.Keyword == words[0]).ToList(), words[0], words);
 
                 // Always 0: this mode exists to look at the misses, so having some is the normal
                 // case and not a failure of the run.
@@ -144,10 +167,10 @@ public static class HotwordTestRunner
     /// Runs every file through both audio paths and prints them side by side. This is the mode
     /// that answers whether the filter actually helps on this machine's own traffic.
     /// </summary>
-    private static int RunComparison(Model model, string keyword, List<string> files, Options options)
+    private static int RunComparison(Model model, string modelPath, Func<string, List<string>> acceptedFor, List<string> files, Options options)
     {
-        var lowPass = files.Select(f => RunOneFile(model, keyword, f, HotwordAudioFilter.LowPass, options.AutoGain, options.Variants)).ToList();
-        var average = files.Select(f => RunOneFile(model, keyword, f, HotwordAudioFilter.Average, options.AutoGain, options.Variants)).ToList();
+        var lowPass = files.Select(f => RunOneFile(model, modelPath, acceptedFor(f), f, HotwordAudioFilter.LowPass, options.AutoGain)).ToList();
+        var average = files.Select(f => RunOneFile(model, modelPath, acceptedFor(f), f, HotwordAudioFilter.Average, options.AutoGain)).ToList();
 
         Console.WriteLine($"{"file",-46} {"expected",-9} {"Average",-9} {"LowPass",-9}");
         Console.WriteLine(new string('-', 78));
@@ -169,8 +192,8 @@ public static class HotwordTestRunner
         var averageOk = Summarise(average, "Average");
         var lowPassOk = Summarise(lowPass, "LowPass");
 
-        int averageCorrect = average.Count(r => r.Expected == null || r.Expected == r.Detected);
-        int lowPassCorrect = lowPass.Count(r => r.Expected == null || r.Expected == r.Detected);
+        int averageCorrect = average.Count(r => r.Expected == null || AsExpected(r));
+        int lowPassCorrect = lowPass.Count(r => r.Expected == null || AsExpected(r));
 
         Console.WriteLine();
         if (lowPassCorrect > averageCorrect)
@@ -185,8 +208,8 @@ public static class HotwordTestRunner
         return lowPassOk || averageOk ? 0 : 2;
     }
 
-    private static FileResult RunOneFile(Model model, string keyword, string file,
-        HotwordAudioFilter filter, bool autoGain, IEnumerable<string>? variants = null)
+    private static FileResult RunOneFile(Model model, string modelPath, List<string> accepted, string file,
+        HotwordAudioFilter filter, bool autoGain)
     {
         var name = Path.GetFileName(file);
 
@@ -206,12 +229,13 @@ public static class HotwordTestRunner
             return new FileResult(name, ExpectationFromName(name), false, 0,
                 $"(needs {DecimatingLowPass.InputSampleRate} Hz, file is {wav.SampleRate} Hz)");
 
-        using var detector = new VoskHotwordDetector(model, keyword, filter, autoGain, variants);
+        using var detector = new VoskHotwordDetector(model, accepted[0], filter, autoGain, accepted.Skip(1));
 
         double detectedAt = 0;
         bool detected = false;
 
-        // Feed it exactly as the live path does: 20 ms frames, in order, one detector per stream.
+        // Feed it exactly as the live path does: 20 ms frames, in order, one detector per stream,
+        // and the end of the transmission said out loud.
         for (int offset = 0; offset + 2 <= pcm.Length; offset += FrameSamples * 2)
         {
             int length = Math.Min(FrameSamples * 2, pcm.Length - offset);
@@ -225,7 +249,18 @@ public static class HotwordTestRunner
             }
         }
 
-        return new FileResult(name, ExpectationFromName(name), detected, detectedAt, detector.LastText);
+        if (!detected && detector.EndTransmission())
+        {
+            detected = true;
+            detectedAt = pcm.Length / 2.0 / DecimatingLowPass.InputSampleRate;
+        }
+
+        // What the live path does with a miss - see StartRequest in BotService.
+        var secondLook = !detected &&
+                         (HotwordVariants.NearMiss(accepted, detector.Heard) != null ||
+                          HotwordSecondLook.Create(model, modelPath, accepted, filter, autoGain)?.Hears(pcm) == true);
+
+        return new FileResult(name, ExpectationFromName(name), detected, detectedAt, detector.Heard, accepted[0], secondLook);
     }
 
     /// <summary>
@@ -260,8 +295,8 @@ public static class HotwordTestRunner
     private static bool Summarise(List<FileResult> results, string label)
     {
         int withExpectation = results.Count(r => r.Expected != null);
-        int correct = results.Count(r => r.Expected != null && r.Expected == r.Detected);
-        int falseNegatives = results.Count(r => r.Expected == true && !r.Detected);
+        int correct = results.Count(r => r.Expected != null && AsExpected(r));
+        int falseNegatives = results.Count(r => r.Expected == true && !r.Detected && !r.SecondLook);
         int falsePositives = results.Count(r => r.Expected == false && r.Detected);
 
         if (withExpectation == 0)
@@ -275,13 +310,23 @@ public static class HotwordTestRunner
         Console.WriteLine($"{label}: {correct} of {withExpectation} as expected ({rate:F0}%), " +
                           $"{falseNegatives} missed, {falsePositives} fired when they shouldn't.");
 
+        var rescued = results.Count(r => r.Expected == true && r.SecondLook);
+        var suspected = results.Count(r => r.Expected == false && r.SecondLook);
+        if (rescued + suspected > 0)
+            Console.WriteLine($"{"",-10}{rescued} of them only on second look" +
+                              (suspected > 0 ? $"; {suspected} quiet one(s) suspected there, which the transcript would sort out" : "") + ".");
+
         return correct == withExpectation;
     }
+
+    /// <summary>A second look only leads to a transcription, so on a quiet file it is no false fire.</summary>
+    private static bool AsExpected(FileResult r) => r.Expected == true ? r.Detected || r.SecondLook : r.Expected == r.Detected;
 
     private static string Outcome(FileResult r)
     {
         if (r.Transcript.StartsWith('(')) return "skipped";
         if (r.Expected == null) return r.Detected ? "triggered" : "silent";
+        if (r.SecondLook) return "2nd look";
         return r.Expected == r.Detected ? (r.Detected ? "ok" : "ok (quiet)") : (r.Detected ? "FALSE FIRE" : "MISSED");
     }
 
@@ -455,7 +500,8 @@ public static class HotwordTestRunner
         Console.WriteLine("Without a path, the \"recordings\" folder next to the executable is used");
         Console.WriteLine("(set SaveRecordings in config.json to have the bot fill it from live traffic).");
         Console.WriteLine();
-        Console.WriteLine("  --keyword <word>      wake word to look for (default: VoskKeyword from config.json)");
+        Console.WriteLine("  --keyword <word>      wake word to look for (default: the one of the radio in the file name,");
+        Console.WriteLine("                        else VoskKeyword from config.json)");
         Console.WriteLine("  --model <folder>      Vosk model to use (default: VoskModelPath from config.json)");
         Console.WriteLine("  --filter <name>       LowPass (default) or Average (the old audio path)");
         Console.WriteLine("  --compare             run both audio paths and print them side by side");

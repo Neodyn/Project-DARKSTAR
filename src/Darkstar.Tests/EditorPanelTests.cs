@@ -275,6 +275,16 @@ internal static class EditorPanelTests
             ReadSource("src/Darkstar.Gui/App.xaml.cs").Contains("EditorCrashLog.Install(this);", StringComparison.Ordinal)
             && ReadSource("src/Darkstar.Gui/EditorCrashLog.cs").Contains("e.Handled = true;", StringComparison.Ordinal));
 
+        // A WPF project gets no System.IO by itself, unlike every other project here, so a name from it
+        // that reads fine in a review stops the build ("The name 'IOException' does not exist").
+        var needsIo = new Regex(@"(?<![\w.])(?:(?:IO|InvalidData|EndOfStream|FileNotFound|DirectoryNotFound)Exception\b|(?:File|Memory)Stream\b|(?:Path|File|Directory)\.[A-Z]\w*\()");
+        var withoutIo = Directory.GetFiles(Path.GetDirectoryName(PagesFolder)!, "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".razor", StringComparison.Ordinal) || f.EndsWith(".cs", StringComparison.Ordinal))
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Where(f => File.ReadAllText(f) is var text && needsIo.IsMatch(text) && !text.Contains("using System.IO", StringComparison.Ordinal))
+            .Select(f => Path.GetFileName(f)).ToList();
+        Check("every editor file that uses System.IO says so", withoutIo.Count == 0, string.Join(", ", withoutIo));
+
         Check("the picker is injected as an interface",
             ReadSource("src/Darkstar.Gui/Pages/SpeechPanel.razor")
                 .Contains("@inject IPathPicker Picker", StringComparison.Ordinal));

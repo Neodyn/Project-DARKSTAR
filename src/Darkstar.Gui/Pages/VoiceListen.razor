@@ -46,6 +46,9 @@
     /// <summary>Text after the icon, e.g. "Listen". Null = the icon alone, for a row of voices.</summary>
     [Parameter] public string? Text { get; set; }
 
+    /// <summary>Exactly what to say, instead of the sample sentence.</summary>
+    [Parameter] public string? Say { get; set; }
+
     private string? _message;
 
     private bool IsPlaying => ReferenceEquals(Player.Owner, this);
@@ -64,7 +67,8 @@
 
         var callsign = string.IsNullOrWhiteSpace(Callsign) ? Store.Config.BotCallsign : Callsign;
         var sample = Pilot ? VoicePreview.PilotSample(callsign) : VoicePreview.ControllerSample(callsign);
-        var text = VoicePreview.TextFor(Store.VoiceTestText, callsign, sample);
+        var text = !string.IsNullOrWhiteSpace(Say) ? Say : VoicePreview.TextFor(Store.VoiceTestText, callsign, sample);
+        text = PilotNames.InSpeech(text); // as the bot does before anything goes to a voice
         var extraArgs = Store.Config.ExternalAudioExtraArgs;
         var (gender, culture) = VoicePreview.DefaultHints(extraArgs);
 

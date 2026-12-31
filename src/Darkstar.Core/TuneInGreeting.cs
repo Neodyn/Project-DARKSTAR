@@ -4,7 +4,7 @@ namespace Darkstar;
 /// Greeting a pilot who has just tuned onto one of the bot's frequencies, with the callsign of the
 /// channel they reached and where to find the tactical radio.
 ///
-/// WHY THIS IS WORTH DOING: the generated tower frequencies are invented (see <see cref="TowerPlan"/>)
+/// WHY THIS IS WORTH DOING: a generated tower's frequency may be invented (see <see cref="TowerPlan"/>)
 /// and the pilots learn them from an F10 marker they may never open. A pilot who dials one in and
 /// hears nothing cannot tell a working bot from a broken one - and the thing they most need next is
 /// where the tactical radio is, which no marker at their departure field will tell them once they

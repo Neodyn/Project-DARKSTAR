@@ -10,12 +10,11 @@ namespace Darkstar;
 /// TWO THINGS DECIDE THE WHOLE DESIGN, and both are limits rather than preferences:
 ///
 /// 1. DCS-gRPC does NOT expose an airfield's radio frequency. The Airbase message carries a name, a
-///    callsign, a coalition and a position - nothing else. Those frequencies live in the mission
-///    file and never reach the scripting environment. So the frequencies here are INVENTED, assigned
-///    from a base and a step. That is not a shortcoming: the bot transmits over SRS, not over DCS's
-///    own ATIS, so it needs its own frequency plan anyway. But it does mean the pilots cannot look
-///    the frequencies up anywhere - which is why the F10 announcement is not decoration. It is the
-///    only way they learn them. See <see cref="FrequencyAnnouncer"/>.
+///    callsign, a coalition and a position - nothing else. The airfield's own frequency therefore
+///    comes from the airfield charts (<see cref="AirfieldChartBook"/>). Where they have none, or it
+///    is taken, one is INVENTED from a base and a step: the bot transmits over SRS, not through DCS's
+///    own ATC, so any free frequency works. But nobody can look an invented one up anywhere - which
+///    is why the F10 announcement is not decoration. See <see cref="FrequencyAnnouncer"/>.
 ///
 /// 2. The wake word is SHARED across the towers, not the airfield name. "Batumi", "Kobuleti" and
 ///    "Senaki-Kolkhi" through a small English speech model, spoken by a German pilot, is exactly the
@@ -60,8 +59,9 @@ public static class TowerPlan
     /// hand. Skipped rather than overwritten: two radios on one frequency means the second silently
     /// replaces the first, since sessions are keyed by frequency.
     /// </param>
+    /// <param name="charts">The charts of the mission's map, for the airfields' own frequencies; null = invent all.</param>
     public static Result Plan(IEnumerable<Airfield> airfields, AppConfig config,
-        IEnumerable<double>? reservedFrequencies = null)
+        IEnumerable<double>? reservedFrequencies = null, IReadOnlyList<ChartAirfield>? charts = null)
     {
         var notes = new List<string>();
         var towers = new List<Tower>();
@@ -84,6 +84,19 @@ public static class TowerPlan
         var taken = new HashSet<long>((reservedFrequencies ?? Enumerable.Empty<double>())
             .Select(f => (long)Math.Round(f)));
 
+        // The airfields' own frequencies first, so that an invented one never lands on a real one.
+        var own = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        var invented = new List<string>();
+        foreach (var airfield in charts == null ? new List<Airfield>() : ordered.Take(MaxTowers).ToList())
+        {
+            if (OwnFrequencyHz(airfield, charts!, config.TowerPlanFrequencies) is not { } hz)
+                invented.Add($"{airfield.Name} (none on file)");
+            else if (!taken.Add(hz))
+                invented.Add($"{airfield.Name} ({Mhz(hz / 1_000_000.0)} is taken)");
+            else
+                own[airfield.Name] = hz;
+        }
+
         var step = Math.Abs(config.TowerPlanStepMHz) < 0.001 ? 0.5 : config.TowerPlanStepMHz;
         var next = config.TowerPlanBaseMHz;
 
@@ -98,22 +111,31 @@ public static class TowerPlan
 
             // Walk up the plan until a free slot is found, so a hand-configured AWACS frequency in
             // the middle of the range costs one slot rather than breaking the whole plan.
-            long frequencyHz;
+            var isOwn = own.TryGetValue(airfield.Name, out var frequencyHz);
             var guard = 0;
-            do
+            while (!isOwn)
             {
                 frequencyHz = (long)Math.Round(next * 1_000_000);
                 next += step;
+                if (taken.Add(frequencyHz) || ++guard >= 1000) break;
             }
-            while (!taken.Add(frequencyHz) && ++guard < 1000);
 
             towers.Add(new Tower(
                 airfield.Name,
                 CallsignFor(airfield, config.TowerPlanCallsignSuffix),
                 frequencyHz,
-                string.IsNullOrWhiteSpace(config.TowerPlanModulation) ? "AM" : config.TowerPlanModulation.Trim().ToUpperInvariant(),
+                isOwn || string.IsNullOrWhiteSpace(config.TowerPlanModulation) ? "AM" : config.TowerPlanModulation.Trim().ToUpperInvariant(),
                 airfield.Lat,
                 airfield.Lon));
+        }
+
+        if (own.Count > 0)
+        {
+            notes.Add($"{own.Count} tower(s) on the airfield's own {config.TowerPlanFrequencies.Trim().ToUpperInvariant()} frequency in DCS.");
+            if (invented.Count > 0)
+                notes.Add($"On an invented frequency from {Mhz(config.TowerPlanBaseMHz)} MHz: {string.Join(", ", invented)}.");
+            notes.Add("The wake word stays the global one - the frequency identifies the airfield, so nobody has to pronounce its name.");
+            return new Result(towers, notes);
         }
 
         notes.Add($"{towers.Count} tower(s) planned from {Mhz(config.TowerPlanBaseMHz)} MHz " +
@@ -121,6 +143,19 @@ public static class TowerPlan
                   "identifies the airfield, so nobody has to pronounce its name.");
 
         return new Result(towers, notes);
+    }
+
+    /// <summary>The airfield's own tower frequency in the chosen band, or null.</summary>
+    internal static long? OwnFrequencyHz(Airfield airfield, IReadOnlyList<ChartAirfield> charts, string? band)
+    {
+        var chart = AirfieldChartBook.Find(charts, airfield.Name, airfield.Lat, airfield.Lon);
+        var mhz = (band ?? "").Trim().ToUpperInvariant() switch
+        {
+            "VHF" => chart?.TowerVhfMhz,
+            "UHF" => chart?.TowerUhfMhz,
+            _ => null,
+        };
+        return mhz is { } value ? (long)Math.Round(value * 1_000_000) : null;
     }
 
     /// <summary>

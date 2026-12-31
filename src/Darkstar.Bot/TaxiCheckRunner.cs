@@ -28,6 +28,8 @@ public static class TaxiCheckRunner
             return 1;
         }
 
+        AirfieldChartBook.Folder = Path.GetDirectoryName(Path.GetFullPath(configPath)) ?? AppContext.BaseDirectory;
+
         // An optional airfield name after the switch narrows the report to that one.
         var index = Array.FindIndex(args, a => a.Equals("--taxi-check", StringComparison.OrdinalIgnoreCase));
         var only = index + 1 < args.Length && !args[index + 1].StartsWith("--", StringComparison.Ordinal) ? args[index + 1] : null;

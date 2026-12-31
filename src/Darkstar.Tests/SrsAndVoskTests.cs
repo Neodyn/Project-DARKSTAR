@@ -361,7 +361,7 @@ internal static class SrsAndVoskTests
             Check("and so do the accepted wake word variants",
                 detectorCall.Contains("acceptedPhrases"));
             Check("both hits and misses are saved when asked for",
-                bot.Contains("SaveRecording(audio, \"hit\"") && bot.Contains("SaveRecording(audio, \"missed\""));
+                bot.Contains("SaveRecording(audio, \"hit\"") && bot.Contains("SaveRecording(missed.Audio, \"missed\""));
             Check("a failed recording write can't disturb the radio work",
                 bot.Contains("[Recording] Could not save a recording"));
 

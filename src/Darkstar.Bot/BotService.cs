@@ -127,7 +127,20 @@ public sealed class BotService : BackgroundService
         /// </summary>
         public string? EchoVoice;
 
-        public IHotwordDetector Hotword = null!;
+        /// <summary>Who is talking, whether they said the wake word, and what they said after it.</summary>
+        public RadioListener Listener = null!;
+
+        /// <summary>Every spelling of the wake word this radio accepts, the wake word first.</summary>
+        public IReadOnlyList<string> WakeWords = Array.Empty<string>();
+
+        /// <summary>The transmit key is enough here - see <see cref="KeyedRequest"/>.</summary>
+        public bool AnswersWithoutWakeWord;
+
+        /// <summary>Listens for the wake word alone in what was missed; null when off or not possible with this model.</summary>
+        public HotwordSecondLook? SecondLook;
+
+        /// <summary>Near misses already pointed out in the log: once is a hint, every time is noise.</summary>
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> NearMisses = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// What this radio is for. Resolved once at startup from the radio's own three-way
@@ -143,30 +156,26 @@ public sealed class BotService : BackgroundService
         /// </summary>
         public bool AnswersFriendlyPosition;
 
-        public readonly object Lock = new();
-        public readonly List<byte> RecordingBuffer = new();
-        public AudioRing PreRollBuffer = new(0);
-        public bool IsRecording;
-        public int SilenceFrames;
-        public DateTime LastAudioReceivedAt = DateTime.UtcNow;
-        public bool IsTransmittingReply;
-        public string CurrentSenderName = "";
+        /// <summary>True while a request is being recorded on this radio.</summary>
+        public bool IsRecording => Listener.IsRecording;
 
         /// <summary>
-        /// The sender's unmodified SRS name (before the callsign is parsed out of it). Needed to
-        /// match the pilot against their DCS unit for tactical replies, since DCS knows them by
-        /// their player name, not by the shortened callsign used on the radio.
+        /// When the current transmission of the bot on this radio began, null while it is silent.
+        /// Not a mute: pilots are heard meanwhile, only the bot's own voice is not. Kept as ticks,
+        /// because it is written by the reply and read on the audio path (0 = silent).
         /// </summary>
-        public string CurrentSenderRawName = "";
+        public DateTime? TransmittingSince
+        {
+            get
+            {
+                var ticks = Interlocked.Read(ref _transmittingSince);
+                if (ticks == 0) return null;
+                return new DateTime(ticks, DateTimeKind.Utc);
+            }
+            set => Interlocked.Exchange(ref _transmittingSince, value?.Ticks ?? 0);
+        }
 
-        public int CurrentSenderCoalition;
-
-        /// <summary>
-        /// Who was last heard on this radio, set for every packet rather than only on detection -
-        /// so a saved "missed" recording is labelled with whoever actually spoke, not with the
-        /// last pilot the wake word happened to work for.
-        /// </summary>
-        public string LastHeardSenderName = "";
+        private long _transmittingSince;
 
         /// <summary>
         /// Serializes everything this radio transmits. Without it, a slow-request acknowledgement
@@ -182,6 +191,9 @@ public sealed class BotService : BackgroundService
         /// would actually still be waiting.
         /// </summary>
         public CancellationTokenSource? PendingAckCts;
+
+        /// <summary>Whose request <see cref="PendingAckCts"/> belongs to - two pilots can be recorded at once.</summary>
+        public string PendingAckSpeaker = "";
     }
 
     /// <summary>
@@ -381,6 +393,7 @@ public sealed class BotService : BackgroundService
 
         // The operator's own corrections (TranscriptFixer, step 2). Listed at startup, and the ones
         // that turn words into a request said so - that is a correction changing what the bot does.
+        AirfieldChartBook.Folder = baseDir;
         var correctionsPath = Path.Combine(baseDir, CorrectionBook.FileName);
         var corrections = CorrectionBook.LoadOrCreateDefault(correctionsPath);
         Logger.Log($"{corrections.Count} correction(s) loaded from {CorrectionBook.FileName}.");
@@ -457,6 +470,12 @@ public sealed class BotService : BackgroundService
                 if (config.HotwordAutoGain)
                     Logger.Log("[Hotword] Automatic gain is on - quiet pilots are amplified for detection. " +
                                "Watch for wake words firing on noise.");
+
+                if (config.HotwordSecondLook)
+                    Logger.Log("[Hotword] Missed calls get a second look" +
+                               (HotwordSecondLook.IsSupported(config.VoskModelPath)
+                                   ? "."
+                                   : " for near misses only - listening for the wake word alone needs a small model."));
             }
             catch (VoskModelLoadException ex)
             {
@@ -584,6 +603,11 @@ public sealed class BotService : BackgroundService
         // the global VoskKeyword/BotCallsign - so different radios can respond to different
         // wake words (e.g. "Overlord" on AWACS, "Texaco" on the tanker frequency).
         var sessions = new Dictionary<long, RadioSession>();
+
+        // Shared across all radios: how long to wait for more audio before ending a recording via
+        // timeout. (How much audio is kept before a hotword detection is each radio's listener's.)
+        var noAudioTimeout = TimeSpan.FromMilliseconds(config.SilenceFramesToStopRecording * 20);
+        var checkedWakeWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var radioConfig in radioConfigs)
         {
             var effectiveKeyword = string.IsNullOrWhiteSpace(radioConfig.Keyword) ? config.VoskKeyword : radioConfig.Keyword;
@@ -596,7 +620,8 @@ public sealed class BotService : BackgroundService
                 radioConfig.Keyword, radioConfig.KeywordVariants,
                 config.VoskKeyword, config.VoskKeywordVariants);
 
-            IHotwordDetector hotword = _voskModel != null
+            // One per pilot talking at the same time on this radio - see RadioListener.
+            IHotwordDetector NewDetector() => _voskModel != null
                 ? new VoskHotwordDetector(_voskModel, effectiveKeyword, config.HotwordAudioFilter,
                     config.HotwordAutoGain, acceptedPhrases.Skip(1))
                 : new EnergyThresholdPlaceholderDetector(config.HotwordEnergyThreshold, config.HotwordConsecutiveFramesNeeded);
@@ -611,7 +636,13 @@ public sealed class BotService : BackgroundService
                            $"callsign \"{effectiveCallsign}\", answers: {radioConfig.DescribeRole(tacticalGloballyOn, airfieldGloballyOn, friendlyGloballyOn)}" +
                            // Named here because a wrong voice name is otherwise invisible: the
                            // transmission simply doesn't arrive, and nothing says why.
-                           (string.IsNullOrWhiteSpace(effectiveVoice) ? "" : $", voice \"{effectiveVoice}\""));
+                           (string.IsNullOrWhiteSpace(effectiveVoice) ? "" : $", voice \"{effectiveVoice}\"") +
+                           (radioConfig.AnswerWithoutWakeWord ? ", the transmit key is enough" : ""));
+
+            // A wake word the model has no word for can never fire, however clearly it is spoken.
+            // Once per word, not per radio: a map's towers all share one.
+            if (_voskModel != null && checkedWakeWords.Add(string.Join("|", acceptedPhrases)))
+                ReportWakeWordVocabulary(effectiveKeyword, acceptedPhrases);
 
             var key = (long)Math.Round(radioConfig.FrequencyHz);
             sessions[key] = new RadioSession
@@ -620,11 +651,15 @@ public sealed class BotService : BackgroundService
                 Modulation = radioConfig.Modulation,
                 Callsign = effectiveCallsign,
                 Voice = effectiveVoice,
-                Hotword = hotword,
+                WakeWords = acceptedPhrases,
+                AnswersWithoutWakeWord = radioConfig.AnswerWithoutWakeWord,
+                SecondLook = _voskModel != null && config.HotwordSecondLook
+                    ? HotwordSecondLook.Create(_voskModel, config.VoskModelPath, acceptedPhrases, config.HotwordAudioFilter, config.HotwordAutoGain)
+                    : null,
                 AnswersTactical = RadioConfig.Answers(radioConfig.AnswerTacticalRequests, tacticalGloballyOn),
                 AnswersAirfield = RadioConfig.Answers(radioConfig.AnswerAirfieldRequests, airfieldGloballyOn),
                 AnswersFriendlyPosition = RadioConfig.Answers(radioConfig.AnswerFriendlyPositionRequests, friendlyGloballyOn),
-                PreRollBuffer = new AudioRing(AudioRing.BytesForSeconds(config.PreRollSeconds)),
+                Listener = new RadioListener(NewDetector, config.PreRollSeconds, config.SilenceFramesToStopRecording, noAudioTimeout),
             };
         }
 
@@ -765,13 +800,8 @@ public sealed class BotService : BackgroundService
             eamPassword);
         var srs = _srs;
 
-        // Shared across all radios: how long to wait for more audio before ending a recording via
-        // timeout. (How much audio is kept before a hotword detection is each radio's AudioRing.)
-        var noAudioTimeout = TimeSpan.FromMilliseconds(config.SilenceFramesToStopRecording * 20);
-
         // Transmits one piece of text on a radio, serialized per radio and with the bot's own
-        // self-mute active for the whole transmission (see the comment in FinalizeRecordingAsync
-        // about the feedback loop). Used for both the real reply and the standby acknowledgement.
+        // voice kept out of its ears for the whole transmission (see RadioListener.IsPilot). Used for both the real reply and the standby acknowledgement.
         // voiceOverride is for the one transmission that is not the controller speaking: the
         // pilot read-back after a menu click. Everything else passes null and keeps the radio's
         // own voice, so the decision about which voice belongs to which radio stays in one place.
@@ -779,14 +809,15 @@ public sealed class BotService : BackgroundService
             string? voiceOverride = null)
         {
             await session.TransmitLock.WaitAsync(token);
-            session.IsTransmittingReply = true;
+            session.TransmittingSince = DateTime.UtcNow;
             try
             {
                 // Runs entirely through the official DCS-SR-ExternalAudio.exe - no need for our
                 // own Opus encoding/UDP sending, which makes it protocol-safe.
                 // The voice travels with the radio, not with the bot: on a mission with an AWACS,
                 // a tanker and a tower configured, each answers in its own voice.
-                await audioSender.SendTextAsync(spokenText, session.FrequencyHz, session.Modulation,
+                // Whatever the text is, no callsign in it is read as "one to one".
+                await audioSender.SendTextAsync(PilotNames.InSpeech(spokenText), session.FrequencyHz, session.Modulation,
                     string.IsNullOrWhiteSpace(voiceOverride) ? session.Voice : voiceOverride);
 
                 // Small safety margin in case the transmission trails off slightly before it
@@ -795,12 +826,7 @@ public sealed class BotService : BackgroundService
             }
             finally
             {
-                session.IsTransmittingReply = false;
-
-                // Whatever was collected into the pre-roll during the self-mute period might
-                // contain remnants of our own transmission - discard it to be safe, so the next
-                // recording cycle starts cleanly.
-                lock (session.Lock) { session.PreRollBuffer.Clear(); }
+                session.TransmittingSince = null;
                 session.TransmitLock.Release();
             }
         }
@@ -827,14 +853,18 @@ public sealed class BotService : BackgroundService
             cts.Dispose();
         }
 
+        // Stands for "this request has no acknowledgement pending".
+        var noAck = new CancellationTokenSource();
+
         // Starts the "message received, standby" timer for a freshly detected request. Fires only
         // if the request is still being worked on when AckAfterSeconds (counted from the wake word
         // detection) have passed, and never while the pilot is still transmitting.
-        void ScheduleAck(RadioSession session, string pilotCallsign)
+        void ScheduleAck(RadioSession session, string speakerId, string pilotCallsign)
         {
             CancelPendingAck(session);
 
             var cts = new CancellationTokenSource();
+            session.PendingAckSpeaker = speakerId;
             session.PendingAckCts = cts;
             var token = cts.Token;
             var freqLabel = $"{session.FrequencyHz / 1_000_000:0.000} MHz";
@@ -872,33 +902,27 @@ public sealed class BotService : BackgroundService
             }, stoppingToken);
         }
 
-        async Task FinalizeRecordingAsync(RadioSession session)
+        async Task FinalizeRecordingAsync(RadioSession session, ListenEvent recording)
         {
-            byte[] audio;
-            string senderName;
-            string senderRawName;
-            int senderCoalition;
+            var audio = recording.Audio;
+            var senderRawName = recording.SpeakerName;
+            var senderName = ParseCallsign(senderRawName, config.PlayerNameCallsignSeparator);
+            var senderCoalition = recording.Coalition;
+
+            // No wake word was heard for certain - the transmit key is enough on this radio, or a
+            // second look suspects one. Whether it is for the bot at all only shows in the transcript.
+            var withoutWakeWord = recording.Kind == ListenEventKind.Missed;
 
             // The acknowledgement belonging to THIS request - captured up front so a later
-            // request's acknowledgement can never be cancelled by this one finishing.
-            var ackCts = session.PendingAckCts;
-
-            lock (session.Lock)
-            {
-                if (!session.IsRecording) return;
-                session.IsRecording = false;
-                audio = session.RecordingBuffer.ToArray();
-                session.RecordingBuffer.Clear();
-                senderName = session.CurrentSenderName;
-                senderRawName = session.CurrentSenderRawName;
-                senderCoalition = session.CurrentSenderCoalition;
-            }
+            // request's acknowledgement can never be cancelled by this one finishing. None of its
+            // own (somebody else called meanwhile, or none is configured) must not mean "any".
+            var ackCts = !withoutWakeWord && session.PendingAckSpeaker == recording.SpeakerId ? session.PendingAckCts ?? noAck : noAck;
 
             var freqLabel = $"{session.FrequencyHz / 1_000_000:0.000} MHz";
 
-            // The counterpart to the "missed" recordings written by the watchdog: together the
-            // two make up a corpus of real traffic that --test-hotword can be measured against.
-            if (config.SaveRecordings)
+            // The counterpart to the "missed" recordings: together the two make up a corpus of real
+            // traffic that --test-hotword can be measured against.
+            if (config.SaveRecordings && !withoutWakeWord)
                 SaveRecording(audio, "hit", session.FrequencyHz, senderRawName);
 
             // Coalition security check happens BEFORE transcribing (not just before replying) -
@@ -915,39 +939,49 @@ public sealed class BotService : BackgroundService
                 return;
             }
 
+            // Counts the request and says what to do about one too many: true = not answered.
+            async Task<bool> OverRateLimitAsync()
+            {
+                var verdict = rateLimiter.Check(senderRawName, DateTime.UtcNow);
+                if (verdict != RateLimiter.Verdict.Allow)
+                {
+                    CancelPendingAck(session, ackCts);
+
+                    var retryAfter = rateLimiter.RetryAfter(senderRawName, DateTime.UtcNow);
+
+                    if (verdict == RateLimiter.Verdict.RejectAndSay)
+                    {
+                        var limitReply = RateLimiter.BuildReply(config.RateLimitReply, senderName, retryAfter);
+
+                        Logger.Log($"[Rate limit] {freqLabel}: \"{senderRawName}\" is over " +
+                                   $"{config.RateLimitMaxRequests} request(s) per {config.RateLimitWindowSeconds:0}s - " +
+                                   $"told to stand by for {retryAfter.TotalSeconds:0}s. " +
+                                   $"({rateLimiter.TrackedPilots} pilot(s) tracked.)");
+
+                        if (!string.IsNullOrWhiteSpace(limitReply))
+                            await TransmitAsync(session, limitReply);
+                    }
+                    else
+                    {
+                        // Already told. Saying it again would occupy exactly the frequency this is
+                        // protecting, so the transmission is dropped - but it is still logged, because
+                        // otherwise a pilot complaining about being ignored leaves no trace.
+                        Logger.Log($"[Rate limit] {freqLabel}: \"{senderRawName}\" still over the limit " +
+                                   $"({retryAfter.TotalSeconds:0}s remaining) - transmission ignored, already advised.");
+                    }
+
+                    return true;
+                }
+
+                return false;
+            }
+
             // Checked here for the same reason the coalition check is: before the Gemini call, which
             // is what costs money, and before the reply, which is what occupies the frequency. The
-            // pilot's name is known by now, which is what the limit is per.
-            var verdict = rateLimiter.Check(senderRawName, DateTime.UtcNow);
-            if (verdict != RateLimiter.Verdict.Allow)
-            {
-                CancelPendingAck(session, ackCts);
-
-                var retryAfter = rateLimiter.RetryAfter(senderRawName, DateTime.UtcNow);
-
-                if (verdict == RateLimiter.Verdict.RejectAndSay)
-                {
-                    var limitReply = RateLimiter.BuildReply(config.RateLimitReply, senderName, retryAfter);
-
-                    Logger.Log($"[Rate limit] {freqLabel}: \"{senderRawName}\" is over " +
-                               $"{config.RateLimitMaxRequests} request(s) per {config.RateLimitWindowSeconds:0}s - " +
-                               $"told to stand by for {retryAfter.TotalSeconds:0}s. " +
-                               $"({rateLimiter.TrackedPilots} pilot(s) tracked.)");
-
-                    if (!string.IsNullOrWhiteSpace(limitReply))
-                        await TransmitAsync(session, limitReply);
-                }
-                else
-                {
-                    // Already told. Saying it again would occupy exactly the frequency this is
-                    // protecting, so the transmission is dropped - but it is still logged, because
-                    // otherwise a pilot complaining about being ignored leaves no trace.
-                    Logger.Log($"[Rate limit] {freqLabel}: \"{senderRawName}\" still over the limit " +
-                               $"({retryAfter.TotalSeconds:0}s remaining) - transmission ignored, already advised.");
-                }
-
-                return;
-            }
+            // pilot's name is known by now, which is what the limit is per. Without the wake word it
+            // is not known yet whether there is a request to count: "you are over the limit" to
+            // somebody talking to his wingman would be absurd, so there it comes after the transcript.
+            if (!withoutWakeWord && await OverRateLimitAsync()) return;
 
             try
             {
@@ -1012,6 +1046,12 @@ public sealed class BotService : BackgroundService
                 // repeat instead, which is what a real controller does.
                 if (string.IsNullOrWhiteSpace(text))
                 {
+                    if (withoutWakeWord)
+                    {
+                        Logger.Debug($"[Radio] {freqLabel}: nothing intelligible and no wake word - not answered.");
+                        return;
+                    }
+
                     var sayAgain = string.IsNullOrWhiteSpace(geminiReply) ? config.UnintelligibleReply : geminiReply;
                     Logger.Log($"[STT] {freqLabel}: nothing intelligible in the transmission - asking for a repeat.");
 
@@ -1117,6 +1157,27 @@ public sealed class BotService : BackgroundService
                         Logger.Debug($"[Confirm] {freqLabel}: no answer to the question about {openQuestion.CallName} - " +
                                      "dropped, handling the transmission as a new one.");
                     }
+                }
+
+                // No wake word for certain: was this for the bot? Asked after the open question above,
+                // which "affirm" alone answers.
+                if (withoutWakeWord && !confirmedNow)
+                {
+                    var why = KeyedRequest.Reason(text, session.WakeWords.Append(session.Callsign),
+                        RequestNameFor(text),
+                        config.ConfirmUnclearRequests && hearing?.Meant != null ? RequestNameFor(hearing.Meant) : null,
+                        isPhrase: RadioCheck.Matches(config, text) || PhraseBook.TryMatch(text, phrases) != null ||
+                                  roster.Classify(text, out _) is var asked && asked != RosterRequestKind.None &&
+                                  (asked == RosterRequestKind.SayAgain || session.AnswersTactical));
+
+                    if (why == null)
+                    {
+                        Logger.Log($"[Radio] {freqLabel}: no request from \"{senderRawName}\" and no callsign - not answered.");
+                        return;
+                    }
+
+                    Logger.Log($"[Radio] {freqLabel}: answering \"{senderRawName}\" without the wake word ({why}).");
+                    if (await OverRateLimitAsync()) return;
                 }
 
                 // Gemini was not sure of a request it heard, or heard no request but thinks one
@@ -1399,26 +1460,24 @@ public sealed class BotService : BackgroundService
                 var spokenPrefix = string.IsNullOrWhiteSpace(senderName)
                     ? $"This is {spokenCallsign}..."
                     : $"{spokenSenderName}, this is {spokenCallsign}...";
-                var spokenReply = $"{spokenPrefix} {reply}";
+                var spokenReply = $"{spokenPrefix} {PilotNames.InSpeech(reply, senderName)}";
 
                 // The reply is ready, so the pilot doesn't need a "standby" anymore. If the
                 // acknowledgement is already being transmitted, cancelling doesn't interrupt it -
                 // TransmitAsync serializes per radio, so the reply simply follows right after it.
                 CancelPendingAck(session, ackCts);
 
-                // IMPORTANT: while the bot is sending its own reply, it must mute ITSELF ON
-                // THIS RADIO - otherwise it hears its own reply (relayed back over the same
-                // frequency), might mistakenly detect the hotword in it again, and generates a
-                // new reply -> infinite loop (audio feedback). Other radios stay fully active.
-                // TransmitAsync handles the self-mute, the pre-roll cleanup, and serializing
-                // against a possible standby acknowledgement on the same radio.
+                // The bot must not hear its own reply, relayed back over the same frequency: it
+                // would find the wake word in it and answer itself, for ever. TransmitAsync takes
+                // care of that, and of serializing against a possible standby acknowledgement on
+                // the same radio.
                 await TransmitAsync(session, spokenReply);
             }
             catch (Exception ex)
             {
                 // IMPORTANT: an error here (Gemini API, ExternalAudio.exe, etc.) must never let
-                // the calling task (watchdog loop or event handler) die unobserved - IsRecording
-                // was already reset above, so this radio stays responsive for the next hotword regardless.
+                // the calling task die unobserved. The listener is long since waiting for the next
+                // wake word, so this radio stays responsive regardless.
                 Logger.Log($"[Error] {freqLabel}: failed to process the recording: {ex}");
             }
             finally
@@ -1429,94 +1488,99 @@ public sealed class BotService : BackgroundService
             }
         }
 
-        // NOTE ON THE SHAPE OF THIS HANDLER: the event is an Action, so an async lambda on it is
-        // async void. That is deliberate - the UDP read loop must not wait for a reply that takes
-        // a Gemini round trip, or packets would pile up in the socket buffer and audio would be
-        // lost. The price is that an exception escaping here has nowhere to go and takes the
-        // process down with it, so the whole body is wrapped. Anything that throws costs one
-        // transmission and a log line, never the bot.
-        srs.OnAudioReceived += async (pcm, freq, senderName, senderCoalition) =>
+        // Works out and speaks the answer on its own, whatever happens meanwhile. A second look
+        // first asks whether the missed wake word may have been there after all.
+        void StartRequest(RadioSession session, ListenEvent request, bool secondLook = false) => _ = Task.Run(async () =>
         {
-          try
-          {
-            var key = (long)Math.Round(freq);
-            if (!sessions.TryGetValue(key, out var session)) return; // audio on an unmonitored frequency - ignore
-
-            // Completely ignore while the bot itself is replying on THIS radio (see
-            // FinalizeRecordingAsync) - otherwise a feedback loop threatens from our own reply
-            // being relayed back on the same frequency. Other radios are unaffected.
-            if (session.IsTransmittingReply) return;
-
-            session.LastAudioReceivedAt = DateTime.UtcNow;
-
-            // Normalise once: the event's sender name can be absent, and it is used in several
-            // places below (callsign parsing, the saved recording's file name).
-            senderName ??= "";
-            session.LastHeardSenderName = senderName;
-
-            bool justStarted = false;
-            lock (session.Lock)
+            try
             {
-                if (!session.IsRecording)
+                if (secondLook)
                 {
-                    // Keep the pre-roll up to date at all times while not recording.
-                    session.PreRollBuffer.Append(pcm);
+                    var near = HotwordVariants.NearMiss(session.WakeWords, request.Heard);
+                    if (near == null && session.SecondLook?.Hears(request.Audio) != true) return;
 
-                    if (session.Hotword.ProcessAudio(pcm))
-                    {
-                        session.IsRecording = true;
-                        justStarted = true;
-                        session.CurrentSenderName = ParseCallsign(senderName, config.PlayerNameCallsignSeparator);
-                        session.CurrentSenderRawName = senderName ?? "";
-                        session.CurrentSenderCoalition = senderCoalition;
-                        session.RecordingBuffer.Clear();
-                        session.RecordingBuffer.AddRange(session.PreRollBuffer.ToArray()); // everything said shortly before/during the detection
-                        session.PreRollBuffer.Clear();
-                        session.SilenceFrames = 0;
-                    }
+                    Logger.Log($"[Hotword] {session.FrequencyHz / 1_000_000:0.000} MHz: second look at \"{request.SpeakerName}\" - " +
+                               (near != null ? $"\"{near}\" may have been" : "this may have been") +
+                               $" \"{session.WakeWords[0]}\", the transcript decides.");
                 }
-                else
+
+                await FinalizeRecordingAsync(session, request);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                // Shutting down while a request was being worked on.
+            }
+            catch (Exception ex)
+            {
+                Logger.Log($"[Error] {session.FrequencyHz / 1_000_000:0.000} MHz: request handling failed - {ex.Message}");
+                Logger.Debug(ex.ToString());
+            }
+        }, CancellationToken.None);
+
+        // What a radio's listener reports: a wake word, a finished request, a transmission without
+        // one. Never awaits the reply. The receive loop must not, or packets would pile up in the
+        // socket buffer; the watchdog must not either - it is what ends every transmission on every
+        // radio, and used to stand still for as long as one pilot's answer took to work out and
+        // speak, which is most of the time on a busy evening.
+        void HandleListenEvents(RadioSession session, IReadOnlyList<ListenEvent> events)
+        {
+            foreach (var heard in events)
+            {
+                var freqLabel = $"{session.FrequencyHz / 1_000_000:0.000} MHz";
+                switch (heard.Kind)
                 {
-                    session.RecordingBuffer.AddRange(pcm);
-                    session.SilenceFrames = IsSilent(pcm) ? session.SilenceFrames + 1 : 0;
+                    case ListenEventKind.Detected:
+                        var callsign = ParseCallsign(heard.SpeakerName, config.PlayerNameCallsignSeparator);
+                        Logger.Log($"[Hotword Detected] {freqLabel}: starting recording " +
+                                   $"(sender: \"{heard.SpeakerName}\" -> callsign \"{callsign}\", coalition: {CoalitionLabel(heard.Coalition)})" +
+                                   (heard.AtTheEnd ? " - recognized as the transmission ended." : "..."));
+
+                        // Start the standby-acknowledgement timer from here, i.e. from the moment the
+                        // wake word was heard - that's when the pilot starts waiting for an answer.
+                        if (config.AckEnabled)
+                            ScheduleAck(session, heard.SpeakerId, callsign);
+                        break;
+
+                    case ListenEventKind.Finished:
+                        if (heard.ByTimeout)
+                            Logger.Log($"[Watchdog] {freqLabel}: no further audio packets received - ending the recording.");
+
+                        StartRequest(session, heard);
+                        break;
+
+                    case ListenEventKind.Missed:
+                        ReportMiss(session, heard, config.SaveRecordings);
+                        if (heard.Audio.Length >= ShortestTransmissionBytes &&
+                            (session.AnswersWithoutWakeWord || (config.HotwordSecondLook && _voskModel != null)))
+                            StartRequest(session, heard, secondLook: !session.AnswersWithoutWakeWord);
+                        break;
                 }
             }
+        }
 
-            if (justStarted)
+        // One transmission's worth of trouble must cost a log line, never the receive loop.
+        srs.OnAudioReceived += (pcm, freq, speaker) =>
+        {
+            try
             {
-                Logger.Log($"[Hotword Detected] {session.FrequencyHz / 1_000_000:0.000} MHz: starting recording " +
-                           $"(sender: \"{senderName}\" -> callsign \"{session.CurrentSenderName}\", coalition: {CoalitionLabel(senderCoalition)})...");
+                var key = (long)Math.Round(freq);
+                if (!sessions.TryGetValue(key, out var session)) return; // audio on an unmonitored frequency - ignore
 
-                // Start the standby-acknowledgement timer from here, i.e. from the moment the
-                // wake word was heard - that's when the pilot starts waiting for an answer.
-                if (config.AckEnabled)
-                    ScheduleAck(session, session.CurrentSenderName);
+                // The bot's own reply coming back on the same frequency.
+                if (!srs.IsPilot(speaker.Guid, session.TransmittingSince)) return;
 
-                return;
+                HandleListenEvents(session,
+                    session.Listener.Hear(speaker.Guid, speaker.Name ?? "", speaker.Coalition, pcm, DateTime.UtcNow));
             }
-
-            if (session.IsRecording && session.SilenceFrames >= config.SilenceFramesToStopRecording)
+            catch (Exception ex)
             {
-                await FinalizeRecordingAsync(session);
+                Logger.Log($"[Error] {freq / 1_000_000:0.000} MHz: audio handling failed - {ex.Message}");
+                Logger.Debug(ex.ToString());
             }
-          }
-          catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-          {
-              // Shutting down mid-transmission.
-          }
-          catch (Exception ex)
-          {
-              // Unreachable in normal operation - FinalizeRecordingAsync has its own handler -
-              // but an async void handler is the one place where "unreachable" means "kills the
-              // process", so it is caught here rather than assumed away.
-              Logger.Log($"[Error] {freq / 1_000_000:0.000} MHz: audio handling failed - {ex.Message}");
-              Logger.Debug(ex.ToString());
-          }
         };
 
-        // Watchdog: ends an active recording even when no further UDP packets arrive at all on
-        // that radio (e.g. because the other side ended the transmission completely, without
-        // trailing off into silence). Checks every configured radio independently.
+        // Watchdog: notices that a pilot has released the key. SRS says nothing about it, the
+        // packets just stop - so this is what ends nearly every transmission and every recording.
         var nextPrune = DateTime.UtcNow.AddHours(1);
 
         _ = Task.Run(async () =>
@@ -1525,7 +1589,7 @@ public sealed class BotService : BackgroundService
             {
                 try
                 {
-                    await Task.Delay(250, stoppingToken);
+                    await Task.Delay(100, stoppingToken);
 
                     // Piggy-backing on the watchdog rather than starting another timer: it
                     // already ticks, and this needs to happen about once an hour, not exactly.
@@ -1540,22 +1604,7 @@ public sealed class BotService : BackgroundService
                             Logger.Debug($"[Rate limit] Forgot {forgotten} pilot(s) who stopped transmitting.");
                     }
                     foreach (var session in sessions.Values)
-                    {
-                        if (session.IsRecording && DateTime.UtcNow - session.LastAudioReceivedAt > noAudioTimeout)
-                        {
-                            Logger.Log($"[Watchdog] {session.FrequencyHz / 1_000_000:0.000} MHz: no further audio packets received - ending the recording.");
-                            await FinalizeRecordingAsync(session);
-                        }
-                        else if (config.SaveRecordings && !session.IsRecording)
-                        {
-                            // Someone transmitted on this frequency and the wake word did NOT
-                            // fire. Those are the recordings worth having: a hit can be replayed
-                            // from the reply log, a miss leaves no trace anywhere else. The
-                            // pre-roll buffer already holds the audio, so this costs nothing
-                            // beyond writing the file.
-                            SaveMissedTransmission(session, noAudioTimeout);
-                        }
-                    }
+                        HandleListenEvents(session, session.Listener.Tick(DateTime.UtcNow));
                 }
                 catch (OperationCanceledException)
                 {
@@ -2420,7 +2469,7 @@ public sealed class BotService : BackgroundService
             if (safeSender.Length == 0) safeSender = "unknown";
             if (safeSender.Length > 40) safeSender = safeSender[..40];
 
-            var name = $"{DateTime.Now:yyyy-MM-dd_HH-mm-ss.fff}_{frequencyHz / 1_000_000:0.000}MHz_{tag}_{safeSender}.wav";
+            var name = FormattableString.Invariant($"{DateTime.Now:yyyy-MM-dd_HH-mm-ss.fff}_{frequencyHz / 1_000_000:0.000}MHz_{tag}_{safeSender}.wav");
             File.WriteAllBytes(Path.Combine(RecordingsDirectory, name), WavUtils.WrapPcm16AsWav(pcm48k));
             Logger.Debug($"[Recording] Saved {name} ({pcm48k.Length / 2 / 48000.0:0.0}s).");
         }
@@ -2430,39 +2479,49 @@ public sealed class BotService : BackgroundService
         }
     }
 
+    /// <summary>Anything shorter is a click of the key, not worth saving or transcribing: 0.4 s.</summary>
+    private const int ShortestTransmissionBytes = 48000 * 2 * 4 / 10;
+
     /// <summary>
-    /// A transmission that has gone quiet without the wake word firing: saves the pre-roll so the
-    /// miss can be replayed through --test-hotword. Only fires once per transmission, because the
-    /// buffer is cleared afterwards.
+    /// A transmission without the wake word. Nearly all of them are pilots talking to each other, so
+    /// only one that sounded like the wake word is worth a line - that one is a pilot wondering why
+    /// nobody answers. With SaveRecordings on, all of them are kept for --test-hotword.
     /// </summary>
-    private static void SaveMissedTransmission(RadioSession session, TimeSpan noAudioTimeout)
+    private static void ReportMiss(RadioSession session, ListenEvent missed, bool save)
     {
-        byte[] audio;
-        string sender;
+        var freqLabel = $"{session.FrequencyHz / 1_000_000:0.000} MHz";
 
-        lock (session.Lock)
-        {
-            // Wait for the same quiet period the recording watchdog uses, so this doesn't fire
-            // mid-sentence, and require enough audio to be worth listening to (0.4s).
-            if (session.PreRollBuffer.Count < 48000 * 2 * 0.4) return;
-            if (DateTime.UtcNow - session.LastAudioReceivedAt <= noAudioTimeout) return;
+        // Where the transmit key is enough, a missed wake word costs nobody an answer.
+        var near = session.AnswersWithoutWakeWord ? null : HotwordVariants.NearMiss(session.WakeWords, missed.Heard);
+        if (near != null && session.NearMisses.TryAdd(near, true))
+            Logger.Log($"[Hotword] {freqLabel}: \"{missed.SpeakerName}\" was heard saying \"{near}\", which is close to " +
+                       $"\"{session.WakeWords[0]}\" but not accepted. If that was a call, add it under " +
+                       "\"Also accept as the wake word\" (CH4/CH5).");
+        else if (Logger.IsDebugEnabled)
+            Logger.Debug($"[Hotword] {freqLabel}: no wake word from \"{missed.SpeakerName}\", heard \"{missed.Heard}\".");
 
-            audio = session.PreRollBuffer.ToArray();
-            session.PreRollBuffer.Clear();
-            sender = session.LastHeardSenderName;
-        }
-
-        SaveRecording(audio, "missed", session.FrequencyHz, sender);
+        if (save && missed.Audio.Length >= ShortestTransmissionBytes)
+            SaveRecording(missed.Audio, "missed", session.FrequencyHz, missed.SpeakerName);
     }
 
-    private static bool IsSilent(byte[] pcm16)
+    /// <summary>Says at startup when the model has no word for a wake word - see <see cref="WakeWordVocabulary"/>.</summary>
+    private void ReportWakeWordVocabulary(string keyword, IReadOnlyList<string> acceptedPhrases)
     {
-        if (pcm16.Length < 2) return true;
-        long sum = 0;
-        int samples = pcm16.Length / 2;
-        for (int i = 0; i < samples; i++)
-            sum += Math.Abs((int)BitConverter.ToInt16(pcm16, i * 2));
-        return (sum / Math.Max(1, samples)) < 500;
+        var check = WakeWordVocabulary.Check(acceptedPhrases, word => VoskHotwordDetector.Knows(_voskModel!, word));
+        var unknown = string.Join(", ", check.Unknown.Select(w => $"\"{w}\""));
+
+        switch (check.Verdict)
+        {
+            case WakeWordVocabulary.Verdict.InTwo:
+                Logger.Log($"[Hotword] The speech model has no word {unknown}; \"{keyword}\" will be recognized as \"{check.HeardAs}\".");
+                break;
+
+            case WakeWordVocabulary.Verdict.Unknown:
+                Logger.Log($"[Hotword] WARNING: the speech model has no word {unknown}, so \"{keyword}\" can never be recognized as " +
+                           "written. Choose a wake word made of ordinary English words, or add the spelling the model " +
+                           "produces instead under \"Also accept as the wake word\" (CH4/CH5).");
+                break;
+        }
     }
 
     public override async Task StopAsync(CancellationToken cancellationToken)

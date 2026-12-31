@@ -53,6 +53,12 @@
     <EmbeddedResource Include="..\..\dcs\Scripts\Hooks\Darkstar-ChatBridge.lua" LogicalName="Darkstar.ChatBridge.lua" />
   </ItemGroup>
 
+  <!-- Holding points and tower frequencies per map (AirfieldCharts.cs), in the format of the
+       airfield-charts.json the config editor writes. Sources and licences: docs/contributing.md. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Data\airfield-charts.json" LogicalName="Darkstar.airfield-charts.json" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- Official DCS-gRPC C# bindings (generated from the DCS-gRPC .proto files) - lets us
          talk to a running DCS-gRPC server for real mission data. Used by the GUI's connection

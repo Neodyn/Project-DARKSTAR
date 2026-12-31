@@ -41,6 +41,11 @@ public static class NetworkUse
 
         if (!usesWhisper)
         {
+            var openRadios = (config.Radios ?? new List<RadioConfig>())
+                .Where(r => r.AnswerWithoutWakeWord)
+                .Select(r => (r.FrequencyHz / 1_000_000).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture))
+                .ToList();
+
             // The names go too: SpeechMissionHints sends the callsigns on SRS and the mission's
             // airfields along as spelling hints. Small, but it is pilots' names leaving the server,
             // and an admin reading this line should not have to find that out from the code.
@@ -50,6 +55,9 @@ public static class NetworkUse
                 (config.SpeechMissionHints
                     ? ", together with the callsigns on SRS and the mission's airfields as spelling hints (SpeechMissionHints). "
                     : ". ") +
+                (openRadios.Count > 0
+                    ? $"That includes transmissions without the wake word on {string.Join(", ", openRadios)} MHz (AnswerWithoutWakeWord). "
+                    : "") +
                 "Set SpeechEngine to \"Whisper\" to transcribe on this machine instead."));
         }
 

@@ -499,7 +499,7 @@ begin
       Comparison := 'Updating version ' + PreviousVersion + ' to ' + '{#MyAppVersion}';
 
     Header := Comparison + NewLine +
-      Space + 'config.json, phrases.json, vocabulary.json, corrections.json and Profiles\ are kept.' + NewLine;
+      Space + 'config.json, phrases.json, vocabulary.json, corrections.json, airfield-charts.json and Profiles\ are kept.' + NewLine;
 
     if DarkstarServiceInstalled() then
       Header := Header + Space + 'The Windows Service is stopped and started again automatically.' + NewLine;
