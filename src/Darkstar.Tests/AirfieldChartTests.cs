@@ -138,9 +138,23 @@ internal static class AirfieldChartTests
                 .Select(t => $"{t.AirfieldName.Split(' ')[0]}:{FrequencyAnnouncer.Mhz(t.FrequencyHz)}{t.Modulation}"));
         Eq("VHF, and the one without gets the first invented", Plan("VHF"), "Batumi:131.000AM FARP:133.000FM Kutaisi:134.000AM");
         Eq("UHF", Plan("UHF"), "Batumi:260.000AM FARP:133.000FM Kutaisi:263.000AM");
-        Eq("one that is taken is not used twice", Plan("VHF", 134_000_000), "Batumi:131.000AM FARP:133.000FM Kutaisi:133.500FM");
+        Eq("one that is taken is not used twice - the airfield's other own one comes before an invented one",
+            Plan("VHF", 134_000_000), "Batumi:131.000AM FARP:133.000FM Kutaisi:263.000AM");
+        Eq("with both taken it is invented", Plan("VHF", 134_000_000, 263_000_000), "Batumi:131.000AM FARP:133.000FM Kutaisi:133.500FM");
         Eq("invented when asked for", Plan("Invented"), "Batumi:133.000FM FARP:133.500FM Kutaisi:134.000FM");
         Check("and the notes name who got none", TowerPlan.Plan(towers, new AppConfig(), null, caucasus).Notes.Any(n => n.Contains("FARP London (none on file)", StringComparison.Ordinal)));
+
+        // Every airfield of every map gets a tower: 20 was the limit once, and Syria has 81.
+        foreach (var map in shipped.Maps)
+        {
+            var fields = map.Airfields.Select(a => new Airfield { Name = a.Name, Lat = a.Lat, Lon = a.Lon }).ToList();
+            var all = TowerPlan.Plan(fields, new AppConfig(), null, map.Airfields).Towers;
+            Check($"{map.Theatre}: a tower for each of the {fields.Count} airfields", all.Count == fields.Count, $"{all.Count}");
+            Check($"{map.Theatre}: no frequency twice", all.Select(t => t.FrequencyHz).Distinct().Count() == all.Count);
+            Check($"{map.Theatre}: no callsign twice", all.Select(t => t.Callsign).Distinct(StringComparer.OrdinalIgnoreCase).Count() == all.Count,
+                string.Join(", ", all.GroupBy(t => t.Callsign).Where(g => g.Count() > 1).Select(g => g.Key)));
+            Check($"{map.Theatre}: and an F10 marker for each", fields.Count <= FrequencyAnnouncer.MaxMarkers);
+        }
 
         Section("Wired in");
 

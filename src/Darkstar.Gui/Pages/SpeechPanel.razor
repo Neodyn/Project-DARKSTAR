@@ -28,7 +28,7 @@
             <div class="field">
                 <label>GLOBAL WAKE WORD</label>
                 <input type="text" @bind="Store.Config.VoskKeyword" />
-                <div class="hint">Used by radios that don't set their own wake word.</div>
+                <div class="hint">Used by radios that don't set their own wake word. The towers have one of their own: CH4, <em>Towers: wake word and voice</em>.</div>
             </div>
             <div class="field">
                 <label>ALSO ACCEPT AS THE WAKE WORD (comma separated)</label>
@@ -533,7 +533,7 @@
                 }
 
                 <div class="hint">
-                    A per-radio voice on <strong>CH4</strong> overrides this, which is how the AWACS, the tanker
+                    A per-radio voice on <strong>CH4</strong> overrides this, and so does the voice for all towers there, which is how the AWACS, the tanker
                     and the tower end up sounding like three different people.
                 </div>
             </div>

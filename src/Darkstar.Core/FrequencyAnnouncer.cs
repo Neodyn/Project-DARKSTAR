@@ -64,14 +64,26 @@ public static class FrequencyAnnouncer
             lines.Add($"Tower / ATIS: {Mhz(towerFrequencyHz.Value)} MHz");
 
         foreach (var (frequencyHz, callsign) in otherRadios)
-            lines.Add($"{callsign}: {Mhz(frequencyHz)} MHz");
+            lines.Add($"{callsign}: {Mhz(frequencyHz)} MHz{OwnWakeWord(frequencyHz, config)}");
 
         // The wake word belongs on the marker: knowing the frequency is useless without it, and this
         // is the one place a pilot can read both at once.
-        lines.Add($"Say \"{config.VoskKeyword}\" first, e.g. \"{config.VoskKeyword}, active runway\".");
+        var word = towerFrequencyHz == null ? config.VoskKeyword : RadioIdentity.WakeWordAt(towerFrequencyHz.Value, config);
+        lines.Add(SameWord(word, config.VoskKeyword)
+            ? $"Say \"{word}\" first, e.g. \"{word}, active runway\"."
+            : $"Say \"{word}\" first on the tower, e.g. \"{word}, active runway\" - \"{config.VoskKeyword}\" elsewhere.");
 
         return string.Join("\n", lines);
     }
+
+    /// <summary>', say "Texaco"' for a radio that listens for a word of its own, otherwise nothing.</summary>
+    private static string OwnWakeWord(double frequencyHz, AppConfig config)
+    {
+        var word = RadioIdentity.WakeWordAt(frequencyHz, config);
+        return SameWord(word, config.VoskKeyword) ? "" : $", say \"{word}\"";
+    }
+
+    private static bool SameWord(string a, string b) => HotwordVariants.Compact(a) == HotwordVariants.Compact(b);
 
     /// <summary>
     /// The one-time on-screen message. Deliberately a summary rather than a full list: a dozen
@@ -86,14 +98,18 @@ public static class FrequencyAnnouncer
         // Non-airfield radios by name, because there are few of them and they are the ones a pilot
         // needs in the air rather than on the ground.
         foreach (var (frequencyHz, callsign, _) in list.Where(r => !r.Airfield))
-            lines.Add($"  {callsign}: {Mhz(frequencyHz)} MHz");
+            lines.Add($"  {callsign}: {Mhz(frequencyHz)} MHz{OwnWakeWord(frequencyHz, config)}");
 
-        var towers = list.Count(r => r.Airfield);
+        var towerRadios = list.Where(r => r.Airfield).ToList();
+        var towers = towerRadios.Count;
         if (towers > 0)
         {
+            // Named here when they all listen for the same word; otherwise the markers have it.
+            var words = towerRadios.Select(r => OwnWakeWord(r.FrequencyHz, config)).Distinct().ToList();
+            var say = words.Count == 1 ? words[0] : "";
             lines.Add(towers == 1
-                ? "  1 tower frequency - see the airfield marker on the F10 map."
-                : $"  {towers} tower frequencies - see the airfield markers on the F10 map.");
+                ? $"  1 tower frequency{say} - see the airfield marker on the F10 map."
+                : $"  {towers} tower frequencies{say} - see the airfield markers on the F10 map.");
         }
 
         if (airfieldMarkers > 0)
@@ -124,7 +140,9 @@ public static class FrequencyAnnouncer
         {
             var channel = DcsGrpcChannels.For(config.DcsGrpcAddress);
             var headers = DcsGrpcChannels.HeadersFor(config.DcsGrpcApiKey);
-            var deadline = DateTime.UtcNow.AddSeconds(Math.Max(5, config.DcsIntelTimeoutSeconds * 2));
+            // Per batch, not for the whole announcement: a large map means some three hundred calls, and
+            // DCS answers them a few per frame.
+            DateTime Deadline() => DateTime.UtcNow.AddSeconds(Math.Max(5, config.DcsIntelTimeoutSeconds * 2));
             var trigger = new TriggerService.TriggerServiceClient(channel);
 
             var placed = 0;
@@ -142,26 +160,33 @@ public static class FrequencyAnnouncer
 
                 // Clear the whole id range first, not just the ids about to be written. A mission with
                 // fewer airfields than the last run would otherwise leave orphaned markers behind.
-                for (var i = 0; i < MaxMarkers; i++)
+                foreach (var batch in Enumerable.Range(0, MaxMarkers).Chunk(MarkerBatch))
                 {
-                    try
+                    var deadline = Deadline();
+                    await Task.WhenAll(batch.Select(async i =>
                     {
-                        await trigger.RemoveMarkAsync(
-                            new RemoveMarkRequest { Id = MarkerIdFor(i) },
-                            headers, deadline, cancellationToken);
-                    }
-                    catch (RpcException)
-                    {
-                        // An id that was never written is not an error worth reporting.
-                    }
+                        try
+                        {
+                            await trigger.RemoveMarkAsync(
+                                new RemoveMarkRequest { Id = MarkerIdFor(i) },
+                                headers, deadline, cancellationToken);
+                        }
+                        catch (RpcException ex) when (ex.StatusCode is not (StatusCode.Unavailable
+                            or StatusCode.DeadlineExceeded or StatusCode.Cancelled))
+                        {
+                            // An id that was never written is not an error worth reporting. A server
+                            // that does not answer is: two hundred timeouts in a row help nobody.
+                        }
+                    }));
                 }
 
+                var requests = new List<MarkToCoalitionRequest>();
                 for (var i = 0; i < ordered.Count && i < MaxMarkers; i++)
                 {
                     var airfield = ordered[i];
                     towerByAirfield.TryGetValue(airfield.Name, out var towerHz);
 
-                    var request = new MarkToCoalitionRequest
+                    requests.Add(new MarkToCoalitionRequest
                     {
                         Id = MarkerIdFor(i),
                         Text = MarkerText(airfield.SpokenName, towerHz > 0 ? towerHz : null, others, config),
@@ -174,10 +199,15 @@ public static class FrequencyAnnouncer
                         Coalition = config.Coalition == 1 ? Coalition.Red : Coalition.Blue,
                         ReadOnly = true,
                         Message = ""
-                    };
+                    });
+                }
 
-                    await trigger.MarkToCoalitionAsync(request, headers, deadline, cancellationToken);
-                    placed++;
+                foreach (var batch in requests.Chunk(MarkerBatch))
+                {
+                    var deadline = Deadline();
+                    await Task.WhenAll(batch.Select(request =>
+                        trigger.MarkToCoalitionAsync(request, headers, deadline, cancellationToken).ResponseAsync));
+                    placed += batch.Length;
                 }
             }
 
@@ -189,7 +219,7 @@ public static class FrequencyAnnouncer
                     Text = StartupMessage(radios, placed, config),
                     DisplayTime = Math.Max(5, config.AnnounceFrequenciesMessageSeconds),
                     ClearView = false
-                }, headers, deadline, cancellationToken);
+                }, headers, Deadline(), cancellationToken);
 
                 messageSent = true;
             }
@@ -207,7 +237,10 @@ public static class FrequencyAnnouncer
     }
 
     /// <summary>Upper bound on markers, which is also the id range that gets cleared on every run.</summary>
-    public const int MaxMarkers = 32;
+    public const int MaxMarkers = 200;
+
+    /// <summary>How many marker calls are under way at once - enough to be quick, too few to crowd out a request.</summary>
+    private const int MarkerBatch = 16;
 
     /// <summary>
     /// A frequency the way a pilot reads it off the marker: "133.000". Always with a dot, whatever

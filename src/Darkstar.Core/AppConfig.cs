@@ -15,7 +15,7 @@ public sealed class RadioConfig
 
     /// <summary>
     /// Wake word for this specific radio (Vosk keyword). Leave empty to use the global
-    /// VoskKeyword for this radio instead. Lets different radios respond to different callsigns,
+    /// VoskKeyword - for a tower the TowerKeyword - for this radio instead. Lets different radios respond to different callsigns,
     /// e.g. "Overlord" on the AWACS frequency and "Texaco" on the tanker frequency.
     /// </summary>
     public string Keyword { get; set; } = "";
@@ -52,7 +52,8 @@ public sealed class RadioConfig
     public string Callsign { get; set; } = "";
 
     /// <summary>
-    /// TTS voice for this radio's replies. Leave empty to use the global <c>VoiceName</c>.
+    /// TTS voice for this radio's replies. Leave empty to use the global <c>VoiceName</c>,
+    /// for a tower <c>TowerVoiceName</c>.
     ///
     /// This is what makes several radios sound like several people rather than one bot on three
     /// frequencies: the AWACS, the tanker and the tower each get their own voice. The name has to
@@ -626,8 +627,8 @@ public sealed class AppConfig
     /// <summary>
     /// Which frequencies generated towers get: "VHF" or "UHF", the airfield's own in DCS from the
     /// airfield charts (<see cref="AirfieldChartBook"/>) - the ones on every kneeboard - or
-    /// "Invented", numbered from <see cref="TowerPlanBaseMHz"/>. An airfield without one on file,
-    /// or whose frequency another radio already uses, gets an invented one either way.
+    /// "Invented", numbered from <see cref="TowerPlanBaseMHz"/>. Where that one is taken or
+    /// missing, the airfield's own frequency in the other band comes next, then an invented one.
     /// </summary>
     public string TowerPlanFrequencies { get; set; } = "VHF";
 
@@ -688,11 +689,12 @@ public sealed class AppConfig
 
     /// <summary>
     /// What to say. <c>{pilot}</c> is the caller's name, <c>{callsign}</c> the channel they reached,
-    /// and <c>{tactical}</c> the radios that answer tactical requests - the Overlord frequencies.
+    /// <c>{tactical}</c> the radios that answer tactical requests - the Overlord frequencies - and
+    /// <c>{wakeword}</c> what to say on this channel: "my callsign" where that is the wake word.
     /// An empty placeholder leaves no gap or dangling punctuation behind.
     /// </summary>
     public string TuneInGreetingText { get; set; } =
-        "{pilot}, {callsign}. {tactical} Say my callsign to be heard.";
+        "{pilot}, {callsign}. {tactical} Say {wakeword} to be heard.";
 
     /// <summary>
     /// Minimum seconds between greetings on the same frequency, so a flight of four checking in
@@ -1208,6 +1210,20 @@ public sealed class AppConfig
     public List<string> VoskKeywordVariants { get; set; } = new();
 
     /// <summary>
+    /// The wake word of the towers, for every radio that answers airfield requests and not tactical
+    /// ones (<see cref="RadioIdentity.IsTower"/>) and sets no <c>Keyword</c> of its own. Another word
+    /// than the AWACS's, so a pilot says who he is calling. Empty = the towers use
+    /// <see cref="VoskKeyword"/>, as they did before this setting existed.
+    ///
+    /// "ATC" is heard letter by letter; what the model makes of that is accepted without an entry -
+    /// see <see cref="HotwordVariants.SpokenAs"/>.
+    /// </summary>
+    public string TowerKeyword { get; set; } = "ATC";
+
+    /// <summary>Further spellings of <see cref="TowerKeyword"/> - see <see cref="VoskKeywordVariants"/>.</summary>
+    public List<string> TowerKeywordVariants { get; set; } = new();
+
+    /// <summary>
     /// How the 48 kHz radio audio is reduced to the 16 kHz Vosk expects.
     ///
     /// "LowPass" (default) filters properly before throwing samples away, which keeps content
@@ -1304,6 +1320,12 @@ public sealed class AppConfig
     /// speaks with Piper instead, from the "piper" folder beside this file - see PiperVoices.
     /// </summary>
     public string VoiceName { get; set; } = "";
+
+    /// <summary>
+    /// The voice of the towers that set none of their own, so a tower does not sound like the AWACS.
+    /// Empty = <see cref="VoiceName"/>. Which radios count: <see cref="RadioIdentity.IsTower"/>.
+    /// </summary>
+    public string TowerVoiceName { get; set; } = "";
 
     /// <summary>
     /// Piper's speaking pace (its length scale): 1 = the voice's own pace, smaller = faster. A

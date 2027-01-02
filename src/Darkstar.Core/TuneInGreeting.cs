@@ -136,6 +136,9 @@ public static class TuneInGreeting
         return guid.Length > 0 ? "g:" + guid : "";
     }
 
+    /// <summary>The default text before <c>{wakeword}</c> existed.</summary>
+    internal const string OldDefaultText = "{pilot}, {callsign}. {tactical} Say my callsign to be heard.";
+
     /// <summary>
     /// "Punch 1-1, Batumi Tower. Overlord is on two five one decimal zero."
     /// </summary>
@@ -145,10 +148,16 @@ public static class TuneInGreeting
     /// The radios that answer tactical requests - "where Overlord is". Empty is normal on a server
     /// with no DCS-gRPC, and then the greeting simply does not mention them.
     /// </param>
+    /// <param name="wakeWord">What this channel listens for; null or its callsign = "my callsign".</param>
     public static string Build(string? pilotName, string channelCallsign,
-        IEnumerable<(double FrequencyHz, string Callsign)> tacticalRadios, AppConfig config)
+        IEnumerable<(double FrequencyHz, string Callsign)> tacticalRadios, AppConfig config,
+        string? wakeWord = null)
     {
-        var template = config.TuneInGreetingText;
+        // A configuration saved with the text of older versions still says "my callsign", which on a
+        // tower never was the wake word.
+        var template = config.TuneInGreetingText == OldDefaultText
+            ? new AppConfig().TuneInGreetingText
+            : config.TuneInGreetingText;
         if (string.IsNullOrWhiteSpace(template)) return "";
 
         var tactical = tacticalRadios
@@ -167,6 +176,10 @@ public static class TuneInGreeting
         var reply = template
             .Replace("{pilot}", PilotNames.ForSpeech(pilotName))
             .Replace("{callsign}", PilotNames.ForSpeech(channelCallsign))
+            .Replace("{wakeword}", string.IsNullOrWhiteSpace(wakeWord) ||
+                                   HotwordVariants.Compact(wakeWord) == HotwordVariants.Compact(channelCallsign)
+                ? "my callsign"
+                : wakeWord.Trim())
             .Replace("{tactical}", elsewhere.Count == 0 ? "" : string.Join(", ", elsewhere) + ".");
 
         // An unaddressed greeting must not start with a comma, and a server without tactical radios

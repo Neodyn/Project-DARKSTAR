@@ -98,6 +98,7 @@ The bot (`src/Darkstar.Bot/`):
 | `KeyedRequest.cs` | Whether a transmission without the wake word was meant for the bot, from its transcript (`AnswerWithoutWakeWord`). |
 | `AudioFrontEnd.cs` | The anti-alias filter, decimation and optional auto-gain feeding the detector; `AudioRing`, the ring buffer holding a speaker's current transmission. |
 | `HotwordVariants.cs` | Accepting several spellings of a wake word whatever the spacing, proposing them from recordings, and near misses for the log. |
+| `RadioIdentity.cs` | A radio's wake word and voice: its own, else the towers', else the global ones. Ask this, never `Keyword` or `Voice` alone. |
 | `WakeWordVocabulary.cs` | Whether the speech model can produce the wake word at all. |
 | `RateLimiter.cs` | Keeping one pilot from using the whole Gemini quota and the frequency. |
 | `TowerPlan.cs` | Turning a mission's airfields into one tower radio each. Pure; the GUI applies the result. |

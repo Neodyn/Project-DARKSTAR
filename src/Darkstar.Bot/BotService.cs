@@ -130,6 +130,9 @@ public sealed class BotService : BackgroundService
         /// <summary>Who is talking, whether they said the wake word, and what they said after it.</summary>
         public RadioListener Listener = null!;
 
+        /// <summary>The wake word as it is written in the configuration.</summary>
+        public string WakeWord = "";
+
         /// <summary>Every spelling of the wake word this radio accepts, the wake word first.</summary>
         public IReadOnlyList<string> WakeWords = Array.Empty<string>();
 
@@ -209,9 +212,10 @@ public sealed class BotService : BackgroundService
     /// share the one tower" where it does not.
     /// </remarks>
     private static Dictionary<string, double> TowerFrequencyByAirfield(
-        IReadOnlyList<Airfield> airfields, IEnumerable<RadioSession> radios)
+        IReadOnlyList<Airfield> airfields, IEnumerable<RadioSession> radios, string callsignSuffix)
     {
         var towers = radios.Where(r => r.AnswersAirfield).ToList();
+        var byCallsign = towers.Select(t => new TowerCalls.Radio(t.FrequencyHz, t.Callsign, true, false)).ToList();
         var map = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
         if (towers.Count == 0) return map;
@@ -220,9 +224,16 @@ public sealed class BotService : BackgroundService
         {
             if (string.IsNullOrWhiteSpace(airfield.Name)) continue;
 
-            // A generated tower is called "<airfield> Tower", so its callsign names the airfield it
-            // belongs to. PilotNames.CanonicalKey folds away spaces, case and punctuation, which is
-            // what makes "Senaki-Kolkhi" match a callsign shortened to "Senaki Tower".
+            // The tower the generator named for this airfield, "Senaki Tower" for Senaki-Kolkhi.
+            var named = TowerCalls.TowerFor(airfield.Name, airfield.DisplayName, isAirdrome: true, byCallsign, callsignSuffix);
+            if (named != null)
+            {
+                map[airfield.Name] = named.FrequencyHz;
+                continue;
+            }
+
+            // Otherwise a hand-written callsign that starts with the airfield's name, "Batumi Approach".
+            // PilotNames.CanonicalKey folds away spaces, case and punctuation.
             var key = PilotNames.CanonicalKey(airfield.Name);
 
             var own = towers.FirstOrDefault(t =>
@@ -599,9 +610,9 @@ public sealed class BotService : BackgroundService
 
         // One RadioSession per configured radio, keyed by the frequency rounded to the nearest
         // Hz (to avoid floating-point equality issues when matching against frequencies parsed
-        // back off the wire). Keyword and Callsign are per-radio if set, otherwise fall back to
-        // the global VoskKeyword/BotCallsign - so different radios can respond to different
-        // wake words (e.g. "Overlord" on AWACS, "Texaco" on the tanker frequency).
+        // back off the wire). Wake word and voice are the radio's own, else the towers', else the
+        // global ones (RadioIdentity) - so different radios can respond to different wake words
+        // (e.g. "Overlord" on AWACS, "Texaco" on the tanker frequency, "ATC" on the towers).
         var sessions = new Dictionary<long, RadioSession>();
 
         // Shared across all radios: how long to wait for more audio before ending a recording via
@@ -610,15 +621,13 @@ public sealed class BotService : BackgroundService
         var checkedWakeWords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var radioConfig in radioConfigs)
         {
-            var effectiveKeyword = string.IsNullOrWhiteSpace(radioConfig.Keyword) ? config.VoskKeyword : radioConfig.Keyword;
+            var effectiveKeyword = RadioIdentity.WakeWord(radioConfig, config);
             var effectiveCallsign = string.IsNullOrWhiteSpace(radioConfig.Callsign) ? config.BotCallsign : radioConfig.Callsign;
-            var effectiveVoice = string.IsNullOrWhiteSpace(radioConfig.Voice) ? config.VoiceName : radioConfig.Voice.Trim();
+            var effectiveVoice = RadioIdentity.Voice(radioConfig, config);
 
             // Variants follow the wake word, not the radio: a radio with its own Keyword starts
             // from an empty variant list rather than inheriting another word's spellings.
-            var acceptedPhrases = HotwordVariants.Resolve(
-                radioConfig.Keyword, radioConfig.KeywordVariants,
-                config.VoskKeyword, config.VoskKeywordVariants);
+            var acceptedPhrases = RadioIdentity.WakeWords(radioConfig, config);
 
             // One per pilot talking at the same time on this radio - see RadioListener.
             IHotwordDetector NewDetector() => _voskModel != null
@@ -651,6 +660,7 @@ public sealed class BotService : BackgroundService
                 Modulation = radioConfig.Modulation,
                 Callsign = effectiveCallsign,
                 Voice = effectiveVoice,
+                WakeWord = effectiveKeyword,
                 WakeWords = acceptedPhrases,
                 AnswersWithoutWakeWord = radioConfig.AnswerWithoutWakeWord,
                 SecondLook = _voskModel != null && config.HotwordSecondLook
@@ -1009,8 +1019,13 @@ public sealed class BotService : BackgroundService
                     .Concat(srs.ClientNames().Select(n => PilotNames.DisplayCallsign(n, config.PlayerNameCallsignSeparator)))
                     .ToList();
 
+                // The list is short, and a map's worth of towers would leave no room for the pilots and
+                // the vocabulary. The tower being called is in it; the others are airfield names anyway.
+                var hintCallsigns = new[] { session.WakeWord, session.Callsign, config.BotCallsign }
+                    .Concat((config.Radios ?? new List<RadioConfig>()).Where(r => !RadioIdentity.IsTower(r)).Select(r => r.Callsign));
+
                 IReadOnlyList<string> hints = config.SpeechMissionHints
-                    ? SpeechHints.Build(vocabulary, ownCallsigns, pilotCallsigns, missionAirfields, requestTriggers)
+                    ? SpeechHints.Build(vocabulary, hintCallsigns, pilotCallsigns, missionAirfields, requestTriggers)
                     : vocabulary;
 
                 if (whisper != null)
@@ -2111,7 +2126,7 @@ public sealed class BotService : BackgroundService
                                 PilotNames.DisplayCallsign(client.Name, config.PlayerNameCallsignSeparator),
                                 session.Callsign,
                                 radioRoles.Where(r => r.Tactical).Select(r => (r.FrequencyHz, r.Callsign)),
-                                config);
+                                config, session.WakeWord);
 
                             if (string.IsNullOrWhiteSpace(text)) continue;
 
@@ -2267,7 +2282,7 @@ public sealed class BotService : BackgroundService
                     // Which tower serves which airfield: the radio closest to it, among those that
                     // answer airfield requests. With one tower per airfield that is the obvious
                     // pairing; with a single tower for everything, every airfield maps to it.
-                    var towerByAirfield = TowerFrequencyByAirfield(found, sessions.Values);
+                    var towerByAirfield = TowerFrequencyByAirfield(found, sessions.Values, config.TowerPlanCallsignSuffix);
 
                     var announced = sessions.Values
                         .Select(r => (r.FrequencyHz, r.Callsign, Airfield: r.AnswersAirfield))

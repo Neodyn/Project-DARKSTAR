@@ -58,8 +58,10 @@
 
     <!-- The Listen buttons (WindowsVoicePlayer): the same SAPI5 engine DCS-SR-ExternalAudio.exe speaks
          with, so a voice that plays in the editor is a voice that works on the radio. Windows only,
-         which the editor is anyway. -->
-    <PackageReference Include="System.Speech" Version="8.0.0" />
+         which the editor is anyway. The version matters: from 10 on the package also knows Windows'
+         newer (OneCore) voices such as "Microsoft Mark". ExternalAudio is built with 10, so with an
+         older one here the editor calls voices missing that the radio can use. -->
+    <PackageReference Include="System.Speech" Version="10.0.12" />
   </ItemGroup>
 
   <ItemGroup>

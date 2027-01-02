@@ -26,11 +26,19 @@ namespace Darkstar;
 public static class TowerPlan
 {
     /// <summary>
-    /// More than this many generated towers is almost certainly a mistake - a map's full airfield
-    /// list rather than the ones a mission actually uses. SRS also has its own view on how many
-    /// radios a client may register, which this bot cannot ask about in advance.
+    /// A safety net, not a selection: above every map DCS has (Germany, the largest, has 139
+    /// airfields). It was 20 once, which silently cost Syria three quarters of its airfields, by
+    /// alphabet. Neither side minds the number: the SRS server keeps a client's radio list at the
+    /// length it was sent, and an idle radio costs the bot next to nothing.
     /// </summary>
-    public const int MaxTowers = 20;
+    public const int MaxTowers = 200;
+
+    /// <summary>
+    /// Where an invented frequency has to stay so that an aircraft radio can be tuned to it: VHF AM
+    /// as far as the ARC-186 and ARC-222 go, then UHF. A plan that runs out of the band it started in goes on
+    /// at the bottom of the UHF band, instead of counting into frequencies nobody can dial.
+    /// </summary>
+    private const double VhfFromMhz = 116.0, VhfToMhz = 151.975, UhfFromMhz = 225.0, UhfToMhz = 399.975;
 
     /// <param name="AirfieldName">Exactly as DCS names it, which is what the airfield lookup matches on.</param>
     /// <param name="Callsign">What the bot calls itself on this frequency, e.g. "Batumi Tower".</param>
@@ -85,64 +93,123 @@ public static class TowerPlan
             .Select(f => (long)Math.Round(f)));
 
         // The airfields' own frequencies first, so that an invented one never lands on a real one.
+        // Everybody's chosen band before anybody's other one, or a field falling back to UHF could
+        // take the frequency of one whose own it is.
         var own = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        var band = (config.TowerPlanFrequencies ?? "").Trim().ToUpperInvariant();
+        var otherBand = band == "VHF" ? "UHF" : band == "UHF" ? "VHF" : "";
         var invented = new List<string>();
-        foreach (var airfield in charts == null ? new List<Airfield>() : ordered.Take(MaxTowers).ToList())
+        var onOtherBand = new List<string>();
+        if (charts != null && otherBand.Length > 0)
         {
-            if (OwnFrequencyHz(airfield, charts!, config.TowerPlanFrequencies) is not { } hz)
-                invented.Add($"{airfield.Name} (none on file)");
-            else if (!taken.Add(hz))
-                invented.Add($"{airfield.Name} ({Mhz(hz / 1_000_000.0)} is taken)");
-            else
-                own[airfield.Name] = hz;
+            var missed = new List<Airfield>();
+            foreach (var airfield in ordered)
+            {
+                var hz = OwnFrequencyHz(airfield, charts, band);
+                if (hz != null && taken.Add(hz.Value)) own[airfield.Name] = hz.Value;
+                else missed.Add(airfield);
+            }
+
+            foreach (var airfield in missed)
+            {
+                var first = OwnFrequencyHz(airfield, charts, band);
+                var second = OwnFrequencyHz(airfield, charts, otherBand);
+                if (second != null && taken.Add(second.Value))
+                {
+                    own[airfield.Name] = second.Value;
+                    onOtherBand.Add(airfield.Name);
+                }
+                else if (first == null && second == null)
+                    invented.Add($"{airfield.Name} (none on file)");
+                else
+                    invented.Add($"{airfield.Name} ({Mhz((first ?? second ?? 0) / 1_000_000.0)} is taken)");
+            }
         }
+
+        // "Krasnodar-Center" and "Krasnodar-Pashkovsky" both shorten to "Krasnodar Tower". Where
+        // two airfields would share a callsign, both keep their whole name.
+        var sharedCallsigns = ordered
+            .GroupBy(a => PilotNames.CanonicalKey(CallsignFor(a, config.TowerPlanCallsignSuffix)))
+            .Where(g => g.Count() > 1)
+            .Select(g => g.Key)
+            .ToHashSet();
 
         var step = Math.Abs(config.TowerPlanStepMHz) < 0.001 ? 0.5 : config.TowerPlanStepMHz;
         var next = config.TowerPlanBaseMHz;
+        var noSlot = new List<string>();
 
         foreach (var airfield in ordered)
         {
             if (towers.Count >= MaxTowers)
             {
-                notes.Add($"Stopped at {MaxTowers} towers - {ordered.Count - towers.Count} airfield(s) left out. " +
-                          "Configure the ones your mission actually uses by hand instead.");
+                notes.Add($"Stopped at {MaxTowers} towers - {ordered.Count - towers.Count} airfield(s) left out: " +
+                          string.Join(", ", ordered.Skip(towers.Count).Select(a => a.Name)) + ".");
                 break;
             }
 
             // Walk up the plan until a free slot is found, so a hand-configured AWACS frequency in
             // the middle of the range costs one slot rather than breaking the whole plan.
             var isOwn = own.TryGetValue(airfield.Name, out var frequencyHz);
-            var guard = 0;
-            while (!isOwn)
+            var free = isOwn;
+            for (var attempt = 0; !free && attempt < 1000; attempt++)
             {
                 frequencyHz = (long)Math.Round(next * 1_000_000);
-                next += step;
-                if (taken.Add(frequencyHz) || ++guard >= 1000) break;
+                next = NextInvented(next, step);
+                free = taken.Add(frequencyHz);
             }
+
+            // A wide step has few slots. Two towers on one frequency would be one tower.
+            if (!free)
+            {
+                noSlot.Add(airfield.Name);
+                continue;
+            }
+
+            var callsign = CallsignFor(airfield, config.TowerPlanCallsignSuffix);
+            if (sharedCallsigns.Contains(PilotNames.CanonicalKey(callsign)))
+                callsign = CallsignFor(airfield, config.TowerPlanCallsignSuffix, wholeName: true);
 
             towers.Add(new Tower(
                 airfield.Name,
-                CallsignFor(airfield, config.TowerPlanCallsignSuffix),
+                callsign,
                 frequencyHz,
                 isOwn || string.IsNullOrWhiteSpace(config.TowerPlanModulation) ? "AM" : config.TowerPlanModulation.Trim().ToUpperInvariant(),
                 airfield.Lat,
                 airfield.Lon));
         }
 
+        if (noSlot.Count > 0)
+            notes.Add($"No free frequency left for {string.Join(", ", noSlot)} - choose a smaller step.");
+
         if (own.Count > 0)
         {
-            notes.Add($"{own.Count} tower(s) on the airfield's own {config.TowerPlanFrequencies.Trim().ToUpperInvariant()} frequency in DCS.");
+            notes.Add($"{own.Count - onOtherBand.Count} tower(s) on the airfield's own {band} frequency in DCS.");
+            if (onOtherBand.Count > 0)
+                notes.Add($"{onOtherBand.Count} on the airfield's own {otherBand} frequency, because another airfield or radio has the {band} one or there is none: " +
+                          $"{string.Join(", ", onOtherBand)}.");
             if (invented.Count > 0)
                 notes.Add($"On an invented frequency from {Mhz(config.TowerPlanBaseMHz)} MHz: {string.Join(", ", invented)}.");
-            notes.Add("The wake word stays the global one - the frequency identifies the airfield, so nobody has to pronounce its name.");
+            notes.Add(SharedWakeWord(config));
             return new Result(towers, notes);
         }
 
         notes.Add($"{towers.Count} tower(s) planned from {Mhz(config.TowerPlanBaseMHz)} MHz " +
-                  $"in steps of {Mhz(step)} MHz. The wake word stays the global one - the frequency " +
-                  "identifies the airfield, so nobody has to pronounce its name.");
+                  $"in steps of {Mhz(step)} MHz. {SharedWakeWord(config)}");
 
         return new Result(towers, notes);
+    }
+
+    private static string SharedWakeWord(AppConfig config) =>
+        $"All towers answer to \"{(string.IsNullOrWhiteSpace(config.TowerKeyword) ? config.VoskKeyword : config.TowerKeyword.Trim())}\" - " +
+        "the frequency identifies the airfield, so nobody has to pronounce its name.";
+
+    /// <summary>The invented frequency after this one; leaves the band it is in only for the UHF one.</summary>
+    internal static double NextInvented(double mhz, double step)
+    {
+        var next = mhz + step;
+        if (mhz >= VhfFromMhz && mhz <= VhfToMhz && next > VhfToMhz + 0.0001) return UhfFromMhz;
+        if (mhz >= UhfFromMhz && mhz <= UhfToMhz && next > UhfToMhz + 0.0001) return UhfFromMhz;
+        return next;
     }
 
     /// <summary>The airfield's own tower frequency in the chosen band, or null.</summary>
@@ -172,13 +239,14 @@ public static class TowerPlan
     /// hyphenated second half of names like "Senaki-Kolkhi" - a callsign is spoken on every reply,
     /// and the short form is what a controller would actually say.
     /// </summary>
-    public static string CallsignFor(Airfield airfield, string? suffix)
+    /// <param name="wholeName">Without the shortening - for two airfields that would share the short form.</param>
+    public static string CallsignFor(Airfield airfield, string? suffix, bool wholeName = false)
     {
         var name = string.IsNullOrWhiteSpace(airfield.DisplayName) ? airfield.Name : airfield.DisplayName;
         name = name.Trim();
 
         var hyphen = name.IndexOf('-');
-        if (hyphen > 2) name = name[..hyphen].TrimEnd();
+        if (hyphen > 2 && !wholeName) name = name[..hyphen].TrimEnd();
 
         var tail = string.IsNullOrWhiteSpace(suffix) ? "" : " " + suffix.Trim();
         return (name + tail).Trim();
@@ -204,11 +272,77 @@ public static class TowerPlan
         var suffix = config.TowerPlanCallsignSuffix?.Trim() ?? "";
         if (suffix.Length == 0) return false;
 
-        return radio.Callsign.Trim().EndsWith(suffix, StringComparison.OrdinalIgnoreCase)
-               && radio.AnswerAirfieldRequests == true
-               && radio.AnswerTacticalRequests == false
-               && radio.AnswerFriendlyPositionRequests == false
-               && string.IsNullOrWhiteSpace(radio.Keyword);
+        return radio.Callsign.Trim().EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && IsAirfieldOnly(radio);
+    }
+
+    /// <summary>The fingerprint without the callsign: what <see cref="ToRadios"/> makes every radio.</summary>
+    private static bool IsAirfieldOnly(RadioConfig radio) =>
+        radio.AnswerAirfieldRequests == true
+        && radio.AnswerTacticalRequests == false
+        && radio.AnswerFriendlyPositionRequests == false
+        && string.IsNullOrWhiteSpace(radio.Keyword);
+
+    /// <param name="Plan">What was planned, with its notes.</param>
+    /// <param name="Removed">The earlier generated towers the new set takes the place of.</param>
+    /// <param name="Gone">The callsigns among them that the new set no longer has - another map's, as a rule.</param>
+    /// <param name="Radios">The complete list afterwards: the hand-built radios, then the new towers.</param>
+    public sealed record Replacement(Result Plan, List<RadioConfig> Removed, List<string> Gone, List<RadioConfig> Radios);
+
+    /// <summary>
+    /// Generating again: the towers of last time go, a new set comes. Changes nothing itself, so the
+    /// caller can say what would be overwritten before it happens.
+    ///
+    /// The old towers are left out BEFORE planning. Counted as taken, their frequencies would push
+    /// every airfield off its own one - which is what pressing the button twice used to do, beside
+    /// making the list longer each time.
+    ///
+    /// A plan without a single tower removes nothing: a mission that is not running must not cost
+    /// anybody their towers. What was chosen per tower and not generated - its voice, and that the
+    /// transmit key is enough - is carried over to the same callsign.
+    /// </summary>
+    public static Replacement Replace(IReadOnlyList<RadioConfig> radios, IReadOnlyList<Airfield> airfields,
+        AppConfig config, IReadOnlyList<ChartAirfield>? charts = null)
+    {
+        // With an empty suffix LooksGenerated finds nothing. The airfields are known here, though: an
+        // airfield-only radio called exactly like one of them is the tower about to be made again.
+        var callsigns = airfields
+            .Where(a => !string.IsNullOrWhiteSpace(a.Name))
+            .SelectMany(a => new[]
+            {
+                CallsignFor(a, config.TowerPlanCallsignSuffix),
+                CallsignFor(a, config.TowerPlanCallsignSuffix, wholeName: true),
+            })
+            .Select(PilotNames.CanonicalKey)
+            .ToHashSet();
+
+        var removed = radios
+            .Where(r => LooksGenerated(r, config) ||
+                        (IsAirfieldOnly(r) && callsigns.Contains(PilotNames.CanonicalKey(r.Callsign))))
+            .ToList();
+        var kept = radios.Where(r => !removed.Contains(r)).ToList();
+
+        var plan = Plan(airfields, config, kept.Select(r => r.FrequencyHz), charts);
+        if (!plan.Any)
+            return new Replacement(plan, new List<RadioConfig>(), new List<string>(), radios.ToList());
+
+        var fresh = ToRadios(plan);
+        foreach (var tower in fresh)
+        {
+            var key = PilotNames.CanonicalKey(tower.Callsign);
+            var before = removed.FirstOrDefault(r => PilotNames.CanonicalKey(r.Callsign) == key);
+            if (before == null) continue;
+            tower.Voice = before.Voice;
+            tower.AnswerWithoutWakeWord = before.AnswerWithoutWakeWord;
+        }
+
+        var present = fresh.Select(r => PilotNames.CanonicalKey(r.Callsign)).ToHashSet();
+        var gone = removed
+            .Where(r => !present.Contains(PilotNames.CanonicalKey(r.Callsign)))
+            .Select(r => r.Callsign)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return new Replacement(plan, removed, gone, kept.Concat(fresh).ToList());
     }
 
     /// <param name="Generated">The radios that match the fingerprint, in the order they appear.</param>

@@ -76,11 +76,32 @@ public static class HotwordVariants
         foreach (var phrase in new[] { keyword }.Concat(variants))
         {
             if (string.IsNullOrWhiteSpace(phrase)) continue;
-            var normalized = Normalize(phrase);
-            if (normalized.Length > 0 && seen.Add(normalized)) accepted.Add(normalized);
+            foreach (var spelling in SpokenAs(phrase).Prepend(phrase))
+            {
+                var normalized = Normalize(spelling);
+                if (normalized.Length > 0 && seen.Add(normalized)) accepted.Add(normalized);
+            }
         }
 
         return accepted;
+    }
+
+    /// <summary>"ATC" in other words: the same sounds, which is why accepting them risks nothing extra.</summary>
+    private static readonly string[] AtcSoundAlikes = { "eighty c", "eighty see", "eighty sea" };
+
+    /// <summary>
+    /// How an abbreviation comes out of the recognizer. It is spoken letter by letter, and the model
+    /// has words for the letters, not for the abbreviation: "ATC" arrives as "a t c" - or, being the
+    /// same sounds, as "eighty see". Anything else that is not written in capitals is a word.
+    /// </summary>
+    public static IEnumerable<string> SpokenAs(string phrase)
+    {
+        var word = phrase.Trim();
+        var isAtc = word.Equals("atc", StringComparison.OrdinalIgnoreCase);
+        if (!isAtc && (word.Length is < 2 or > 4 || !word.All(char.IsAsciiLetterUpper))) return Array.Empty<string>();
+
+        var spelled = string.Join(' ', word.ToLowerInvariant().ToCharArray());
+        return isAtc ? AtcSoundAlikes.Prepend(spelled) : new[] { spelled };
     }
 
     /// <summary>
@@ -181,7 +202,11 @@ public static class HotwordVariants
             foreach (var candidate in Candidates(transcript).Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 if (known.Contains(candidate)) continue;
-                if (EditDistance(Compact(candidate), target) > budget) continue;
+                var compact = Compact(candidate);
+                if (EditDistance(compact, target) > budget) continue;
+
+                // One letter more or less turns "atc" into "at", which is in every second sentence.
+                if (target.Length <= 4 && compact.Length != target.Length) continue;
 
                 counts[candidate] = counts.GetValueOrDefault(candidate) + 1;
             }
@@ -224,6 +249,8 @@ public static class HotwordVariants
     /// </summary>
     public static string? NearMiss(IReadOnlyList<string> accepted, string heard) =>
         accepted
+            // "eighty" is a number, not half of "eighty see".
+            .Where(phrase => !AtcSoundAlikes.Contains(phrase))
             .SelectMany(phrase => Suggest(phrase, new[] { heard }, alreadyAccepted: accepted))
             .OrderBy(s => s.Distance)
             .ThenBy(s => s.Phrase.Length)
@@ -245,9 +272,7 @@ public static class HotwordVariants
         var radio = (config.Radios ?? new List<RadioConfig>())
             .FirstOrDefault(r => (long)Math.Round(r.FrequencyHz / 1000) == kilohertz);
 
-        return radio == null
-            ? null
-            : Resolve(radio.Keyword, radio.KeywordVariants, config.VoskKeyword, config.VoskKeywordVariants);
+        return radio == null ? null : RadioIdentity.WakeWords(radio, config);
     }
 
     // ---------------------------------------------------------------------------------------

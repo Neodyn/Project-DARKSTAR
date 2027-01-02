@@ -275,7 +275,7 @@ The bot reads three JSON files next to its executable. All three are created wit
 | Field | Default | Description |
 |---|---|---|
 | `Radios` | `[]` | The radios to monitor simultaneously. Each entry: `FrequencyHz`, `Modulation` (`"AM"`/`"FM"`), optional `Keyword`, optional `Callsign`, optional `Voice`. |
-| `Radios[].Voice` | `""` | TTS voice for this radio's replies. Empty = the global `VoiceName`. This is what makes several radios sound like several people. |
+| `Radios[].Voice` | `""` | TTS voice for this radio's replies. Empty = `TowerVoiceName` on a tower, else the global `VoiceName`. This is what makes several radios sound like several people. |
 | `Radios[].KeywordVariants` | `[]` | Extra spellings for this radio's wake word. A radio with its own `Keyword` does **not** inherit the global variants. |
 | `Radios[].AnswerWithoutWakeWord` | `false` | The transmit key is enough on this radio — see [12.0](#120-the-transmit-key-is-enough). With Gemini, every transmission on the frequency goes to Google. |
 | `TowerPlanFrequencies` | `"VHF"` | Which frequencies generated towers get: `VHF` or `UHF`, the airfield's own in DCS from the [airfield charts](#airfield-charts-letters-and-frequencies), or `Invented`. |
@@ -288,7 +288,7 @@ The bot reads three JSON files next to its executable. All three are created wit
 | `AnnounceFrequenciesMessage` | `true` | One on-screen message at startup, for whoever is already flying. |
 | `AnnounceFrequenciesMessageSeconds` | `20` | How long that message stays up. |
 | `TuneInGreetingEnabled` | `false` | Say hello when a pilot tunes onto one of the bot's frequencies. Off by default — SRS has no unicast, so it is heard by everybody on that frequency. |
-| `TuneInGreetingText` | `"{pilot}, {callsign}. {tactical} Say my callsign to be heard."` | What to say. `{pilot}`, `{callsign}` and `{tactical}` are filled in; an empty one leaves no gap behind. |
+| `TuneInGreetingText` | `"{pilot}, {callsign}. {tactical} Say {wakeword} to be heard."` | What to say. `{pilot}`, `{callsign}`, `{tactical}` and `{wakeword}` (what to say on this channel; "my callsign" where that is the wake word) are filled in; an empty one leaves no gap behind. |
 | `TuneInGreetingGapSeconds` | `90` | Minimum seconds between greetings on one frequency, so a flight checking in together hears one. |
 | `TowerCallsEnabled` | `false` | The tower speaks up by itself after a takeoff ("airborne", handoff to the tactical radio) and a landing ("welcome back"). Needs DCS-gRPC; only to human pilots SRS shows on the tower's frequency. See [7 → The tower notices](#the-tower-notices-takeoffs-and-landings). |
 | `TowerDepartureText` | `"{pilot}, {tower}, airborne. {handoff} Good day."` | Said after takeoff. `{handoff}` = "Contact Overlord on …" when exactly one radio answers tactical requests. Empty = no call. |
@@ -303,7 +303,7 @@ The bot reads three JSON files next to its executable. All three are created wit
 ]
 ```
 
-Each radio reacts **only** to its own wake word, unless its `AnswerWithoutWakeWord` is on. Empty `Keyword`/`Callsign` fall back to the global `VoskKeyword`/`BotCallsign`.
+Each radio reacts **only** to its own wake word, unless its `AnswerWithoutWakeWord` is on. Empty `Keyword`/`Callsign` fall back to the global `VoskKeyword`/`BotCallsign` — on a tower to `TowerKeyword` ("ATC").
 
 #### Bot identity
 
@@ -330,6 +330,8 @@ Hyphens are replaced by spaces before speech, so "1-1" is spoken as "one one" an
 | `VoskModelPath` | `""` | Folder of the unpacked Vosk model. Without it the bot falls back to a volume-based placeholder that recognizes no words at all. |
 | `VoskKeyword` | `"computer"` | Global wake word, used by radios that don't set their own. |
 | `VoskKeywordVariants` | `[]` | Further spellings that also count as the wake word, for how the recognizer really hears it — e.g. `["oberlord"]` for `"Overlord"`. Spacing needs no entry: `over lord` is always accepted. Fill from a measurement, not a guess: see [12.5](#125-accents-accepting-how-the-word-is-really-heard). |
+| `TowerKeyword` | `"ATC"` | Wake word of all towers (airfield requests on, tactical off) that set none of their own. Replaces the global one there. Empty = the global one. See [7 → The towers' wake word and voice](#the-towers-wake-word-and-voice). |
+| `TowerKeywordVariants` | `[]` | Further spellings of `TowerKeyword`. |
 | `HotwordAudioFilter` | `"LowPass"` | Audio preparation before Vosk. `"Average"` is the old path, for comparison only — see [chapter 12](#12-wake-word-accuracy). |
 | `HotwordAutoGain` | `false` | Amplify quiet pilots for detection. Off by default; can cause false triggers. |
 | `HotwordSecondLook` | `true` | Go over a transmission without the wake word again, listening for nothing else — see [12.3b](#123b-a-second-look-at-missed-calls). |
@@ -422,6 +424,7 @@ same host.
 |---|---|---|
 | `ExternalAudioExePath` | `C:\Program Files\DCS-SimpleRadio-Standalone\ExternalAudio\DCS-SR-ExternalAudio.exe` | The SRS tool used for transmitting. Seeded by the installer from your actual SRS installation; **Detect SRS installation** on CH1 looks it up again at any time. |
 | `VoiceName` | `""` | TTS voice for any radio that doesn't set its own, e.g. `"Microsoft David Desktop"`. Empty = whatever ExternalAudio picks. Press **List available voices** on CH4 or CH5, or run `DCS-SR-ExternalAudio.exe --help`. A name starting with `piper:` speaks with Piper. See [7 → Different voices](#different-voices-per-radio). |
+| `TowerVoiceName` | `""` | TTS voice of all towers that set none of their own. Empty = `VoiceName`. |
 | `PiperLengthScale` | `0.9` | Piper's pace: 1 = the voice's own, smaller = faster. Clamped to 0.5–1.5. |
 | `ExternalAudioExtraArgs` | `""` | Extra arguments appended to every transmission, for options this bot doesn't set itself. Whether your SRS build has a speaking-rate flag, and what it's called, depends on its version — check `--help`, then put it here (e.g. `--speed=-1`). |
 
@@ -686,7 +689,7 @@ The channels are grouped by what you are setting up rather than by their number 
 | Channel | Contents |
 |---|---|
 | **CH1 Connection** | Config folder, SRS host/port, client name, EAM password, the `DCS-SR-ExternalAudio.exe` path with a **Detect SRS installation** button, coalition, coalition restriction. |
-| **CH4 Radios** | The radios as a list, one line each — frequency, callsign, own wake word and voice, and what it answers (Tactical / Airfield / Positions, lit when answered) — that opens into its form: frequency, modulation, callsign, wake word, accepted wake-word spellings, voice with **Pick a voice**, the three role switches. **Add radio** at the top; generated towers listed separately. Below, as sections that open on demand and show in their head whether they are on: the voices on this machine, calls on the wrong frequency, one tower per airfield, announcing the frequencies in game, the tune-in greeting, tower calls on takeoff and landing, the legacy single-radio fields. |
+| **CH4 Radios** | The radios as a list, one line each — frequency, callsign, own wake word and voice, and what it answers (Tactical / Airfield / Positions, lit when answered) — that opens into its form: frequency, modulation, callsign, wake word, accepted wake-word spellings, voice with **Pick a voice**, the three role switches. **Add radio** at the top; generated towers listed separately. Below, as sections that open on demand and show in their head whether they are on: the voices on this machine, calls on the wrong frequency, the wake word and voice of the towers, one tower per airfield, announcing the frequencies in game, the tune-in greeting, tower calls on takeoff and landing, the legacy single-radio fields. |
 | **CH5 Speech** | Gemini key/model/retries, the global TTS voice with **List available voices** and a 🔊 *Listen* button, the test sentence for every Listen button, the **Piper voices** card (download, listen, assign), pre-roll, Vosk model folder, global wake word and its accepted spellings, silence frames, the standby acknowledgement, the per-pilot rate limit, the wake-word accuracy card with recording retention, and the placeholder detector's settings. |
 | **CH6 Phrases** | The trigger/answer table plus `RestrictToKnownPhrases`, the fallback reply, and the radio-check card. |
 | **CH7 Vocabulary** | The hint word list as chips, with anything that is also a trigger phrase marked in red; below it your corrections (`corrections.json`) and the bot's list of what it heard and did not understand, from which a correction is one click. |
@@ -943,6 +946,8 @@ That third reply is worth knowing about: a name mismatch is otherwise invisible,
 
 ### Airfield calls
 
+On the frequency of a tower the wake word is the towers' own, **ATC** by default: *"ATC, runway in use"*, *"ATC, request taxi"*. The examples below are for one radio that answers everything.
+
 | Request | Example reply |
 |---|---|
 | *"Overlord, Batumi, runway in use"* | *"Batumi, runway in use one three, wind one three zero at one niner knots."* |
@@ -1082,7 +1087,7 @@ Every radio answers only to its own wake word and with its own callsign. A tanke
 
 ### Different voices per radio
 
-Each radio can also have **its own voice** (`Radios[].Voice`, or the field on CH4). Leave it empty and the radio uses the global `VoiceName` from CH5; leave that empty too and ExternalAudio picks one. With three radios configured this is the difference between one bot answering on three frequencies and three people on the net:
+Each radio can also have **its own voice** (`Radios[].Voice`, or the field on CH4). Leave it empty and the radio uses the global `VoiceName` from CH5; leave that empty too and ExternalAudio picks one. All towers together get theirs in [one field](#the-towers-wake-word-and-voice). With three radios configured this is the difference between one bot answering on three frequencies and three people on the net:
 
 ```json
 "Radios": [
@@ -1101,6 +1106,8 @@ A name that isn't available fails **silently** — the transmission simply doesn
 **Assigning one without typing it:** press **Pick a voice** on the radio in question and click a name — or click the VOICE field itself, which drops the same list down. Both write the exact spelling, which matters because a voice name is matched literally and a typo fails the silent way described above. On CH5 the chips under the global voice field do the same for the default.
 
 **Listening before choosing:** the speaker button 🔊 beside every voice — in *Voices on this machine* and *Pick a voice* on CH4, next to each radio's VOICE field (*Listen*), under the global voice on CH5 and beside the PILOT VOICE on CH8 — speaks a sample sentence on **this PC's speakers**. It uses the same Windows voices ExternalAudio speaks with, so a voice that plays there works on the radio; one that is missing says so instead of playing another voice. Pressed again, it stops.
+
+If the editor says Windows lists a voice but cannot start it, the entry is left over from a voice that was removed or damaged: reinstall it or pick another, since the radio cannot use it either. Darkstar's Piper voices always begin with `piper:`; names like `piper-en_GB-cori-high` were put into Windows by another program.
 
 What it says is a picture call with the radio's callsign, or for the pilot voice a bogey dope request. **TEST SENTENCE FOR THE LISTEN BUTTONS** on CH5 replaces that with a sentence of your own (`{callsign}` is filled in); it is kept in the editor's `editor.json`, not in `config.json`. An empty voice field plays what ExternalAudio picks by itself (female, en-GB, unless `--gender`/`--culture` in the extra arguments say otherwise). Cloud voices (Azure, Google) cannot be played here — only over SRS — and the radio's own sound effects are not part of the preview.
 
@@ -1157,21 +1164,25 @@ Also via `ExternalAudioExtraArgs`: `--gender=male`, `--culture=en-GB`. ExternalA
 
 ### One tower per airfield
 
-A Caucasus mission has a dozen or more airfields. Rather than typing a radio entry for each, press **Generate from the running mission** on CH4: it reads the airfield list out of the mission that is loaded right now and adds one radio per airfield — callsign `<airfield> Tower`, airfield requests on, tactical off. Existing radios are kept and their frequencies are skipped rather than reused.
+A Caucasus mission has a dozen or more airfields. Rather than typing a radio entry for each, press **Generate from the running mission** on CH4: it reads the airfield list out of the mission that is loaded right now and makes one radio for **every** airfield on it — callsign `<airfield> Tower`, airfield requests on, tactical off. Your own radios are kept and their frequencies are skipped rather than reused. Two airfields that would shorten to the same callsign keep their whole names: "Krasnodar-Center Tower" and "Krasnodar-Pashkovsky Tower".
 
 ```
-131.000 MHz (AM): wake word "Overlord", callsign "Batumi Tower",   answers: airfield
-133.000 MHz (AM): wake word "Overlord", callsign "Kobuleti Tower", answers: airfield
-134.000 MHz (AM): wake word "Overlord", callsign "Kutaisi Tower",  answers: airfield
+131.000 MHz (AM): wake word "ATC", callsign "Batumi Tower",   answers: airfield
+133.000 MHz (AM): wake word "ATC", callsign "Kobuleti Tower", answers: airfield
+134.000 MHz (AM): wake word "ATC", callsign "Kutaisi Tower",  answers: airfield
 ```
 
 Two things about that output are deliberate, and both are about failures rather than taste.
 
-**The frequencies are the airfields' own.** Batumi's tower is on 131.000 VHF or 260.000 UHF in DCS and on every kneeboard, and the generator puts it there (`TowerPlanFrequencies`; the numbers come from the [airfield charts](#airfield-charts-letters-and-frequencies), since DCS-gRPC does not report them). An airfield without one on file — a FARP, a map without charts — or whose frequency another radio already uses gets an **invented** one, counted up from `TowerPlanBaseMHz` in steps of `TowerPlanStepMHz`; the note under the button names them. Those your pilots cannot look up anywhere, which is what the next section is for. `Invented` numbers all of them, as older versions did.
+**The frequencies are the airfields' own.** Batumi's tower is on 131.000 VHF or 260.000 UHF in DCS and on every kneeboard, and the generator puts it there (`TowerPlanFrequencies`; the numbers come from the [airfield charts](#airfield-charts-letters-and-frequencies), since DCS-gRPC does not report them).
 
-**The wake word stays the global one.** It is tempting to make each tower answer to its airfield's name. Don't: "Kobuleti" and "Senaki-Kolkhi" through a small English speech model, spoken by a non-native speaker, is precisely the failure that [chapter 12.5](#125-accents-accepting-how-the-word-is-really-heard) exists for — and as a *wake word* a miss means the bot never reacts at all, with nothing in the log to show for it. The **frequency** identifies the airfield. A pilot says one word they can pronounce, and the bot answers as "Batumi Tower".
+On large maps several airfields share a number. One whose VHF frequency is taken gets its own UHF one, or the other way round; only with both taken or none on file — a FARP, a map without charts — is one **invented**, counted up from `TowerPlanBaseMHz` in steps of `TowerPlanStepMHz` (above 151.975 MHz it goes on at 225.000, where aircraft radios can be tuned). The notes under the button name both kinds. Those your pilots cannot look up anywhere, which is what the next section is for. `Invented` numbers all of them, as older versions did.
 
-**Generating is additive**, so the airfields you already have keep their frequencies and nothing collides. When you change map, press **Remove N generated tower(s)** first — otherwise you end up with the old map's towers alongside the new ones, registering radios for airfields that no longer exist.
+**All towers share one wake word**, `ATC` unless you change it ([below](#the-towers-wake-word-and-voice)). It is tempting to make each tower answer to its airfield's name. Don't: "Kobuleti" and "Senaki-Kolkhi" through a small English speech model, spoken by a non-native speaker, is precisely the failure that [chapter 12.5](#125-accents-accepting-how-the-word-is-really-heard) exists for — and as a *wake word* a miss means the bot never reacts at all, with nothing in the log to show for it. The **frequency** identifies the airfield. A pilot says one word they can pronounce, and the bot answers as "Batumi Tower".
+
+**Generating again replaces the towers of last time**; the list does not grow. The editor asks the mission first and then shows a notice: how many towers are deleted, how many are made, and which of the old ones the new mission does not have. Only **Replace the towers** overwrites them, **Cancel** leaves everything as it was. Frequencies you changed on a generated tower are lost; its voice and "the transmit key is enough" stay with the tower of the same callsign.
+
+A mission that reports no airfields deletes nothing. **Remove N generated tower(s)** takes them out without making new ones — or delete single towers you do not need in the list.
 
 A radio counts as generated when all four of these hold:
 
@@ -1183,6 +1194,17 @@ A radio counts as generated when all four of these hold:
 A hand-built radio matching all four is indistinguishable from a generated one and goes with them. Hence two safeguards: the button names what it is about to remove, and nothing is written until you press **Save changes**. With an empty callsign suffix there is no fingerprint left worth trusting, so the button refuses and says so rather than guessing.
 
 Is one tower per airfield better than a single tower for all of them? Performance barely enters it: the speech model is loaded once and shared, and a detector only works when audio arrives on *its* frequency, so idle towers cost a few MB of memory and no measurable CPU. The one real argument is that replies are serialised per radio — with a single tower, two pilots at different airfields wait for each other; with one each, they don't. The airfield itself is resolved from the pilot's position either way, so both are correct.
+
+### The towers' wake word and voice
+
+Who calls the tower says something else than who calls the AWACS, and hears somebody else answer. Both are set once for all towers, on **CH4 Radios → Towers: wake word and voice**:
+
+- **`TowerKeyword`** — `ATC` by default: *"ATC, Punch 1-1, request taxi."* On the towers it **replaces** the global wake word; "Overlord" no longer does anything there. Empty = the towers use the global one, as they used to.
+- **`TowerVoiceName`** — the voice of all towers. Empty = the global voice.
+
+A tower here is every radio with airfield requests **On** and tactical requests **Off**, generated or made by hand. A wake word or voice set on the radio itself goes first. The F10 markers, the startup message and the tune-in greeting name the right word by themselves.
+
+`ATC` is short and spoken letter by letter, which is harder for the small speech model than a word. What it usually makes of it (`a t c`, `eighty see`) is accepted without an entry, and the startup log says if the model does not know a wake word. If it is missed too often with your pilots: measure it as in [12.5](#125-accents-accepting-how-the-word-is-really-heard), or take an ordinary word such as `Tower`.
 
 ### Telling the pilots the frequencies
 
@@ -1199,7 +1221,7 @@ If this fails — no mission loaded, DCS-gRPC unreachable — it is logged as `[
 
 A pilot who dials in one of these frequencies and hears nothing cannot tell a working bot from a broken one. So the bot can greet them, naming the channel they reached and where the tactical radio is — which is exactly what the marker at their departure field can no longer tell them once they are airborne:
 
-> *"Punch 1-1, Batumi Tower. Overlord is on two five one decimal zero. Say my callsign to be heard."*
+> *"Punch 1-1, Batumi Tower. Overlord is on two five one decimal zero. Say ATC to be heard."*
 
 Nothing is asked of DCS for this. Every SRS client reports which frequencies it has tuned, in the sync and in every radio update — the bot already received that and threw it away. (A player's tuned frequency exists nowhere else: it is client-side, and neither the DCS scripting environment nor DCS-gRPC exposes it.)
 
@@ -1953,6 +1975,8 @@ So a radio can accept **several spellings** of its wake word — `VoskKeywordVar
 ```
 
 This is not training the model. The model still hears what it hears; the bot simply stops insisting on one spelling of it. (The request phrases have worked this way for a while — `DcsIntelBogeyDopeTriggers` ships `"bogie dope"` and `"bogey dobe"` on purpose.)
+
+The towers have a list of their own, `TowerKeywordVariants`. An abbreviation written in capitals, up to four letters, needs no entry for being spelled out: `ATC` also accepts `a t c`, and `eighty see`, which are the same sounds.
 
 **Variants follow the word, not the radio.** A radio using the global wake word also uses the global variants. A radio with its own `Keyword` starts from an empty list, because inheriting would mean a tanker on "Texaco" quietly answering to "oberlord".
 

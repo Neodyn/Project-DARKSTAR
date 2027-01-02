@@ -2,7 +2,7 @@
 @inject ConfigStore Store
 
 @* CH4 in two parts. On top, the radios as a list: one line each - frequency, callsign, wake word,
-   voice and what it answers - opened to edit. A server with a tower per airfield has twenty of
+   voice and what it answers - opened to edit. A server with a tower per airfield has dozens of
    them, and twenty open forms is not a page anybody can find anything on. Below, everything else
    on this page as sections that open on demand, each saying in its head whether it is on.
    The long explanations sit behind "More" so the fields are what the eye meets first. *@
@@ -44,7 +44,7 @@
 
     @if (towers.Count > 0)
     {
-        <div class="radio-group">GENERATED TOWERS <span class="quiet">— @towers.Count, see "One tower per airfield" below</span></div>
+        <div class="radio-group">GENERATED TOWERS <span class="quiet">— @towers.Count, wake word "@RadioIdentity.WakeWord(towers[0], Store.Config)", see "Towers" and "One tower per airfield" below</span></div>
         @foreach (var radio in towers)
         {
             @RadioEntry(radio, generatedTower: true)
@@ -159,7 +159,82 @@
     </div>
 </details>
 
-<details class="card section" open="@(_planNotes.Count > 0)">
+<details class="card section">
+    <summary>
+        <span class="chev" aria-hidden="true">›</span>
+        <span class="section-name">Towers: wake word and voice</span>
+        <span class="badge">“@(string.IsNullOrWhiteSpace(Store.Config.TowerKeyword) ? Store.Config.VoskKeyword : Store.Config.TowerKeyword)”</span>
+        <span class="badge @(string.IsNullOrWhiteSpace(Store.Config.TowerVoiceName) ? "muted" : "")">@(string.IsNullOrWhiteSpace(Store.Config.TowerVoiceName) ? "global voice" : Store.Config.TowerVoiceName)</span>
+    </summary>
+
+    <div class="section-body">
+        <p style="color:var(--muted);font-size:11.5px;margin:0 0 12px">
+            For all towers at once: every radio with airfield requests <strong>On</strong> and tactical requests
+            <strong>Off</strong>, generated or made by hand — @Store.Config.Radios.Count(RadioIdentity.IsTower) at the moment.
+            A wake word or voice of its own, set in the radio above, goes first.
+        </p>
+
+        <div class="row2">
+            <div class="field">
+                <label>TOWER WAKE WORD (empty = global wake word)</label>
+                <input type="text" @bind="Store.Config.TowerKeyword" placeholder="@Store.Config.VoskKeyword" />
+                <div class="hint">
+                    "@(string.IsNullOrWhiteSpace(Store.Config.TowerKeyword) ? Store.Config.VoskKeyword : Store.Config.TowerKeyword), request taxi."
+                    On the towers it <strong>replaces</strong> the global one. An abbreviation is spoken letter by letter; write it
+                    in capitals (up to four). Whether the speech model knows the word is in the log at startup.
+                </div>
+            </div>
+            <div class="field">
+                <label>ALSO ACCEPT AS THE TOWER WAKE WORD (comma separated)</label>
+                <input type="text" value="@TowerVariants" placeholder="(none)"
+                       @onchange="e => Store.Config.TowerKeywordVariants = SplitList(e.Value?.ToString())" />
+                <div class="hint">
+                    What the recognizer makes of it with your pilots. <code>a t c</code> and <code>eighty see</code> need no
+                    entry for ATC. If a short word is missed too often, an ordinary one is easier to hear: <code>Tower</code>.
+                </div>
+            </div>
+        </div>
+
+        <div class="field" style="margin-bottom:0">
+            <label>TOWER VOICE (empty = global voice)</label>
+            <div class="voice-row">
+                <input type="text" @bind="Store.Config.TowerVoiceName" list="tts-voices" placeholder="@GlobalVoicePlaceholder" />
+                <VoiceListen Voice="@RadioIdentity.TowerVoice(Store.Config)" Callsign="@TowerSampleCallsign" Text="Listen" />
+                @if (Store.AllVoices.Count > 0)
+                {
+                    <button class="browse" @onclick="() => _towerVoicesOpen = !_towerVoicesOpen">
+                        @(_towerVoicesOpen ? "Hide voices" : "Pick a voice")
+                    </button>
+                }
+            </div>
+
+            @if (_towerVoicesOpen)
+            {
+                <div class="voice-chips">
+                    @foreach (var voice in Store.AllVoices)
+                    {
+                        var name = voice.Name;
+                        <span class="voice-pair">
+                            <button type="button"
+                                    class="@(string.Equals(name, Store.Config.TowerVoiceName, StringComparison.OrdinalIgnoreCase) ? "voice-chip is-current" : "voice-chip")"
+                                    @onclick="() => Store.Config.TowerVoiceName = name">
+                                @voice.Describe()
+                            </button>
+                            <VoiceListen Voice="@name" Callsign="@TowerSampleCallsign" />
+                        </span>
+                    }
+                    <button type="button"
+                            class="@(string.IsNullOrWhiteSpace(Store.Config.TowerVoiceName) ? "voice-chip is-current" : "voice-chip")"
+                            @onclick="() => Store.Config.TowerVoiceName = string.Empty">
+                        global voice
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+</details>
+
+<details class="card section" open="@(_planNotes.Count > 0 || _pendingAirfields != null)">
     <summary>
         <span class="chev" aria-hidden="true">›</span>
         <span class="section-name">One tower per airfield</span>
@@ -168,10 +243,10 @@
 
     <div class="section-body">
         <div style="font-size:11.5px;color:var(--muted);margin-bottom:10px">
-            Reads the airfields from the mission that is loaded right now and adds one radio per airfield —
+            Reads all airfields from the mission that is loaded right now and makes one radio per airfield —
             callsign <code>&lt;airfield&gt; @Store.Config.TowerPlanCallsignSuffix</code>, airfield requests on,
-            tactical off. <strong>Additive</strong>: existing radios are kept and their frequencies skipped, so
-            for a different map remove the old towers first. Nothing is saved until you press Save changes.
+            tactical off. Pressed again, it <strong>replaces</strong> the towers of last time, after asking; your own
+            radios are kept and their frequencies skipped. Nothing is saved until you press Save changes.
         </div>
 
         <div class="row3">
@@ -208,21 +283,41 @@
             <div style="font-size:11.5px;color:var(--accent)">
                 An airfield's own frequency is the one DCS and every kneeboard give for its tower; it comes from the
                 airfield charts (CH8, Airfield &amp; taxi). First frequency, step and modulation are for <strong>invented</strong>
-                ones: an airfield without one on file, or whose own is taken, gets the next in line. Leave "Announce
+                ones: an airfield with none on file, or with both its VHF and UHF one taken, gets the next in line. Leave "Announce
                 the frequencies in game" on — an F10 marker is the only place your pilots can learn an invented number.
             </div>
         </div>
 
         <div class="actions foot">
-            <button class="btn primary" disabled="@(_planning || !Store.Config.DcsGrpcEnabled)" @onclick="GenerateTowers">
+            <button class="btn primary" disabled="@(_planning || _pendingAirfields != null || !Store.Config.DcsGrpcEnabled)" @onclick="GenerateTowers">
                 <BtnIcon Name="generate" Busy="@_planning" />
                 <span>@(_planning ? "Asking the mission..." : "Generate from the running mission")</span>
             </button>
             <span class="spacer"></span>
-            <button class="btn text danger" disabled="@(_planning || GeneratedCount == 0)" @onclick="RemoveGeneratedTowers">
+            <button class="btn text danger" disabled="@(_planning || _pendingAirfields != null || GeneratedCount == 0)" @onclick="RemoveGeneratedTowers">
                 <span>@(GeneratedCount == 0 ? "No generated towers" : $"Remove {GeneratedCount} generated tower(s)")</span>
             </button>
         </div>
+
+        @if (_pendingAirfields != null)
+        {
+            var next = TowerPlan.Replace(Store.Config.Radios, _pendingAirfields, Store.Config, _pendingCharts);
+            <div class="card" style="border-color:var(--bad-line);margin:10px 0 0">
+                <div style="font-size:12px;color:var(--accent);margin-bottom:10px">
+                    <strong>This overwrites the towers you have.</strong>
+                    @next.Removed.Count generated tower(s) are deleted and @next.Plan.Towers.Count new one(s) made from the
+                    running mission. Frequencies changed by hand on those towers are lost; the voice and "transmit key is
+                    enough" stay with a tower of the same callsign. Your other @(Store.Config.Radios.Count - next.Removed.Count)
+                    radio(s) are not touched.
+                    @if (next.Gone.Count > 0)
+                    {
+                        <div style="margin-top:6px">Not in this mission, and gone afterwards: @(string.Join(", ", next.Gone)).</div>
+                    }
+                </div>
+                <button class="btn danger" @onclick="ReplaceTowers"><BtnIcon Name="generate" /><span>Replace the towers</span></button>
+                <button class="btn text" style="margin-left:8px" @onclick="CancelReplace"><span>Cancel</span></button>
+            </div>
+        }
 
         @if (_planNotes.Count > 0)
         {
@@ -235,11 +330,11 @@
         }
 
         <details class="more">
-            <summary>How generated towers are recognised, and why they keep the global wake word</summary>
+            <summary>How generated towers are recognised, and why they share one wake word</summary>
             <div class="hint">
                 A generated tower is recognised by its callsign suffix, its airfield-only role and having no own
                 wake word — so a hand-built radio matching all of that counts as generated too, and is removed
-                with them. The wake word stays the global one on purpose: an airfield name as a wake word —
+                with them. All towers share one wake word on purpose ("Towers: wake word and voice" above): an airfield name as a wake word —
                 "Kobuleti", "Senaki-Kolkhi" — through a small English speech model is the failure the
                 position-based airfield lookup exists to avoid, and as a wake word a miss means the bot never
                 answers at all. The <em>frequency</em> identifies the airfield; the bot replies as
@@ -356,7 +451,8 @@
                 <input type="text" @bind="Store.Config.TuneInGreetingText" />
                 <div class="hint">
                     <code>{pilot}</code> the caller, <code>{callsign}</code> the channel they reached,
-                    <code>{tactical}</code> the radios that answer tactical requests. An empty line switches the
+                    <code>{tactical}</code> the radios that answer tactical requests, <code>{wakeword}</code> what to say on
+                    this channel. An empty line switches the
                     greeting off as surely as the switch does.
                 </div>
             </div>
@@ -533,7 +629,7 @@
                     </div>
                     <div class="field">
                         <label>WAKE WORD (empty = global default)</label>
-                        <input type="text" @bind="radio.Keyword" placeholder="@Store.Config.VoskKeyword" />
+                        <input type="text" @bind="radio.Keyword" placeholder="@DefaultWakeWord(radio)" />
                     </div>
                 </div>
 
@@ -564,7 +660,7 @@
                         How the recognizer really hears the wake word, e.g. <code>oberlord</code>.
                         @if (string.IsNullOrWhiteSpace(radio.Keyword))
                         {
-                            <text>Empty: this radio uses the global variants from CH5.</text>
+                            <text>Empty: this radio uses the @(RadioIdentity.UsesTowerWakeWord(radio, Store.Config) ? "towers' spellings from the section \"Towers: wake word and voice\" below" : "global variants from CH5").</text>
                         }
                         else
                         {
@@ -590,7 +686,7 @@
                        box, so somebody who has never used one types the name from memory and gets it subtly
                        wrong. "Pick a voice" shows the same list for THIS radio. *@
                     <div class="voice-row">
-                        <input type="text" @bind="radio.Voice" list="tts-voices" placeholder="@GlobalVoicePlaceholder" />
+                        <input type="text" @bind="radio.Voice" list="tts-voices" placeholder="@DefaultVoice(radio)" />
                         <VoiceListen Voice="@VoiceOf(radio)" Callsign="@CallsignOf(radio)" Text="Listen" />
                         @if (Store.AllVoices.Count > 0)
                         {
@@ -672,7 +768,7 @@
 
     /// <summary>
     /// Which radio currently has its voice list open, or null for none. One at a time on purpose:
-    /// with a generated tower per airfield there can be twenty radios on this page, and twenty
+    /// with a generated tower per airfield there can be a hundred radios on this page, and twenty
     /// expanded voice lists is not a page anybody can use.
     /// </summary>
     private RadioConfig? _voicePickerFor;
@@ -717,18 +813,42 @@
     {
         if (!string.IsNullOrWhiteSpace(radio.Keyword)) return "(none — own wake word)";
 
-        return Store.Config.VoskKeywordVariants.Count > 0
-            ? string.Join(", ", Store.Config.VoskKeywordVariants)
-            : "(none)";
+        var inherited = RadioIdentity.UsesTowerWakeWord(radio, Store.Config)
+            ? Store.Config.TowerKeywordVariants
+            : Store.Config.VoskKeywordVariants;
+        return inherited.Count > 0 ? string.Join(", ", inherited) : "(none)";
     }
+
+    /// <summary>The wake word an empty field stands for: the towers' on a tower, else the global one.</summary>
+    private string DefaultWakeWord(RadioConfig radio) =>
+        RadioIdentity.WakeWord(new RadioConfig
+        {
+            AnswerAirfieldRequests = radio.AnswerAirfieldRequests,
+            AnswerTacticalRequests = radio.AnswerTacticalRequests,
+        }, Store.Config);
+
+    /// <summary>The voice an empty field stands for, likewise.</summary>
+    private string DefaultVoice(RadioConfig radio) =>
+        RadioIdentity.IsTower(radio) && !string.IsNullOrWhiteSpace(Store.Config.TowerVoiceName)
+            ? Store.Config.TowerVoiceName
+            : GlobalVoicePlaceholder;
+
+    private bool _towerVoicesOpen;
+
+    /// <summary>What the Listen buttons of the tower voice say: a tower, not the AWACS.</summary>
+    private string TowerSampleCallsign => ("Batumi " + Store.Config.TowerPlanCallsignSuffix).Trim();
+
+    private string TowerVariants => string.Join(", ", Store.Config.TowerKeywordVariants);
+
+    private static List<string> SplitList(string? line) =>
+        (line ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
     /// <summary>
     /// What an empty voice field falls back to, spelled out rather than left blank - "empty =
     /// global default" is only useful if you can see what the global default currently is.
     /// </summary>
-    /// <summary>The voice this radio speaks in: its own, else the global one, else ExternalAudio's choice.</summary>
-    private string VoiceOf(RadioConfig radio) =>
-        string.IsNullOrWhiteSpace(radio.Voice) ? Store.Config.VoiceName : radio.Voice;
+    /// <summary>The voice this radio speaks in: its own, else the towers', else the global one, else ExternalAudio's choice.</summary>
+    private string VoiceOf(RadioConfig radio) => RadioIdentity.Voice(radio, Store.Config);
 
     /// <summary>The callsign this radio answers with, for the Listen button's sentence.</summary>
     private string CallsignOf(RadioConfig radio) =>
@@ -794,8 +914,7 @@
         TowerPlan.GeneratedRadios(Store.Config.Radios, Store.Config).Generated.Count;
 
     /// <summary>
-    /// Takes the generated towers back out, so regenerating for a different map replaces them instead
-    /// of adding a second set. Hand-built radios are left alone - see TowerPlan.LooksGenerated for
+    /// Takes the generated towers back out without making new ones. Hand-built radios are left alone - see TowerPlan.LooksGenerated for
     /// what counts, and for why an empty callsign suffix makes this refuse rather than guess.
     /// </summary>
     private void RemoveGeneratedTowers()
@@ -820,8 +939,18 @@
     private List<string> _planNotes = new();
 
     /// <summary>
-    /// Asks the running mission for its airfields and adds a tower radio for each. Additive: whatever
-    /// is already configured stays, and its frequencies are treated as taken rather than reused.
+    /// What the mission reported, held while the operator decides whether to overwrite the towers of
+    /// last time. Null when nothing is being asked. The plan itself is worked out again from it, so a
+    /// radio or a setting changed in between is taken into account.
+    /// </summary>
+    private List<Airfield>? _pendingAirfields;
+    private IReadOnlyList<ChartAirfield>? _pendingCharts;
+    private string? _pendingProblem;
+
+    /// <summary>
+    /// Asks the running mission for its airfields and makes a tower radio for each. Towers generated
+    /// earlier are replaced, never added to - but only after a notice saying so, and only when the
+    /// mission answered with airfields. Hand-built radios stay, their frequencies count as taken.
     /// </summary>
     private async Task GenerateTowers()
     {
@@ -836,25 +965,20 @@
             var service = new DcsAirfieldService(Store.Config, new DcsIntelService(Store.Config));
             var airfields = await service.ListAirfieldsAsync();
 
-            var reserved = Store.Config.Radios.Select(r => r.FrequencyHz).ToList();
             var theatre = await DcsTaxiService.TheatreAsync(Store.Config, TimeSpan.FromSeconds(10));
             var charts = AirfieldChartBook.LoadOwn(out var chartProblem, Store.ConfigFolder).Merged(theatre);
-            var plan = TowerPlan.Plan(airfields, Store.Config, reserved, charts);
+            _pendingAirfields = airfields;
+            _pendingCharts = charts;
+            _pendingProblem = chartProblem == null ? null : $"{chartProblem} The built-in charts were used.";
 
-            _planNotes = new List<string>(plan.Notes);
-            if (chartProblem != null) _planNotes.Add($"{chartProblem} The built-in charts were used.");
-            _planFailed = !plan.Any;
-
-            if (plan.Any)
-            {
-                Store.Config.Radios.AddRange(TowerPlan.ToRadios(plan));
-                _planNotes.Insert(0, $"Added {plan.Towers.Count} tower(s): " +
-                    string.Join(", ", plan.Towers.Select(t => $"{t.Callsign} {FrequencyText.ToMhz(t.FrequencyHz)}")));
-                _planNotes.Add("Not saved yet - review the list above, then press Save changes.");
-            }
+            // Nothing to overwrite, or nothing to overwrite it with: no question to ask.
+            var result = TowerPlan.Replace(Store.Config.Radios, airfields, Store.Config, charts);
+            if (result.Removed.Count == 0) ReplaceTowers();
+            else _planNotes = new List<string>();
         }
         catch (Exception ex)
         {
+            _pendingAirfields = null;
             _planFailed = true;
             _planNotes = new List<string> { $"Could not generate the towers: {ex.Message}" };
         }
@@ -862,6 +986,40 @@
         {
             _planning = false;
         }
+    }
+
+    /// <summary>Puts the new set in place of the old one and says what happened.</summary>
+    private void ReplaceTowers()
+    {
+        if (_pendingAirfields == null) return;
+
+        var result = TowerPlan.Replace(Store.Config.Radios, _pendingAirfields, Store.Config, _pendingCharts);
+        _pendingAirfields = null;
+
+        _planFailed = !result.Plan.Any;
+        _planNotes = new List<string>(result.Plan.Notes);
+        if (_pendingProblem != null) _planNotes.Add(_pendingProblem);
+
+        if (!result.Plan.Any)
+        {
+            if (GeneratedCount > 0) _planNotes.Add("The towers you have were left as they are.");
+            return;
+        }
+
+        Store.Config.Radios.Clear();
+        Store.Config.Radios.AddRange(result.Radios);
+
+        _planNotes.Insert(0, result.Removed.Count == 0
+            ? $"Added {result.Plan.Towers.Count} tower(s), one per airfield - see GENERATED TOWERS at the top of this page."
+            : $"Replaced {result.Removed.Count} tower(s) by {result.Plan.Towers.Count} - see GENERATED TOWERS at the top of this page.");
+        _planNotes.Add("Not saved yet - review the list above, then press Save changes, or Discard to get the old one back.");
+    }
+
+    private void CancelReplace()
+    {
+        _pendingAirfields = null;
+        _planFailed = false;
+        _planNotes = new List<string> { "Nothing changed - the towers you have were kept." };
     }
 
     /// <summary>

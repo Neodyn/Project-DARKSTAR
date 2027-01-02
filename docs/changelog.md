@@ -5,7 +5,15 @@ All notable changes to this project are documented here. Format loosely follows 
 ## [Unreleased]
 
 ### Fixed
+- **Generate from the running mission left airfields out and made the list longer each time.**
+  - It stopped after 20 airfields, by alphabet — Syria has 81. Every airfield gets a tower now.
+  - Pressed again it **replaces** the earlier towers instead of adding a second set, after a notice that says how many are deleted and which airfields go. Hand-built radios stay, a tower's voice stays with its callsign, and a mission that reports no airfields deletes nothing.
+  - An airfield whose VHF frequency is taken gets its own UHF one (and the other way round) before one is invented. Invented frequencies stay where aircraft radios can be tuned.
+  - Airfields that shorten to the same callsign keep their whole names ("Krasnodar-Center Tower").
+- **F10 markers** stopped after 32 airfields, and named no tower for airfields with a shortened callsign (Senaki-Kolkhi). Both fixed; the markers are written in batches so a large map does not run into the timeout.
 - **"Punch one to one"**: a callsign inside a reply was handed to the voice as written, and speech engines read *1-1* as "one to one". The opening of a reply was right, the callsign in a taxi instruction was not, nor the one in the editor's *Try taxi instructions*. Every transmission now says "one one"; the log and the screen still show *1-1*.
+- **Listen says what is wrong with a voice.** "Cannot set voice. No matching voice is installed" came for a voice Windows lists but cannot start, and where no voice is set and none fits. The editor now names the voice and what to do, and tells another program's Piper voices in Windows (`piper-…`) from Darkstar's own (`piper:…`). A Piper name typed without `piper:` is recognised.
+- **"Microsoft Mark" and other newer Windows voices** were reported as not installed although the radio can use them: the editor's speech package was older than ExternalAudio's. `System.Speech` is now 10.0.12.
 - **Distances read figure by figure** after a request from the F10 menu, the chat or the radio wheel, and in threat circle calls: "one zero five zero meters". They are now read whole, as after a spoken request: "one thousand fifty meters". Callsigns, bearings and coordinates stay figure by figure.
 - **Wake words that were spoken but not heard.** Six causes, found by following a transmission from the SRS packet to the recogniser:
   - *Short calls.* SRS stops sending when the key is released, and the recogniser was never told. The last tenths of a second stayed in it until somebody else keyed up, so a short call went unheard — or was answered to the next pilot. A gap of half a second now ends a transmission: the rest is recognised at once (`recognized as the transmission ended` in the log).
@@ -21,6 +29,11 @@ All notable changes to this project are documented here. Format loosely follows 
 - **`--test-hotword` tested every recording against the global wake word**, so calls to a radio with its own ("Crystal Palace") counted as missed. It now takes the wake word of the radio whose frequency is in the file name. New recordings write that frequency with a point on every system.
 
 ### Changed
+- **The towers have a wake word and a voice of their own**, set once for all of them on CH4, *Towers: wake word and voice* (`TowerKeyword`, `TowerKeywordVariants`, `TowerVoiceName`).
+  - The wake word is **ATC** by default, also for an existing configuration: *"ATC, request taxi"*. It replaces the global one on every radio with airfield requests on and tactical ones off. Clear the field to go back. A radio's own wake word and voice still go first.
+  - An abbreviation in capitals is accepted spelled out (`a t c`), and `eighty see`, which sounds the same, counts as ATC. "at" is not reported as a near miss of it.
+  - F10 markers, the startup message and the tune-in greeting (`{wakeword}`) name the word that works on that frequency. The greeting told pilots to say the tower's callsign, which never was its wake word.
+- **The names given to the transcriber** hold the tower being called, not all of them: with a tower per airfield the towers filled the list and pushed out the pilots and the vocabulary.
 - **Config editor tidied up.** The long pages are now sections that open on a click and say in their head what is set, like CH4's — readable as an overview while closed; the search opens the section it lands in:
   - *CH8 Tactical replies*: the thirty-odd loose fields grouped into **Where the contacts come from** (source, AWACS unit, live stream), **How replies are worded**, **The calls and their phrases** (grouped by call), **Check in, check out, say again**; then **Threat circle**, **Friendly positions** and **High value ground targets**, each with its switch as the first line and its state in the head (e.g. *warnings · merged · faded · splash*).
   - *CH8 Airfield & taxi*: **Runway in use and ATIS**, **Divert**, **Taxi instructions**, and the test as a card of its own.

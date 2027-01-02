@@ -734,7 +734,7 @@ internal static class HousekeepingTests
             new RadioConfig().KeywordVariants.Count == 0);
 
         Check("the bot resolves the variants with the inheritance rule, not by hand",
-            bot.Contains("HotwordVariants.Resolve("));
+            bot.Contains("RadioIdentity.WakeWords(radioConfig, config)"));
         Check("and hands them to the detector",
             bot.Contains("acceptedPhrases.Skip(1)"));
         Check("the startup log names the accepted variants, since they are what makes a radio react to something else",
@@ -845,7 +845,7 @@ internal static class HousekeepingTests
             sender.Contains("string.IsNullOrWhiteSpace(effectiveVoice) ? \"\" :"));
 
         Check("the radio's voice is resolved once at startup, like its wake word and callsign",
-            bot.Contains("string.IsNullOrWhiteSpace(radioConfig.Voice) ? config.VoiceName : radioConfig.Voice.Trim()"));
+            bot.Contains("RadioIdentity.Voice(radioConfig, config)"));
         Check("and travels with the radio that answers",
             bot.Contains("string.IsNullOrWhiteSpace(voiceOverride) ? session.Voice : voiceOverride"));
 
@@ -1397,10 +1397,26 @@ internal static class HousekeepingTests
             !noFields.Any && noFields.Notes.Any(n => n.Contains("no airfields", StringComparison.OrdinalIgnoreCase)));
 
         var many = TowerPlan.Plan(
-            Enumerable.Range(0, 40).Select(i => Field($"Field{i:00}")).ToArray(), planConfig);
-        Check("an absurd airfield count is capped rather than registering 40 radios",
+            Enumerable.Range(0, 250).Select(i => Field($"Field{i:000}")).ToArray(), planConfig);
+        Check("an absurd airfield count is capped",
             many.Towers.Count == TowerPlan.MaxTowers, $"{many.Towers.Count} towers");
-        Check("and the cap is explained", many.Notes.Any(n => n.Contains("Stopped at", StringComparison.Ordinal)));
+        Check("and the cap names who is left out",
+            many.Notes.Any(n => n.Contains("Stopped at", StringComparison.Ordinal) && n.Contains("Field249", StringComparison.Ordinal)));
+        Check("invented frequencies stay where an aircraft radio can be tuned",
+            many.Towers.All(t => t.FrequencyHz is >= 116_000_000 and <= 151_975_000 or >= 225_000_000 and <= 399_975_000),
+            string.Join(", ", many.Towers.Select(t => FrequencyAnnouncer.Mhz(t.FrequencyHz)).Take(60)));
+        Check("and none is given twice", many.Towers.Select(t => t.FrequencyHz).Distinct().Count() == many.Towers.Count);
+
+        var coarse = TowerPlan.Plan(Enumerable.Range(0, 60).Select(i => Field($"Field{i:000}")).ToArray(),
+            new AppConfig { TowerPlanBaseMHz = 133, TowerPlanStepMHz = 10 });
+        Check("a step too wide for the number leaves airfields out and says so, instead of sharing a frequency",
+            coarse.Towers.Select(t => t.FrequencyHz).Distinct().Count() == coarse.Towers.Count &&
+            coarse.Towers.Count < 60 && coarse.Notes.Any(n => n.Contains("smaller step", StringComparison.Ordinal)));
+
+        var twins = TowerPlan.Plan(new[] { Field("Krasnodar-Center"), Field("Krasnodar-Pashkovsky"), Field("Senaki-Kolkhi") }, planConfig);
+        Eq("two airfields that would share a callsign keep their whole names",
+            string.Join(", ", twins.Towers.Select(t => t.Callsign)),
+            "Krasnodar-Center Tower, Krasnodar-Pashkovsky Tower, Senaki Tower");
 
         Section("What the generated radios answer");
 
@@ -1412,14 +1428,13 @@ internal static class HousekeepingTests
 
         // The decisive one: the wake word must NOT become the airfield name, or the pronunciation
         // problem the position lookup exists to avoid lands back on the critical path.
-        Check("the wake word is left to the global one, never the airfield name",
+        Check("the wake word is left to the towers' shared one, never the airfield name",
             radios.All(r => r.Keyword == ""),
             "an unpronounceable wake word means the bot never answers at all");
 
         Section("Taking the generated towers back out");
 
-        // Generating is additive, so changing map means removing the old towers first. What must never
-        // happen is a hand-built radio disappearing with them.
+        // Regenerating replaces them, and a button removes them. What must never happen is a hand-built radio disappearing with them.
         var mixed = new List<RadioConfig>
         {
             new() { FrequencyHz = 251_000_000, Callsign = "Overlord",
@@ -1490,7 +1505,44 @@ internal static class HousekeepingTests
             roundTrip.Count == 2 && roundTrip.All(r => r.Callsign is "Overlord" or "Texaco"),
             string.Join(", ", roundTrip.Select(r => r.Callsign)));
 
+        Section("Generating again replaces the towers");
+
+        var handBuilt = new List<RadioConfig> { mixed[0], mixed[1] };
+        var firstRun = TowerPlan.Replace(handBuilt, caucasus, planConfig);
+        Check("the first time there is nothing to overwrite", firstRun.Removed.Count == 0 && firstRun.Radios.Count == 6);
+
+        firstRun.Radios.Single(r => r.Callsign == "Batumi Tower").Voice = "piper:en_GB-alan-medium";
+        firstRun.Radios.Single(r => r.Callsign == "Batumi Tower").AnswerWithoutWakeWord = true;
+        var secondRun = TowerPlan.Replace(firstRun.Radios, caucasus, planConfig);
+        Check("the second time the list is as long as before", secondRun.Radios.Count == 6, $"{secondRun.Radios.Count} radios");
+        Check("and every old tower is reported as overwritten", secondRun.Removed.Count == 4 && secondRun.Gone.Count == 0);
+        Eq("the towers keep their frequencies - their own old ones do not count as taken",
+            string.Join(" ", secondRun.Radios.Select(r => FrequencyAnnouncer.Mhz(r.FrequencyHz))),
+            string.Join(" ", firstRun.Radios.Select(r => FrequencyAnnouncer.Mhz(r.FrequencyHz))));
+        var batumiAgain = secondRun.Radios.Single(r => r.Callsign == "Batumi Tower");
+        Check("what was chosen for a tower stays with it",
+            batumiAgain.Voice == "piper:en_GB-alan-medium" && batumiAgain.AnswerWithoutWakeWord);
+        Check("the hand-built radios are the same ones", ReferenceEquals(secondRun.Radios[0], mixed[0]) && ReferenceEquals(secondRun.Radios[1], mixed[1]));
+        Check("the list handed in is not changed - asking first would be pointless otherwise", firstRun.Radios.Count == 6);
+
+        var otherMap = TowerPlan.Replace(firstRun.Radios, new[] { Field("Batumi"), Field("Nellis") }, planConfig);
+        Eq("another map: the towers that go are named", string.Join(", ", otherMap.Gone), "Kobuleti Tower, Kutaisi Tower, Senaki Tower");
+        Check("and the new set is the new map's", otherMap.Radios.Count == 4);
+
+        var noMission = TowerPlan.Replace(firstRun.Radios, Array.Empty<Airfield>(), planConfig);
+        Check("no mission, no answer: nothing is deleted", noMission.Removed.Count == 0 && noMission.Radios.Count == 6);
+
+        var bareConfig = new AppConfig { TowerPlanBaseMHz = 133.000, TowerPlanStepMHz = 0.5, TowerPlanCallsignSuffix = "" };
+        var bareOnce = TowerPlan.Replace(handBuilt, caucasus, bareConfig);
+        var bareTwice = TowerPlan.Replace(bareOnce.Radios, caucasus, bareConfig);
+        Check("without a suffix the same airfields are still replaced, not added again",
+            bareTwice.Radios.Count == 6 && bareTwice.Removed.Count == 4, $"{bareTwice.Radios.Count} radios");
+
         var panel = ReadSource("src/Darkstar.Gui/Pages/RadiosPanel.razor");
+        Check("the panel asks before it overwrites",
+            panel.Contains("This overwrites the towers you have", StringComparison.Ordinal) &&
+            panel.Contains("@onclick=\"CancelReplace\"", StringComparison.Ordinal) &&
+            panel.Contains("if (result.Removed.Count == 0) ReplaceTowers();", StringComparison.Ordinal));
         Check("the panel offers the removal next to the generation",
             panel.Contains("RemoveGeneratedTowers", StringComparison.Ordinal));
         Check("and says nothing is saved until the operator says so",
@@ -1572,6 +1624,29 @@ internal static class HousekeepingTests
             airfieldMarkers: 2, config: announceConfig);
         Check("the on-screen message names the non-airfield radios in full",
             startup.Contains("Overlord: 251.000 MHz", StringComparison.Ordinal), startup.Replace("\n", " | "));
+        // The towers listen for a word of their own, and the two places that tell a pilot what to say
+        // have to name the right one.
+        var atcConfig = new AppConfig
+        {
+            BotCallsign = "Overlord", VoskKeyword = "Overlord",
+            Radios = new()
+            {
+                new RadioConfig { FrequencyHz = 251_000_000, Callsign = "Overlord" },
+                new RadioConfig { FrequencyHz = 127_500_000, Callsign = "Texaco", Keyword = "Texaco" },
+                new RadioConfig { FrequencyHz = 133_000_000, Callsign = "Batumi Tower", AnswerAirfieldRequests = true, AnswerTacticalRequests = false },
+            }
+        };
+        var atcMarker = FrequencyAnnouncer.MarkerText("Batumi", 133_000_000, others, atcConfig);
+        Check("the marker says what the tower listens for, and what the others do",
+            atcMarker.Contains("Say \"ATC\" first on the tower, e.g. \"ATC, active runway\" - \"Overlord\" elsewhere.", StringComparison.Ordinal),
+            atcMarker.Replace("\n", " | "));
+        Check("a radio with a word of its own has it on its line", atcMarker.Contains("Texaco: 127.500 MHz, say \"Texaco\"", StringComparison.Ordinal));
+        Check("the one on the global word does not", atcMarker.Contains("Overlord: 251.000 MHz\n", StringComparison.Ordinal));
+        Check("an airfield without a tower names the global word",
+            FrequencyAnnouncer.MarkerText("Batumi", null, others, atcConfig).Contains("Say \"Overlord\" first, e.g.", StringComparison.Ordinal));
+        Check("the startup message names it too", FrequencyAnnouncer.StartupMessage(
+                new[] { (251_000_000.0, "Overlord", false), (133_000_000.0, "Batumi Tower", true) }, 1, atcConfig)
+            .Contains("1 tower frequency, say \"ATC\" - see", StringComparison.Ordinal));
         Check("but summarises the towers rather than scrolling a dozen off the screen",
             startup.Contains("2 tower frequencies", StringComparison.Ordinal));
         Check("and points at the markers, which hold the detail",
@@ -1627,7 +1702,7 @@ internal static class HousekeepingTests
         var announcer = ReadSource("src/Darkstar.Core/FrequencyAnnouncer.cs");
         Check("the whole id range is cleared first, so a smaller mission leaves no orphans",
             announcer.Contains("RemoveMarkAsync", StringComparison.Ordinal) &&
-            announcer.Contains("for (var i = 0; i < MaxMarkers; i++)", StringComparison.Ordinal));
+            announcer.Contains("Enumerable.Range(0, MaxMarkers).Chunk(MarkerBatch)", StringComparison.Ordinal));
         Check("markers go to the bot's own coalition only",
             announcer.Contains("MarkToCoalitionAsync", StringComparison.Ordinal) &&
             !announcer.Contains("MarkToAllAsync", StringComparison.Ordinal));
@@ -1816,6 +1891,16 @@ internal static class HousekeepingTests
 
         Eq("tidying removes the space a missing placeholder leaves in front of punctuation",
             TuneInGreeting.Tidy("Punch 1 1 , Batumi Tower ."), "Punch 1 1, Batumi Tower.");
+        Eq("a tower that listens for another word than its callsign says which",
+            TuneInGreeting.Build("Punch 1-1", "Batumi Tower", Array.Empty<(double, string)>(), new AppConfig(), "ATC"),
+            "Punch 1 1, Batumi Tower. Say ATC to be heard.");
+        Eq("also with the text an older version saved",
+            TuneInGreeting.Build("Punch 1-1", "Batumi Tower", Array.Empty<(double, string)>(),
+                new AppConfig { TuneInGreetingText = TuneInGreeting.OldDefaultText }, "ATC"),
+            "Punch 1 1, Batumi Tower. Say ATC to be heard.");
+        Eq("and one that listens for its callsign says so",
+            TuneInGreeting.Build("Punch 1-1", "Overlord", Array.Empty<(double, string)>(), new AppConfig(), "overlord"),
+            "Punch 1 1, Overlord. Say my callsign to be heard.");
         Eq("and collapses what two empty placeholders leave behind",
             TuneInGreeting.Tidy(", Batumi Tower. ."), "Batumi Tower.");
 

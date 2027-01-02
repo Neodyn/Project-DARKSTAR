@@ -54,7 +54,7 @@
         <div class="actions" style="margin-top:6px">
             @if (_result.Text.Length > 0)
             {
-                <VoiceListen @key="_result" Voice="@Store.Config.VoiceName" Say="@_result.Text" Text="Listen" />
+                <VoiceListen @key="_result" Voice="@RadioIdentity.TowerVoice(Store.Config)" Say="@_result.Text" Text="Listen" />
             }
             <span class="hint">@_result.Diagnostics</span>
         </div>

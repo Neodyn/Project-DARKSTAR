@@ -41,8 +41,9 @@ Two things on page 1 are deliberately not filled in, because only you know them:
 - **The frequency box is blank.** Write your server's numbers in, or type them into the HTML and
   re-render. A frequency printed here that does not match your SRS is worse than a blank line. The
   values are the ones the bot writes onto the F10 map at mission start.
-- **The wake word is "Overlord"** throughout, because that is the default. If you changed
-  `VoskKeyword`, search the HTML for `Overlord` and replace it.
+- **The wake words are "Overlord" and, for the airfield calls, "ATC"**, the towers' default. If you
+  changed `VoskKeyword` or `TowerKeyword`, or have no tower of its own, search the HTML for
+  `Overlord` and `ATC` and replace them.
 
 Everything else is the shipped default. If you have edited the trigger phrases in `config.json` or
 `phrases.json`, the pages are wrong by exactly that much.

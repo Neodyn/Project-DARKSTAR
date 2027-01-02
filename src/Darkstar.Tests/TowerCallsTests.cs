@@ -31,6 +31,11 @@ internal static class TowerCallsTests
         Check("two radios claiming one airfield: nobody either",
             TowerCalls.TowerFor("Batumi", "", true, new List<TowerCalls.Radio> { batumi, batumi with { FrequencyHz = 134_000_000 } }, "Tower") == null);
 
+        var center = new TowerCalls.Radio(122_000_000, "Krasnodar-Center Tower", Airfield: true, Tactical: false);
+        var pashkovsky = new TowerCalls.Radio(128_000_000, "Krasnodar-Pashkovsky Tower", Airfield: true, Tactical: false);
+        Check("two airfields that shorten to the same callsign each have their own tower",
+            TowerCalls.TowerFor("Krasnodar-Pashkovsky", "", true, new List<TowerCalls.Radio> { center, pashkovsky }, "Tower") == pashkovsky);
+
         var single = new List<TowerCalls.Radio> { awacs, new(133_000_000, "Tower", Airfield: true, Tactical: false) };
         Check("one airfield radio speaks for every airfield", TowerCalls.TowerFor("Kobuleti", "", true, single, "Tower")?.Callsign == "Tower");
         Check("but not at a FARP or on a ship", TowerCalls.TowerFor("FARP London", "", false, single, "Tower") == null);

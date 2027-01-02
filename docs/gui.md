@@ -326,11 +326,11 @@ Opened, a radio holds:
 | Field | Notes |
 |---|---|
 | Frequency, modulation | MHz as a pilot reads it — `251.000`, typed with a point or a comma — and AM/FM. `config.json` keeps hertz, so nothing changes for an existing installation; a value that is not a frequency is refused with a line above the radios. |
-| Wake word, callsign | Per radio. Empty shows the global default as a placeholder. |
+| Wake word, callsign | Per radio. Empty shows what applies instead as a placeholder: the towers' wake word on a tower, else the global one. |
 | Three role switches | **Default / On / Off** for tactical requests, airfield requests and friendly positions, with a line underneath stating what this radio ends up answering. |
 | The transmit key is enough | Answers requests without the wake word, decided from the transcript. Says so when Gemini would get every transmission on the frequency; the radio's line in the list shows it as a tag. |
 | Also accept as the wake word | Extra spellings for how the recognizer really hears it. |
-| Voice | So the AWACS, the tanker and the tower sound like three people. Empty falls back to the global voice. |
+| Voice | So the AWACS, the tanker and the tower sound like three people. Empty falls back to the towers' voice on a tower, else to the global one. |
 
 **Why friendly positions are their own role** rather than part of the tactical one: it is a
 different kind of decision. The tactical replies are about the enemy, that one is about your own
@@ -356,7 +356,7 @@ speaks through SAPI5, which cannot see Windows' modern "natural" voices.
 
 **Pick a voice**, next to each radio's voice field, expands the same list for that radio; clicking
 a name writes it in, and `global default` clears the field again. One radio's list is open at a
-time, because a generated tower per airfield can mean twenty radios on this page. The chips in the
+time, because a generated tower per airfield can mean a hundred radios on this page. The chips in the
 *Voices on this machine* section are deliberately *not* clickable: that section belongs to no
 radio, so a click there would have no radio to write to. On CH5, where there is only one voice field, the chips do write
 into it.
@@ -381,21 +381,32 @@ The section *Calls on the wrong frequency* holds `WrongChannelReply`, the senten
 that does serve their request. The hint states the rule that makes it safe: it is used only when
 **exactly one** other radio serves the request, and emptying the field switches the handoff off.
 
+### Towers: wake word and voice
+
+One place for all towers — every radio with airfield requests on and tactical ones off; the section
+says how many that are. Its head shows the word and the voice.
+
+- **Tower wake word** (`ATC`) and the spellings that count as it. Empty shows the global one.
+- **Tower voice**, with *Listen* and *Pick a voice* as on a radio; the sample speaks as
+  "Batumi Tower". `global voice` clears it.
+
 ### One tower per airfield
 
-Reads the airfield list from the mission loaded right now and adds a radio per airfield. The base
+Reads the airfield list from the mission loaded right now and makes a radio for every airfield. The base
 frequency, step, callsign suffix and modulation are editable above the button; its head says how many
 generated towers there are.
 
 - **Frequencies** chooses between the airfields' own (VHF or UHF, from the airfield charts) and
   invented ones. First frequency, step and modulation apply to invented ones only; a card says so,
   and that the F10 announcement is the one place to learn an invented number.
-- A **+** line also says why the wake word stays the global one instead of becoming the airfield's
+- A **+** line also says why all towers share one wake word instead of each taking its airfield's
   name, since that is the first thing somebody would otherwise "improve", and how generated towers
   are recognised.
 - Generated radios are added **unsaved**, so they can be reviewed before Save changes.
-- A second button removes the towers that look generated, which is what a map change needs since
-  generating is additive. It names how many it found, refuses when the callsign suffix is empty
+- Pressed again, the button **replaces** the earlier towers. A notice comes first: how many are
+  deleted, how many are made, which ones the running mission does not have, and what is kept.
+  *Replace the towers* does it, *Cancel* changes nothing; with no earlier towers there is no question.
+- A second button removes the towers that look generated without making new ones. It names how many it found, refuses when the callsign suffix is empty
   (no fingerprint left worth trusting), and leaves hand-built radios alone.
 
 ### Announce the frequencies in game

@@ -135,6 +135,8 @@ public static class SetupChecklist
     {
         var model = VoskModelCheck.Check(config.VoskModelPath);
         var keyword = string.IsNullOrWhiteSpace(config.VoskKeyword) ? "" : $", wake word \"{config.VoskKeyword}\"";
+        if ((config.Radios ?? new List<RadioConfig>()).Any(r => RadioIdentity.UsesTowerWakeWord(r, config)))
+            keyword += $", towers \"{config.TowerKeyword}\"";
 
         return new SetupStep("wakeword", "Wake word: the speech model",
             model.IsUsable ? StepState.Done : (model.Status == VoskModelStatus.NotConfigured ? StepState.Todo : StepState.Problem),
@@ -179,7 +181,7 @@ public static class SetupChecklist
         {
             var installed = new HashSet<string>(facts.InstalledVoices, StringComparer.OrdinalIgnoreCase);
             var missing = radios
-                .Select(r => (Radio: r, Voice: string.IsNullOrWhiteSpace(r.Voice) ? config.VoiceName : r.Voice))
+                .Select(r => (Radio: r, Voice: RadioIdentity.Voice(r, config)))
                 .Where(x => !string.IsNullOrWhiteSpace(x.Voice) && !installed.Contains(x.Voice.Trim()))
                 .Select(x => $"{(string.IsNullOrWhiteSpace(x.Radio.Callsign) ? FrequencyText.ToMhz(x.Radio.FrequencyHz) : x.Radio.Callsign)} uses \"{x.Voice}\"")
                 .ToList();

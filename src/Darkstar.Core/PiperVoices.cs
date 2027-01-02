@@ -210,11 +210,11 @@ public static class PiperVoices
     }
 
     /// <summary>
-    /// Every Piper voice the configuration uses: the global voice, the radios' own and the pilot
-    /// voice - for the bot to check once at startup instead of finding out on the first call.
+    /// Every Piper voice the configuration uses: the global voice, the towers', the radios'
+    /// own and the pilot voice - for the bot to check once at startup instead of finding out on the first call.
     /// </summary>
     public static List<string> UsedBy(AppConfig config) =>
-        new[] { config.VoiceName, config.F10EchoVoice }
+        new[] { config.VoiceName, config.TowerVoiceName, config.F10EchoVoice }
             .Concat((config.Radios ?? new List<RadioConfig>()).Select(r => r.Voice))
             .Where(IsPiper)
             .Select(v => v!.Trim())

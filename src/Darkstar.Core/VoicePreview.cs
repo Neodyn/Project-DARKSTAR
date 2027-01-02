@@ -83,6 +83,9 @@ public static class VoicePreview
 
         var name = (voice ?? "").Trim();
 
+        if (result.VoiceMissing && PiperVoices.IsValidModelName(name))
+            return $"\"{name}\" is a Piper voice and needs \"{PiperVoices.Prefix}\" in front: {PiperVoices.VoiceNameOf(name)}.";
+
         if (result.VoiceMissing)
             return UsesCloudVoices(extraArgs)
                 ? $"\"{name}\" is not on this PC - a cloud voice can only be heard over SRS."
@@ -90,6 +93,21 @@ public static class VoicePreview
 
         return $"Could not play: {result.Error}";
     }
+
+    /// <summary>
+    /// A voice Windows lists but cannot start: left over from a program that was removed, or damaged.
+    /// ExternalAudio selects it the same way, so the radio stays silent with it. Packs that put Piper
+    /// voices into Windows name them "piper-...", one character from Darkstar's own "piper:...".
+    /// </summary>
+    public static string Unloadable(string voice) =>
+        $"Windows lists \"{voice}\" but cannot start it, so the radio would stay silent too. " +
+        (voice.Contains("piper", StringComparison.OrdinalIgnoreCase)
+            ? "Another program put it into Windows; it is not one of Darkstar's. Those begin with \"piper:\" and are on CH5, Piper voices."
+            : "Reinstall it or pick another.");
+
+    /// <summary>No voice is set, and Windows has none that fits what ExternalAudio asks for.</summary>
+    public static string NoneFits(string gender, string culture) =>
+        $"no voice is set here, and Windows has none for {gender}, {culture} - what ExternalAudio asks for then. Pick a voice from the list.";
 
     private static string Name(string? callsign) =>
         string.IsNullOrWhiteSpace(callsign) ? "Overlord" : callsign.Trim();

@@ -67,9 +67,12 @@ public static class TowerCalls
 
         // The airfield's own tower: named the way the generator names it. Compared with the
         // spacing and case of a hand-typed callsign not mattering.
-        var expected = PilotNames.CanonicalKey(TowerPlan.CallsignFor(
-            new Airfield { Name = airbaseName, DisplayName = airbaseDisplayName }, callsignSuffix));
-        var named = towers.Where(r => PilotNames.CanonicalKey(r.Callsign) == expected).ToList();
+        // The whole name first: of two airfields that shorten to the same callsign, each has its own.
+        var airbase = new Airfield { Name = airbaseName, DisplayName = airbaseDisplayName };
+        var whole = PilotNames.CanonicalKey(TowerPlan.CallsignFor(airbase, callsignSuffix, wholeName: true));
+        var expected = PilotNames.CanonicalKey(TowerPlan.CallsignFor(airbase, callsignSuffix));
+        var named = towers.Where(r => PilotNames.CanonicalKey(r.Callsign) == whole).ToList();
+        if (named.Count == 0) named = towers.Where(r => PilotNames.CanonicalKey(r.Callsign) == expected).ToList();
         if (named.Count == 1) return named[0];
         if (named.Count > 1) return null;   // two radios claiming one airfield - not ours to choose
 

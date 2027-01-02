@@ -110,18 +110,34 @@ public sealed class WindowsVoicePlayer : IVoicePlayer, IDisposable
                     synth.Dispose();
                     return VoicePlayResult.Missing();
                 }
-                synth.SelectVoice(installed.VoiceInfo.Name);
+                try
+                {
+                    synth.SelectVoice(installed.VoiceInfo.Name);
+                }
+                catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+                {
+                    synth.Dispose(); // listed, and still it does not start
+                    return VoicePlayResult.Failed(VoicePreview.Unloadable(installed.VoiceInfo.Name));
+                }
             }
             else
             {
-                // ExternalAudio's own fallback. No match is not an error: SAPI then keeps its default.
+                // ExternalAudio's own fallback.
                 var wanted = string.Equals(gender, "male", StringComparison.OrdinalIgnoreCase) ? VoiceGender.Male
                     : string.Equals(gender, "neutral", StringComparison.OrdinalIgnoreCase) ? VoiceGender.Neutral
                     : VoiceGender.Female;
                 CultureInfo? cultureInfo = null;
                 try { cultureInfo = CultureInfo.GetCultureInfo(culture); } catch (CultureNotFoundException) { }
-                if (cultureInfo != null) synth.SelectVoiceByHints(wanted, VoiceAge.NotSet, 0, cultureInfo);
-                else synth.SelectVoiceByHints(wanted);
+                try
+                {
+                    if (cultureInfo != null) synth.SelectVoiceByHints(wanted, VoiceAge.NotSet, 0, cultureInfo);
+                    else synth.SelectVoiceByHints(wanted);
+                }
+                catch (InvalidOperationException)
+                {
+                    synth.Dispose();
+                    return VoicePlayResult.Failed(VoicePreview.NoneFits(gender, culture));
+                }
             }
 
             synth.SetOutputToDefaultAudioDevice();

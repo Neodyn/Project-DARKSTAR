@@ -275,7 +275,7 @@ Der Bot liest drei JSON-Dateien neben seiner EXE. Alle drei werden bei Bedarf mi
 | Feld | Vorgabe | Beschreibung |
 |---|---|---|
 | `Radios` | `[]` | Die gleichzeitig überwachten Radios. Je Eintrag: `FrequencyHz`, `Modulation` (`"AM"`/`"FM"`), optional `Keyword`, optional `Callsign`, optional `Voice`. |
-| `Radios[].Voice` | `""` | TTS-Stimme für die Antworten dieses Radios. Leer = die globale `VoiceName`. Damit klingen mehrere Radios nach mehreren Personen. |
+| `Radios[].Voice` | `""` | TTS-Stimme für die Antworten dieses Radios. Leer = bei einem Tower `TowerVoiceName`, sonst die globale `VoiceName`. Damit klingen mehrere Radios nach mehreren Personen. |
 | `Radios[].KeywordVariants` | `[]` | Weitere Schreibweisen für das Hotword dieses Radios. Ein Radio mit eigenem `Keyword` erbt die globalen Varianten **nicht**. |
 | `Radios[].AnswerWithoutWakeWord` | `false` | Die Sprechtaste genügt auf diesem Radio — siehe [12.0](#120-die-sprechtaste-genügt). Mit Gemini geht jede Aussendung auf der Frequenz an Google. |
 | `TowerPlanFrequencies` | `"VHF"` | Welche Frequenzen erzeugte Tower bekommen: `VHF` oder `UHF`, die eigene des Platzes in DCS aus den [Platzkarten](#platzkarten-buchstaben-und-frequenzen), oder `Invented` (erfunden). |
@@ -288,7 +288,7 @@ Der Bot liest drei JSON-Dateien neben seiner EXE. Alle drei werden bei Bedarf mi
 | `AnnounceFrequenciesMessage` | `true` | Eine einmalige Bildschirmmeldung beim Start. |
 | `AnnounceFrequenciesMessageSeconds` | `20` | Wie lange diese Meldung stehen bleibt. |
 | `TuneInGreetingEnabled` | `false` | Begrüßt einen Piloten, der eine der Frequenzen des Bots einstellt. Standardmäßig aus — SRS kennt kein Unicast, es hören also alle auf dieser Frequenz mit. |
-| `TuneInGreetingText` | `"{pilot}, {callsign}. {tactical} Say my callsign to be heard."` | Was gesagt wird. `{pilot}`, `{callsign}` und `{tactical}` werden eingesetzt; ein leerer Platzhalter hinterlässt keine Lücke. |
+| `TuneInGreetingText` | `"{pilot}, {callsign}. {tactical} Say {wakeword} to be heard."` | Was gesagt wird. `{pilot}`, `{callsign}`, `{tactical}` und `{wakeword}` (was man auf diesem Kanal sagt; „my callsign", wo das Rufzeichen das Hotword ist) werden eingesetzt; ein leerer Platzhalter hinterlässt keine Lücke. |
 | `TuneInGreetingGapSeconds` | `90` | Mindestabstand zwischen zwei Begrüßungen auf einer Frequenz, damit ein gemeinsam einbuchender Flight eine hört. |
 | `TowerCallsEnabled` | `false` | Der Tower meldet sich von selbst nach einem Start („airborne“, Übergabe ans taktische Radio) und einer Landung („welcome back“). Braucht DCS-gRPC; nur an menschliche Piloten, die SRS auf der Tower-Frequenz zeigt. Siehe [7 → Der Tower bemerkt](#der-tower-bemerkt-starts-und-landungen). |
 | `TowerDepartureText` | `"{pilot}, {tower}, airborne. {handoff} Good day."` | Nach dem Start gesagt. `{handoff}` = „Contact Overlord on …“, wenn genau ein Radio taktische Anfragen beantwortet. Leer = kein Ruf. |
@@ -303,7 +303,7 @@ Der Bot liest drei JSON-Dateien neben seiner EXE. Alle drei werden bei Bedarf mi
 ]
 ```
 
-Jedes Radio reagiert **ausschließlich** auf sein eigenes Hotword, außer sein `AnswerWithoutWakeWord` ist an. Leere `Keyword`/`Callsign` fallen auf die globalen Werte `VoskKeyword`/`BotCallsign` zurück.
+Jedes Radio reagiert **ausschließlich** auf sein eigenes Hotword, außer sein `AnswerWithoutWakeWord` ist an. Leere `Keyword`/`Callsign` fallen auf die globalen Werte `VoskKeyword`/`BotCallsign` zurück — bei einem Tower auf `TowerKeyword` („ATC").
 
 #### Identität des Bots
 
@@ -330,6 +330,8 @@ Vor der Sprachausgabe werden Bindestriche durch Leerzeichen ersetzt, damit „1-
 | `VoskModelPath` | `""` | Ordner des entpackten Vosk-Modells. Ohne ihn greift ein reiner Lautstärke-Platzhalter, der keine Wörter erkennt. |
 | `VoskKeyword` | `"computer"` | Globales Hotword für Radios ohne eigenes. |
 | `VoskKeywordVariants` | `[]` | Weitere Schreibweisen, die ebenfalls als Hotword gelten — dafür, wie der Erkenner es wirklich hört, z. B. `["oberlord"]` für `"Overlord"`. Leerzeichen brauchen keinen Eintrag: `over lord` wird immer akzeptiert. Aus einer Messung füllen, nicht raten: siehe [12.5](#125-akzent-akzeptieren-wie-das-wort-wirklich-ankommt). |
+| `TowerKeyword` | `"ATC"` | Hotword aller Tower (Flugplatz-Anfragen an, Taktik aus), die kein eigenes setzen. Ersetzt dort das globale. Leer = das globale. Siehe [7 → Hotword und Stimme der Tower](#hotword-und-stimme-der-tower). |
+| `TowerKeywordVariants` | `[]` | Weitere Schreibweisen von `TowerKeyword`. |
 | `HotwordAudioFilter` | `"LowPass"` | Audio-Aufbereitung vor Vosk. `"Average"` ist der alte Weg, nur zum Vergleich — siehe [Kapitel 12](#12-hotword-genauigkeit). |
 | `HotwordAutoGain` | `false` | Leise Piloten für die Erkennung verstärken. Standardmäßig aus; kann Fehlauslösungen verursachen. |
 | `HotwordSecondLook` | `true` | Eine Aussendung ohne Hotword noch einmal durchgehen und dabei auf nichts anderes hören — siehe [12.3b](#123b-ein-zweiter-blick-auf-verpasste-rufe). |
@@ -423,6 +425,7 @@ meist auf demselben Rechner.
 |---|---|---|
 | `ExternalAudioExePath` | `C:\Program Files\DCS-SimpleRadio-Standalone\ExternalAudio\DCS-SR-ExternalAudio.exe` | Das SRS-Werkzeug für die Aussendung. Wird vom Installer aus der tatsächlichen SRS-Installation übernommen; **Detect SRS installation** auf CH1 sucht ihn jederzeit erneut. |
 | `VoiceName` | `""` | TTS-Stimme für jedes Radio, das keine eigene setzt, z. B. `"Microsoft David Desktop"`. Leer = was ExternalAudio selbst wählt. **List available voices** auf CH4 oder CH5 drücken, oder `DCS-SR-ExternalAudio.exe --help` aufrufen. Ein Name, der mit `piper:` beginnt, spricht mit Piper. Siehe [7 → Verschiedene Stimmen](#verschiedene-stimmen-pro-radio). |
+| `TowerVoiceName` | `""` | TTS-Stimme aller Tower, die keine eigene setzen. Leer = `VoiceName`. |
 | `PiperLengthScale` | `0.9` | Pipers Tempo: 1 = das eigene der Stimme, kleiner = schneller. Begrenzt auf 0.5–1.5. |
 | `ExternalAudioExtraArgs` | `""` | Zusätzliche Argumente für jede Aussendung, für Optionen, die der Bot nicht selbst setzt. Ob deine SRS-Version einen Parameter fürs Sprechtempo hat und wie er heißt, hängt von der Version ab — in `--help` nachsehen und hier eintragen (z. B. `--speed=-1`). |
 
@@ -687,7 +690,7 @@ Die Kanäle sind danach gruppiert, was man gerade einrichtet, nicht nach ihrer N
 | Kanal | Inhalt |
 |---|---|
 | **CH1 Connection** | Konfigurationsordner, SRS-Host/-Port, Clientname, EAM-Passwort, der Pfad zu `DCS-SR-ExternalAudio.exe` samt Knopf **Detect SRS installation**, Koalition, Koalitionsbeschränkung. |
-| **CH4 Radios** | Die Radios als Liste, eine Zeile je Radio — Frequenz, Rufzeichen, eigenes Hotword und Stimme und was es beantwortet (Tactical / Airfield / Positions, hell, wenn beantwortet) —, die sich zum Formular aufklappt: Frequenz, Modulation, Rufzeichen, Hotword, akzeptierte Hotword-Schreibweisen, Stimme mit **Pick a voice**, die drei Rollenschalter. **Add radio** steht oben; generierte Tower werden getrennt gelistet. Darunter, als Abschnitte zum Aufklappen, die im Kopf zeigen, ob sie an sind: die Stimmen auf diesem Rechner, Anrufe auf der falschen Frequenz, ein Tower pro Flugplatz, Frequenzen im Spiel ansagen, die Begrüßung beim Aufschalten, Tower-Rufe bei Start und Landung, die alten Einzelradio-Felder. |
+| **CH4 Radios** | Die Radios als Liste, eine Zeile je Radio — Frequenz, Rufzeichen, eigenes Hotword und Stimme und was es beantwortet (Tactical / Airfield / Positions, hell, wenn beantwortet) —, die sich zum Formular aufklappt: Frequenz, Modulation, Rufzeichen, Hotword, akzeptierte Hotword-Schreibweisen, Stimme mit **Pick a voice**, die drei Rollenschalter. **Add radio** steht oben; generierte Tower werden getrennt gelistet. Darunter, als Abschnitte zum Aufklappen, die im Kopf zeigen, ob sie an sind: die Stimmen auf diesem Rechner, Anrufe auf der falschen Frequenz, Hotword und Stimme der Tower, ein Tower pro Flugplatz, Frequenzen im Spiel ansagen, die Begrüßung beim Aufschalten, Tower-Rufe bei Start und Landung, die alten Einzelradio-Felder. |
 | **CH5 Speech** | Gemini-Key/-Modell/-Wiederholungen, die globale TTS-Stimme samt **List available voices** und 🔊-*Listen*-Knopf, der Testsatz für alle Listen-Knöpfe, die Karte **Piper voices** (laden, anhören, zuweisen), Pre-Roll, Vosk-Modellordner, globales Hotword und seine akzeptierten Schreibweisen, Stille-Frames, die Zwischenansage, das Rate-Limit pro Pilot, die Karte zur Hotword-Genauigkeit samt Aufnahmen-Aufräumgrenzen und die Werte des Platzhalter-Detektors. |
 | **CH6 Phrases** | Die Trigger-/Antworttabelle plus `RestrictToKnownPhrases`, die Fallback-Antwort und die Radio-Check-Karte. |
 | **CH7 Vocabulary** | Die Hinweiswortliste als Chips, wobei alles, was auch eine Triggerphrase ist, rot markiert wird; darunter deine Korrekturen (`corrections.json`) und die Liste dessen, was der Bot gehört und nicht verstanden hat — daraus wird mit einem Klick eine Korrektur. |
@@ -946,6 +949,8 @@ Die dritte Antwort ist die wichtige: Ein Namensunterschied ist sonst unsichtbar 
 
 ### Flugplatz-Anfragen
 
+Auf der Frequenz eines Towers gilt das Hotword der Tower, normalerweise **ATC**: *„ATC, runway in use"*, *„ATC, request taxi"*. Die Beispiele unten gelten für ein Radio, das alles beantwortet.
+
 | Anfrage | Beispielantwort |
 |---|---|
 | *„Overlord, Batumi, runway in use"* | *„Batumi, runway in use one three, wind one three zero at one niner knots."* |
@@ -1085,7 +1090,7 @@ Jedes Radio antwortet nur auf sein eigenes Hotword und mit seinem eigenen Rufzei
 
 ### Verschiedene Stimmen pro Radio
 
-Jedes Radio kann auch **seine eigene Stimme** haben (`Radios[].Voice`, oder das Feld auf CH4). Bleibt es leer, nimmt das Radio die globale `VoiceName` von CH5; ist auch die leer, wählt ExternalAudio selbst. Bei drei konfigurierten Radios ist das der Unterschied zwischen einem Bot auf drei Frequenzen und drei Personen im Funkkreis:
+Jedes Radio kann auch **seine eigene Stimme** haben (`Radios[].Voice`, oder das Feld auf CH4). Bleibt es leer, nimmt das Radio die globale `VoiceName` von CH5; ist auch die leer, wählt ExternalAudio selbst. Alle Tower zusammen bekommen ihre in [einem Feld](#hotword-und-stimme-der-tower). Bei drei konfigurierten Radios ist das der Unterschied zwischen einem Bot auf drei Frequenzen und drei Personen im Funkkreis:
 
 ```json
 "Radios": [
@@ -1104,6 +1109,8 @@ Ein nicht vorhandener Name schlägt **stumm** fehl — die Aussendung passiert e
 **Zuweisen, ohne zu tippen:** bei dem betreffenden Radio **Pick a voice** drücken und einen Namen anklicken — oder das VOICE-Feld selbst anklicken, das dieselbe Liste aufklappt. Beides schreibt die exakte Schreibweise, und darauf kommt es an: Ein Stimmenname wird wörtlich verglichen, ein Tippfehler schlägt auf die oben beschriebene stumme Art fehl. Auf CH5 tun die Chips unter dem globalen Stimmenfeld dasselbe für den Standard.
 
 **Anhören, bevor man wählt:** Der Lautsprecher-Knopf 🔊 neben jeder Stimme — in *Voices on this machine* und *Pick a voice* auf CH4, neben dem VOICE-Feld jedes Radios (*Listen*), unter der globalen Stimme auf CH5 und neben der PILOT VOICE auf CH8 — spricht einen Beispielsatz über **die Lautsprecher dieses PCs**. Er nutzt dieselben Windows-Stimmen, mit denen ExternalAudio spricht: Was dort spielt, funktioniert auch auf Funk; eine fehlende Stimme meldet sich als fehlend, statt in einer anderen zu sprechen. Nochmal gedrückt, hört er auf.
+
+Meldet der Editor, dass Windows eine Stimme auflistet, sie aber nicht starten kann („Windows lists … but cannot start it“), ist der Eintrag von einer entfernten oder beschädigten Stimme übrig: neu installieren oder eine andere wählen, denn am Funk geht sie auch nicht. Darkstars Piper-Stimmen beginnen immer mit `piper:`; Namen wie `piper-en_GB-cori-high` hat ein anderes Programm in Windows eingetragen.
 
 Gesagt wird ein Picture-Call mit dem Rufzeichen des Radios, bei der Pilotenstimme eine Bogey-Dope-Anfrage. **TEST SENTENCE FOR THE LISTEN BUTTONS** auf CH5 ersetzt das durch einen eigenen Satz (`{callsign}` wird eingesetzt); er liegt in der `editor.json` des Editors, nicht in der `config.json`. Ein leeres Stimmenfeld spielt, was ExternalAudio selbst wählt (weiblich, en-GB, sofern `--gender`/`--culture` in den Zusatzargumenten nichts anderes sagen). Cloud-Stimmen (Azure, Google) lassen sich hier nicht abspielen — nur über SRS —, und der Funkklang gehört nicht zur Vorschau.
 
@@ -1160,21 +1167,25 @@ Auch über `ExternalAudioExtraArgs`: `--gender=male`, `--culture=en-GB`. Externa
 
 ### Ein Tower pro Flugplatz
 
-Eine Kaukasus-Mission hat ein Dutzend Flugplätze oder mehr. Statt für jeden einen Radio-Eintrag zu tippen, auf CH4 den Knopf **Generate from the running mission** drücken: er liest die Flugplatzliste aus der gerade geladenen Mission und legt pro Platz ein Radio an — Rufzeichen `<Flugplatz> Tower`, Flugplatz-Anfragen an, Taktik aus. Vorhandene Radios bleiben, ihre Frequenzen werden übersprungen statt doppelt belegt.
+Eine Kaukasus-Mission hat ein Dutzend Flugplätze oder mehr. Statt für jeden einen Radio-Eintrag zu tippen, auf CH4 den Knopf **Generate from the running mission** drücken: er liest die Flugplatzliste aus der gerade geladenen Mission und legt für **jeden** Platz darauf ein Radio an — Rufzeichen `<Flugplatz> Tower`, Flugplatz-Anfragen an, Taktik aus. Deine eigenen Radios bleiben, ihre Frequenzen werden übersprungen statt doppelt belegt. Zwei Plätze, deren Rufzeichen gekürzt gleich wären, behalten den ganzen Namen: „Krasnodar-Center Tower" und „Krasnodar-Pashkovsky Tower".
 
 ```
-131.000 MHz (AM): wake word "Overlord", callsign "Batumi Tower",   answers: airfield
-133.000 MHz (AM): wake word "Overlord", callsign "Kobuleti Tower", answers: airfield
-134.000 MHz (AM): wake word "Overlord", callsign "Kutaisi Tower",  answers: airfield
+131.000 MHz (AM): wake word "ATC", callsign "Batumi Tower",   answers: airfield
+133.000 MHz (AM): wake word "ATC", callsign "Kobuleti Tower", answers: airfield
+134.000 MHz (AM): wake word "ATC", callsign "Kutaisi Tower",  answers: airfield
 ```
 
 Zwei Dinge daran sind bewusst so, und beide betreffen Fehlerfälle, nicht Geschmack.
 
-**Die Frequenzen sind die echten der Plätze.** Der Tower von Batumi liegt in DCS und auf jedem Kneeboard auf 131.000 VHF und 260.000 UHF, und genau dorthin legt ihn der Generator (`TowerPlanFrequencies`; die Zahlen stammen aus den [Platzkarten](#platzkarten-buchstaben-und-frequenzen), denn DCS-gRPC liefert sie nicht). Ein Platz ohne bekannte Frequenz — ein FARP, eine Karte ohne Platzkarten — oder einer, dessen Frequenz schon ein anderes Radio nutzt, bekommt eine **erfundene**, ab `TowerPlanBaseMHz` in Schritten von `TowerPlanStepMHz`; der Hinweis unter dem Knopf nennt sie. Die können deine Piloten nirgends nachlesen, und dafür ist der nächste Abschnitt da. `Invented` nummeriert alle durch, wie in älteren Versionen.
+**Die Frequenzen sind die echten der Plätze.** Der Tower von Batumi liegt in DCS und auf jedem Kneeboard auf 131.000 VHF und 260.000 UHF, und genau dorthin legt ihn der Generator (`TowerPlanFrequencies`; die Zahlen stammen aus den [Platzkarten](#platzkarten-buchstaben-und-frequenzen), denn DCS-gRPC liefert sie nicht).
 
-**Das Hotword bleibt das globale.** Es liegt nahe, jeden Tower auf seinen Flugplatznamen hören zu lassen. Tu es nicht: „Kobuleti" und „Senaki-Kolkhi" durch ein kleines englisches Sprachmodell, gesprochen von einem Nicht-Muttersprachler, ist genau der Fehlerfall, für den [Kapitel 12.5](#125-akzent-akzeptieren-wie-das-wort-wirklich-ankommt) existiert — und als *Hotword* heißt ein Fehlschlag, dass der Bot überhaupt nicht reagiert, ohne jede Spur im Log. Die **Frequenz** identifiziert den Platz. Der Pilot sagt ein Wort, das er aussprechen kann, und der Bot antwortet als „Batumi Tower".
+Auf großen Karten teilen sich mehrere Plätze eine Zahl. Ist die VHF-Frequenz eines Platzes belegt, bekommt er seine eigene UHF-Frequenz, und umgekehrt; erst wenn beide belegt sind oder keine bekannt ist — ein FARP, eine Karte ohne Platzkarten —, gibt es eine **erfundene**, ab `TowerPlanBaseMHz` in Schritten von `TowerPlanStepMHz` (über 151.975 MHz geht es bei 225.000 weiter, wo sich Flugzeugfunkgeräte einstellen lassen). Die Hinweise unter dem Knopf nennen beide. Die können deine Piloten nirgends nachlesen, und dafür ist der nächste Abschnitt da. `Invented` nummeriert alle durch, wie in älteren Versionen.
 
-**Das Erzeugen ist additiv**, vorhandene Plätze behalten also ihre Frequenzen und nichts kollidiert. Beim Kartenwechsel zuerst **Remove N generated tower(s)** drücken — sonst stehen die Tower der alten Karte neben den neuen, und der Bot registriert Radios für Plätze, die es nicht mehr gibt.
+**Alle Tower teilen sich ein Hotword**, `ATC`, solange du es nicht änderst ([unten](#hotword-und-stimme-der-tower)). Es liegt nahe, jeden Tower auf seinen Flugplatznamen hören zu lassen. Tu es nicht: „Kobuleti" und „Senaki-Kolkhi" durch ein kleines englisches Sprachmodell, gesprochen von einem Nicht-Muttersprachler, ist genau der Fehlerfall, für den [Kapitel 12.5](#125-akzent-akzeptieren-wie-das-wort-wirklich-ankommt) existiert — und als *Hotword* heißt ein Fehlschlag, dass der Bot überhaupt nicht reagiert, ohne jede Spur im Log. Die **Frequenz** identifiziert den Platz. Der Pilot sagt ein Wort, das er aussprechen kann, und der Bot antwortet als „Batumi Tower".
+
+**Erneutes Erzeugen ersetzt die Tower vom letzten Mal**, die Liste wächst nicht. Der Editor fragt zuerst die Mission und zeigt dann einen Hinweis: wie viele Tower gelöscht werden, wie viele entstehen und welche der alten es in der neuen Mission nicht gibt. Erst **Replace the towers** überschreibt sie, **Cancel** lässt alles, wie es war. Von Hand geänderte Frequenzen an erzeugten Towern gehen verloren; die Stimme und „the transmit key is enough" bleiben beim Tower mit demselben Rufzeichen.
+
+Meldet die Mission keine Flugplätze, wird nichts gelöscht. **Remove N generated tower(s)** nimmt sie heraus, ohne neue anzulegen — oder einzelne, die du nicht brauchst, in der Liste löschen.
 
 Als erzeugt gilt ein Radio, wenn alle vier Merkmale zutreffen:
 
@@ -1186,6 +1197,17 @@ Als erzeugt gilt ein Radio, wenn alle vier Merkmale zutreffen:
 Ein handgebautes Radio, auf das alle vier passen, ist davon nicht zu unterscheiden und verschwindet mit. Daher zwei Sicherungen: der Knopf nennt, was er entfernen wird, und es wird nichts geschrieben, bis du **Save changes** drückst. Ohne Suffix bleibt kein verlässliches Merkmal übrig, dann lehnt der Knopf ab und sagt es, statt zu raten.
 
 Ist ein Tower pro Platz besser als einer für alle? Performance spielt kaum eine Rolle: das Sprachmodell wird einmal geladen und geteilt, und ein Detektor arbeitet nur, wenn auf *seiner* Frequenz Audio ankommt — stille Tower kosten ein paar MB Speicher und keine messbare CPU. Das eine echte Argument ist, dass Antworten pro Radio serialisiert sind: mit einem einzigen Tower warten zwei Piloten an verschiedenen Plätzen aufeinander, mit je einem nicht. Der Platz selbst wird in beiden Fällen aus der Position des Piloten ermittelt, beide Varianten sind also korrekt.
+
+### Hotword und Stimme der Tower
+
+Wer den Tower ruft, sagt etwas anderes als beim AWACS und hört auch jemand anderen antworten. Beides wird einmal für alle Tower eingestellt, unter **CH4 Radios → Towers: wake word and voice**:
+
+- **`TowerKeyword`** — standardmäßig `ATC`: *„ATC, Punch 1-1, request taxi."* Auf den Towern **ersetzt** es das globale Hotword; „Overlord" bewirkt dort nichts mehr. Leer = die Tower nehmen das globale, wie früher.
+- **`TowerVoiceName`** — die Stimme aller Tower. Leer = die globale Stimme.
+
+Ein Tower ist hier jedes Radio mit Flugplatz-Anfragen auf **On** und taktischen Anfragen auf **Off**, erzeugt oder von Hand angelegt. Ein Hotword oder eine Stimme am Radio selbst geht vor. Die F10-Marker, die Startmeldung und die Begrüßung nennen von selbst das richtige Wort.
+
+`ATC` ist kurz und wird buchstabiert, das ist für das kleine Sprachmodell schwerer als ein Wort. Was es üblicherweise daraus macht (`a t c`, `eighty see`), wird ohne Eintrag akzeptiert, und das Log sagt beim Start, wenn das Modell ein Hotword nicht kennt. Wird es bei deinen Piloten zu oft überhört: messen wie in [12.5](#125-akzent-akzeptieren-wie-das-wort-wirklich-ankommt), oder ein gewöhnliches Wort wie `Tower` nehmen.
 
 ### Den Piloten die Frequenzen mitteilen
 
@@ -1202,7 +1224,7 @@ Schlägt das fehl — keine Mission geladen, DCS-gRPC nicht erreichbar — steht
 
 Ein Pilot, der eine dieser Frequenzen einstellt und nichts hört, kann einen funktionierenden Bot nicht von einem kaputten unterscheiden. Der Bot kann ihn deshalb begrüßen — mit dem Kanal, den er erreicht hat, und mit der Information, wo das taktische Radio liegt. Genau das kann ihm der Marker an seinem Startplatz nicht mehr sagen, sobald er in der Luft ist:
 
-> *„Punch 1-1, Batumi Tower. Overlord is on two five one decimal zero. Say my callsign to be heard."*
+> *„Punch 1-1, Batumi Tower. Overlord is on two five one decimal zero. Say ATC to be heard."*
 
 Dafür wird DCS nichts gefragt. Jeder SRS-Client meldet, welche Frequenzen er eingestellt hat — im Sync und bei jedem Radio-Update. Der Bot hat diese Daten längst bekommen und weggeworfen. (Die eingestellte Frequenz eines Spielers existiert sonst nirgends: sie ist clientseitig, und weder die DCS-Scripting-Umgebung noch DCS-gRPC gibt sie heraus.)
 
@@ -1957,6 +1979,8 @@ Deshalb kann ein Radio **mehrere Schreibweisen** seines Hotwords akzeptieren —
 ```
 
 Das ist **kein** Nachtrainieren des Modells. Das Modell hört weiterhin, was es hört; der Bot besteht nur nicht mehr auf einer einzigen Schreibweise davon. (Bei den Anfragen funktioniert das längst so — `DcsIntelBogeyDopeTriggers` enthält absichtlich `"bogie dope"` und `"bogey dobe"`.)
+
+Die Tower haben eine eigene Liste, `TowerKeywordVariants`. Eine Abkürzung in Großbuchstaben, bis zu vier, braucht fürs Buchstabieren keinen Eintrag: `ATC` akzeptiert auch `a t c` und `eighty see`, das sind dieselben Laute.
 
 **Varianten gehören zum Wort, nicht zum Radio.** Ein Radio, das das globale Hotword nutzt, nutzt auch die globalen Varianten. Ein Radio mit eigenem `Keyword` beginnt mit einer leeren Liste — sonst würde ein Tanker auf „Texaco" stillschweigend auf „oberlord" antworten.
 

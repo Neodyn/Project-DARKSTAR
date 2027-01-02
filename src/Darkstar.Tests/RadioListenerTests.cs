@@ -268,6 +268,48 @@ internal static class RadioListenerTests
         Check("and none for a file that names no radio", HotwordVariants.ForRecording("my test.wav", plan) == null &&
             HotwordVariants.ForRecording("a_300.000MHz_hit_x.wav", plan) == null);
 
+        Section("The towers' own wake word and voice");
+
+        var tower = new RadioConfig { FrequencyHz = 133_000_000, Callsign = "Batumi Tower", AnswerAirfieldRequests = true, AnswerTacticalRequests = false };
+        var awacs = new RadioConfig { FrequencyHz = 251_000_000, Callsign = "Overlord" };
+        var split = new AppConfig { VoskKeyword = "Overlord", VoskKeywordVariants = new() { "oberlord" }, VoiceName = "David", TowerVoiceName = "Zira", Radios = new() { tower, awacs } };
+        Eq("ATC unless told otherwise", RadioIdentity.WakeWord(tower, split), "ATC");
+        Eq("the AWACS keeps the global word", string.Join("|", RadioIdentity.WakeWords(awacs, split)), "overlord|oberlord");
+        Check("the tower does not listen for it, nor for its variants",
+            !RadioIdentity.WakeWords(tower, split).Any(w => w is "overlord" or "oberlord"));
+        Eq("each in its own voice", RadioIdentity.Voice(tower, split) + "/" + RadioIdentity.Voice(awacs, split), "Zira/David");
+        Eq("a tower on the map is a tower for its recordings too",
+            HotwordVariants.ForRecording("a_133.000MHz_hit_x.wav", split)?.FirstOrDefault() ?? "", "atc");
+        Eq("and on a marker", RadioIdentity.WakeWordAt(133_000_000, split), "ATC");
+
+        var ownTower = new RadioConfig { Keyword = "Batumi", Voice = "Mark", AnswerAirfieldRequests = true, AnswerTacticalRequests = false };
+        Eq("what a tower sets itself goes first", RadioIdentity.WakeWord(ownTower, split) + "/" + RadioIdentity.Voice(ownTower, split), "Batumi/Mark");
+        var emptied = new AppConfig { VoskKeyword = "Overlord", VoiceName = "David", TowerKeyword = " ", TowerVoiceName = "" };
+        Eq("both left empty: the global ones, as before", RadioIdentity.WakeWord(tower, emptied) + "/" + RadioIdentity.Voice(tower, emptied), "Overlord/David");
+        Check("a radio for everything is no tower", !RadioIdentity.IsTower(new RadioConfig { AnswerAirfieldRequests = true }) &&
+            !RadioIdentity.IsTower(new RadioConfig { AnswerTacticalRequests = false }) && !RadioIdentity.IsTower(new RadioConfig()));
+        Check("a generated tower is one", TowerPlan.ToRadios(TowerPlan.Plan(new[] { new Airfield { Name = "Batumi", Lat = 41, Lon = 41 } }, split)).All(RadioIdentity.IsTower));
+        Check("the tower voice is checked at startup like the others",
+            PiperVoices.UsedBy(new AppConfig { TowerVoiceName = "piper:en_US-joe-medium" }).Contains("piper:en_US-joe-medium"));
+
+        Section("An abbreviation is spoken letter by letter");
+
+        Eq("ATC, and what sounds the same", string.Join("|", HotwordVariants.Resolve("ATC", null)), "atc|a t c|eighty c|eighty see|eighty sea");
+        Eq("another one in capitals", string.Join("|", HotwordVariants.Resolve("GCI", null)), "gci|g c i");
+        Eq("a short word is a word", string.Join("|", HotwordVariants.Resolve("Mike", null)), "mike");
+        var atc = HotwordVariants.BuildRegex(HotwordVariants.Resolve("ATC", null));
+        Check("heard as letters", atc.IsMatch("a t c request taxi"));
+        Check("or as the number", atc.IsMatch("batumi eighty see request taxi"));
+        Check("but not in ordinary words", !atc.IsMatch("we are at the field") && !atc.IsMatch("turn heading eighty") && !atc.IsMatch("catch you later"));
+        Check("\"at\" is no near miss of it", HotwordVariants.NearMiss(HotwordVariants.Resolve("ATC", null), "we are at angels eighty") == null,
+            HotwordVariants.NearMiss(HotwordVariants.Resolve("ATC", null), "we are at angels eighty") ?? "");
+        Eq("\"a d c\" is", HotwordVariants.NearMiss(HotwordVariants.Resolve("ATC", null), "a d c request taxi") ?? "", "a d c");
+        var letters = new HashSet<string> { "a", "t", "c", "eighty", "see" };
+        Check("a model that knows the letters can hear it",
+            WakeWordVocabulary.Check(HotwordVariants.Resolve("ATC", null), letters.Contains).Verdict == WakeWordVocabulary.Verdict.Known);
+        Check("the second look listens for the letters",
+            WakeWordVocabulary.Spellings(HotwordVariants.Resolve("ATC", null), letters.Contains).Contains("a t c"));
+
         Section("Where the transmit key is enough");
 
         var names = new[] { "overlord", "Overlord" };

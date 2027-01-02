@@ -41,8 +41,9 @@ Zwei Dinge auf Seite 1 sind absichtlich nicht ausgefüllt, weil nur du sie kenns
 - **Das Frequenz-Kästchen ist leer.** Trag die Zahlen deines Servers ein oder schreib sie in die
   HTML und render neu. Eine gedruckte Frequenz, die nicht zu deinem SRS passt, ist schlechter als
   eine leere Zeile. Die Werte stehen auf den F10-Markern, die der Bot beim Missionsstart schreibt.
-- **Das Hotword heißt überall „Overlord"**, weil das der Standard ist. Wenn du `VoskKeyword`
-  geändert hast: in der HTML nach `Overlord` suchen und ersetzen.
+- **Die Hotwords sind „Overlord" und bei den Flugplatz-Calls „ATC"**, der Standard der Tower. Wenn
+  du `VoskKeyword` oder `TowerKeyword` geändert hast oder keinen eigenen Tower betreibst: in der HTML
+  nach `Overlord` und `ATC` suchen und ersetzen.
 
 Alles andere ist der Auslieferungszustand. Wenn du die Auslösephrasen in `config.json` oder
 `phrases.json` geändert hast, stimmen die Seiten genau um diesen Unterschied nicht mehr.

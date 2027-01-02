@@ -35,6 +35,16 @@ internal static class VoicePreviewTests
 
         Section("What a failure says");
 
+        var david = VoicePreview.Unloadable("Microsoft David Desktop");
+        Check("listed but dead: names the voice", david.Contains("Microsoft David Desktop", StringComparison.Ordinal)
+            && !david.Contains("piper", StringComparison.Ordinal), david);
+        var other = VoicePreview.Unloadable("piper-en_GB-cori-high");
+        Check("one of another program's Piper voices: where Darkstar's are", other.Contains("Another program", StringComparison.Ordinal)
+            && other.Contains("\"piper:\"", StringComparison.Ordinal), other);
+        Check("no voice set and none fits: says what was asked for",
+            VoicePreview.NoneFits("female", "en-GB").Contains("female, en-GB", StringComparison.Ordinal));
+        Check("a Piper model without its prefix: says so",
+            VoicePreview.Message(VoicePlayResult.Missing(), "en_US-joe-medium", "")?.Contains("piper:en_US-joe-medium", StringComparison.Ordinal) == true);
         Check("played: nothing", VoicePreview.Message(VoicePlayResult.Done, "Microsoft Hazel Desktop", "") == null);
         var missing = VoicePreview.Message(VoicePlayResult.Missing(), "Microsoft Hazle Desktop", "") ?? "";
         Check("a missing voice is named, and called what it would be on the radio: silence",
@@ -50,6 +60,8 @@ internal static class VoicePreviewTests
         Check("one player for the whole editor", app.Contains("AddSingleton<IVoicePlayer, WindowsVoicePlayer>", StringComparison.Ordinal));
         Check("it speaks with the engine ExternalAudio uses",
             ReadSource("src/Darkstar.Gui/Darkstar.Gui.csproj").Contains("Include=\"System.Speech\"", StringComparison.Ordinal));
+        Check("in the version that knows the newer Windows voices, as ExternalAudio's does",
+            ReadSource("src/Darkstar.Gui/Darkstar.Gui.csproj").Contains("Include=\"System.Speech\" Version=\"10.", StringComparison.Ordinal));
 
         // Comments stripped, as for the path picker: the file explains why it may not throw.
         var player = string.Join("\n", ReadSource("src/Darkstar.Gui/WindowsVoicePlayer.cs").Split('\n')
@@ -70,8 +82,8 @@ internal static class VoicePreviewTests
             Check($"a Listen button on {where}", ReadSource("src/Darkstar.Gui/Pages/" + panel).Contains("<VoiceListen ", StringComparison.Ordinal));
 
         var radios = ReadSource("src/Darkstar.Gui/Pages/RadiosPanel.razor");
-        Check("a radio without a voice of its own is heard in the global one",
-            radios.Contains("string.IsNullOrWhiteSpace(radio.Voice) ? Store.Config.VoiceName : radio.Voice", StringComparison.Ordinal));
+        Check("a radio without a voice of its own is heard in the one the bot would use",
+            radios.Contains("RadioIdentity.Voice(radio, Store.Config)", StringComparison.Ordinal));
         Check("the pilot voice is the one the bot would pick", ReadSource("src/Darkstar.Gui/Pages/DcsGrpcPanel.razor")
             .Contains("PilotEcho.PickVoice(Store.TtsVoiceList, Store.Config.VoiceName, Store.Config.F10EchoVoice)", StringComparison.Ordinal));
         Check("the test sentence is the editor's own, kept in editor.json",
