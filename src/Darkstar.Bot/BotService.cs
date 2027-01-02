@@ -1663,7 +1663,7 @@ public sealed class BotService : BackgroundService
                 Logger.Log($"[ThreatCircle] {session.FrequencyHz / 1_000_000:0.000} MHz -> " +
                            $"\"{alert.Circle.PilotCallsign}\": {alert.SpokenText}");
 
-                await TransmitAsync(session, $"{prefix} {ForSpeech(alert.SpokenText)}", stoppingToken);
+                await TransmitAsync(session, $"{prefix} {PilotNames.InSpeech(alert.SpokenText, alert.Circle.PilotCallsign)}", stoppingToken);
             }, stoppingToken), stoppingToken);
 
             // Splash calls need to know when an aircraft is lost: DCS-gRPC's kill, crash and dead
@@ -1919,10 +1919,11 @@ public sealed class BotService : BackgroundService
                     var echo = PilotEcho.Build(session.Callsign, echoPilot ?? groupName, call.EchoPhrase);
 
                     if (echo.Length > 0)
-                        await TransmitAsync(session, ForSpeech(echo), token, voiceOverride: session.EchoVoice);
+                        await TransmitAsync(session, PilotNames.InSpeech(echo, session.Callsign, echoPilot ?? groupName), token, voiceOverride: session.EchoVoice);
                 }
 
-                await TransmitAsync(session, $"This is {ForSpeech(session.Callsign)}... {ForSpeech(reply)}", token);
+                // Figures as in an answer to a spoken request: callsigns digit by digit, distances whole.
+                await TransmitAsync(session, $"This is {ForSpeech(session.Callsign)}... {PilotNames.InSpeech(reply, echoPilot ?? groupName)}", token);
             }
 
             // Needs the group's id to address; a spectator typing into the chat has no group.
@@ -2015,13 +2016,13 @@ public sealed class BotService : BackgroundService
                     {
                         var echo = PilotEcho.Build(session.Callsign, pilot, request.Text);
                         if (echo.Length > 0)
-                            await TransmitAsync(session, ForSpeech(echo), token, voiceOverride: session.EchoVoice);
+                            await TransmitAsync(session, PilotNames.InSpeech(echo, session.Callsign, pilot), token, voiceOverride: session.EchoVoice);
                     }
 
                     var circleOpening = string.IsNullOrWhiteSpace(pilot)
                         ? $"This is {ForSpeech(session.Callsign)}..."
                         : $"{ForSpeech(pilot)}, this is {ForSpeech(session.Callsign)}...";
-                    await TransmitAsync(session, $"{circleOpening} {ForSpeech(circleReply)}", token);
+                    await TransmitAsync(session, $"{circleOpening} {PilotNames.InSpeech(circleReply, pilot)}", token);
                     return;
                 }
             }
@@ -2039,7 +2040,7 @@ public sealed class BotService : BackgroundService
                     var opening = string.IsNullOrWhiteSpace(pilot)
                         ? $"This is {ForSpeech(anyRadio.Callsign)}..."
                         : $"{ForSpeech(pilot)}, this is {ForSpeech(anyRadio.Callsign)}...";
-                    await TransmitAsync(anyRadio, $"{opening} {ForSpeech(config.FallbackResponse)}", token);
+                    await TransmitAsync(anyRadio, $"{opening} {PilotNames.InSpeech(config.FallbackResponse, pilot)}", token);
                 }
 
                 return;

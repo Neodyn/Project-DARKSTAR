@@ -92,6 +92,13 @@ internal static class PilotNameTests
         Eq("the pilot's name however it is written", PilotNames.InSpeech("Spare 15, taxi to parking, stand 15.", "Spare 15"), "Spare 1 5, taxi to parking, stand 15.");
         Eq("a name that is the start of another is not touched", PilotNames.InSpeech("traffic is Punch11.", "Punch1"), "traffic is Punch11.");
         Eq("other figures with a hyphen stay", PilotNames.InSpeech("Expect it in 5-7 minutes, runway 09-27."), "Expect it in 5-7 minutes, runway 09-27.");
+        Eq("both names in a read-back, the distance whole", PilotNames.InSpeech("Magic 11, Spare 15, threat circle 40 miles.", "Magic 11", "Spare 15"),
+            "Magic 1 1, Spare 1 5, threat circle 40 miles.");
+        Eq("no name known", PilotNames.InSpeech("Taxi to holding point, 1050 meters.", (string?)null), "Taxi to holding point, 1050 meters.");
+        var service = ReadSource("src/Darkstar.Bot/BotService.cs");
+        Check("menu, chat and wheel answers read figures as spoken requests do",
+            !service.Contains("ForSpeech(reply)", StringComparison.Ordinal) && !service.Contains("ForSpeech(circleReply)", StringComparison.Ordinal)
+            && !service.Contains("ForSpeech(echo)", StringComparison.Ordinal) && !service.Contains("ForSpeech(alert.SpokenText)", StringComparison.Ordinal));
         Check("everything the bot transmits goes through it", ReadSource("src/Darkstar.Bot/BotService.cs").Contains("SendTextAsync(PilotNames.InSpeech(spokenText),", StringComparison.Ordinal));
         Check("and what the editor's Listen buttons say", ReadSource("src/Darkstar.Gui/Pages/VoiceListen.razor").Contains("PilotNames.InSpeech(text)", StringComparison.Ordinal));
 

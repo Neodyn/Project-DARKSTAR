@@ -152,15 +152,15 @@ public static class PilotNames
 
     /// <summary>
     /// A whole sentence for the voice. Speech engines read "1-1" as "one to one", so callsigns in it
-    /// become "1 1" - every flight number, and <paramref name="name"/> however it is written. Unlike
+    /// become "1 1" - every flight number, and the <paramref name="names"/> however they are written. Unlike
     /// <see cref="ForSpeech"/> it leaves the other figures alone: 1050 meters stay 1050 meters.
     /// </summary>
-    public static string InSpeech(string? text, string? name = null)
+    public static string InSpeech(string? text, params string?[] names)
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
 
-        if (!string.IsNullOrWhiteSpace(name))
-            text = Regex.Replace(text, @"(?<![\p{L}\d])" + Regex.Escape(name.Trim()) + @"(?![\p{L}\d-])", _ => ForSpeech(name),
+        foreach (var name in names.Where(n => !string.IsNullOrWhiteSpace(n)))
+            text = Regex.Replace(text, @"(?<![\p{L}\d])" + Regex.Escape(name!.Trim()) + @"(?![\p{L}\d-])", _ => ForSpeech(name),
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return FlightNumber.Replace(text, m => m.Groups["flight"].Value + " " + string.Join(" ", m.Groups["member"].Value.ToCharArray()));
     }

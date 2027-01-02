@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Format loosely follows 
 
 ### Fixed
 - **"Punch one to one"**: a callsign inside a reply was handed to the voice as written, and speech engines read *1-1* as "one to one". The opening of a reply was right, the callsign in a taxi instruction was not, nor the one in the editor's *Try taxi instructions*. Every transmission now says "one one"; the log and the screen still show *1-1*.
+- **Distances read figure by figure** after a request from the F10 menu, the chat or the radio wheel, and in threat circle calls: "one zero five zero meters". They are now read whole, as after a spoken request: "one thousand fifty meters". Callsigns, bearings and coordinates stay figure by figure.
 - **Wake words that were spoken but not heard.** Six causes, found by following a transmission from the SRS packet to the recogniser:
   - *Short calls.* SRS stops sending when the key is released, and the recogniser was never told. The last tenths of a second stayed in it until somebody else keyed up, so a short call went unheard — or was answered to the next pilot. A gap of half a second now ends a transmission: the rest is recognised at once (`recognized as the transmission ended` in the log).
   - *Two pilots at once.* All speakers of a radio went into one recogniser and one recording, packet by packet in turns. Each now has their own (`RadioListener`, up to four per radio).
